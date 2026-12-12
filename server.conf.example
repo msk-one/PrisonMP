@@ -1,0 +1,93 @@
+# PrisonMP server configuration. Copy to server.conf and edit.
+# One key=value per line; lines starting with # are comments. Unknown keys
+# are errors, so the server refuses a typo instead of guessing.
+config_version=1
+server_name=PrisonMP
+listen_host=0.0.0.0
+listen_port=27150
+max_players=8
+mode=standalone
+
+# Required for any listen_host other than loopback: 1-64 printable characters,
+# no spaces. Players need the join password. The host key only belongs on the
+# host's PC and proves the world owner; never share it.
+# join_password=
+# host_key=
+
+# Clients may only send the stock RPCs the server expects. enforce is the
+# default and required off loopback; observe only logs (for debugging).
+stock_rpc_policy=enforce
+
+# Seconds between desync probes (0 turns them off). Findings are desync-suspect
+# lines in the log.
+sync_check_seconds=15
+
+# Game speed starts at 1x and no game's own buttons change it or pause. The
+# console and the admin panel set it ("speed 1" or "speed 2"), so do players
+# allowed command.speed (/speed 2 in chat) and resources with the game.speed
+# permission (prisonmp.setGameSpeed, see world_rules below).
+
+# Set to 1 to list this server on hub.prison.mp (needs UDP 27150 reachable from
+# the internet).
+public_listing=0
+master_server=hub.prison.mp:27160
+
+# The world this server owns: a .prison save loaded at boot with the game's own
+# parser (no game runs on the server). The console's world command reports it
+# and "world save PATH" writes it back out. With a world the server is the host:
+# every game joins (a game asking to host is refused). The first player loads
+# the world from the server and becomes the simulator (its game runs the
+# prison); later players load the simulator's live world. It runs at the
+# server's game speed from the start.
+# The package ships a clean Medium prison here (150x120, 8 workmen, no
+# prisoners yet).
+world=worlds/default.prison
+# DLC content a joiner must enable for the world: a 15-bit mask, decimal or 0x hex.
+# Every live stock host so far sent 0.
+# content_mask=0
+# Checkpoints: every checkpoint_seconds the server pulls the simulator's live
+# world (only the simulator pauses, for about a second) and writes it to
+# checkpoint_path, keeping the previous one as checkpoint_path.prev. It also
+# takes one at shutdown and on the console's checkpoint command; 0 means only
+# those two. With no simulator the server keeps the last world it has. At boot
+# a readable checkpoint wins over world=; delete it to start from world= again.
+# Default path: the world path plus .checkpoint.
+# checkpoint_seconds=300
+# checkpoint_path=worlds/default.prison.checkpoint
+
+log_path=logs/server.log
+resource_root=resources
+# Optional: resources=world_rules forces the game speed below whenever a player
+# is ready.
+resources=
+# world_rules.speed=1
+# Where resources keep their saved data (prisonmp.setKvp), one .kvp file each.
+# Default: the world path plus .data, such as worlds/default.prison.data.
+# resource_data=resource-data
+
+# Admins and bans (docs/server-admin.md). Grant rights to license:
+# identifiers from the console's players list, never to steam: ones.
+# add_ace group.admin command allow
+# add_principal identifier.license:PASTE_HERE group.admin
+# The server's id (players' license identifiers depend on it), its bans and
+# the secret key that turns players' addresses into ip: identifiers.
+# identity_path=server.identity
+# bans_path=bans.txt
+# ip_key_path=ip.key
+
+# The admin web panel (players, kicks, bans, resources, the log and the
+# console in a browser). Off unless set. The login token is created in
+# admin_token_path on first start. Plain HTTP: keep it on 127.0.0.1.
+# admin_web=127.0.0.1:40120
+# admin_token_path=admin.token
+
+# Game mods every player runs, by folder name under mod_root, in enable order.
+# Each folder needs a manifest.txt with a Name. Players download missing files
+# when they join and play with exactly this set enabled; their own mods come
+# back when they leave. A number is a Steam Workshop item id: the server fetches
+# it from Steam into mod_root/<id>/ at startup and updates it when the item
+# changes, and players download it from Steam's CDN instead of from you. A
+# workshop folder you placed yourself (without the fetch stamp) is used as is.
+# mod_root=mods
+# mods=
+# workshop_fetch=1

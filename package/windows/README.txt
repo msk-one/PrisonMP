@@ -1,0 +1,78 @@
+PrisonMP for Prison Architect
+=============================
+
+Multiplayer for Prison Architect through a PrisonMP server. Everyone needs
+the same Prison Architect build from Steam (PrisonMP checks it).
+
+Join from the server list
+1. Unpack this folder somewhere it can stay and run "PrisonMP Launcher.exe"
+   once. It sets up prisonmp:// links for your Windows user.
+2. Open the server list, pick a server and press Join. The launcher asks
+   for the password if the server has one, finds the game (or asks you
+   where it is), installs PrisonMP into it and starts the game straight
+   into the session.
+If you move this folder, run "PrisonMP Launcher.exe" again.
+
+Host (runs the server and the world)
+1. Run install.bat and choose h. This creates server.conf with a join
+   password and a host key, and points your game at your server.
+2. Run start-server.bat and keep that window open. It prints the password.
+3. Forward UDP port 27150 on your router to this PC (or use a LAN or VPN).
+4. To appear in the server list, set public_listing=1 in server.conf and
+   restart the server.
+5. Launch Prison Architect from Steam. Your game joins the server's prison
+   like everyone else's; nobody hosts in the game. The server starts with
+   a clean Medium prison (worlds\default.prison), saves it every 5 minutes
+   and when it stops, and continues from that save on the next start.
+   To play another prison, set world= in server.conf to its .prison file
+   and delete worlds\default.prison.checkpoint.
+6. Game modes and tools are resources. The resources folder has samples:
+   quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
+   warden_tablet (a tablet page on F6; players need the NUI download),
+   world_rules and hello (the one docs\resource-guide.md builds). Turn them
+   on in server.conf, for example resources=quiet_shift,warden_tablet, and
+   restart the server. To write your own, start with
+   docs\resource-guide.md; docs\resource-api.md lists every function.
+   Resources keep their saved data next to the world, in a .data folder.
+7. Admins, kicks and bans: the server console takes players, kick N,
+   ban N, unban and bans. To make someone an admin, copy their license:
+   identifier from players into server.conf as shown in
+   docs\server-admin.md. Keep server.identity and bans.txt with your
+   backups.
+8. The admin panel: while the server runs, double-click admin-panel.bat.
+   It opens players, kicks, bans, resources, the server log and a console
+   in your browser. It only listens on this PC (127.0.0.1:40120).
+
+Friends without the server list
+1. Run install.bat, choose j, and enter the host's address and password.
+2. Launch Prison Architect from Steam after the host's server is running.
+   The game joins on its own.
+
+HTML pages (optional)
+Some servers show HTML pages (a tablet, menus). They need the separate
+PrisonMP NUI download (the -nui.zip, about 175 MB). Unpack it into this
+folder so its prisonmp_nui folder sits next to "PrisonMP Launcher.exe",
+then run the launcher or install.bat again. Both say whether HTML pages
+are on. While a page has the keyboard, the game ignores your keys; Esc or
+the page's own Close button gives them back.
+
+In game
+- Press Enter to chat, Enter again to send, Esc to cancel. Chat and join
+  and leave notices show at the left edge of the game window (windowed or
+  borderless; not in exclusive fullscreen).
+- Your name is your Steam name. The server shows "Name (2)" when two
+  players share one, and Player N when there is none.
+- Game speed is the same for everyone. The clock has no speed or pause
+  buttons and the speed and pause keys do nothing; the host sets it with
+  "speed 2" (fast) or "speed 1" (normal) in the server window or the admin
+  panel, and admins can type /speed 2 in the chat.
+- Host: type "players", "say TEXT", "speed 2" or "checkpoint" (save the
+  prison now) in the server window.
+
+Play stock again: run uninstall.bat. It restores the game files, removes
+prisonmp.ini and turns off prisonmp:// links.
+
+Notes
+- The host key in server.conf only belongs on the host's PC. Never share it.
+- Logs: the server's are in the logs folder here, the game's and the
+  launcher's in %LOCALAPPDATA%\PrisonMP\logs.

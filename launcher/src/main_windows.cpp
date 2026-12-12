@@ -1,0 +1,345 @@
+// PrisonMP launcher, Windows front end: a headless app behind prisonmp://.
+//
+//   PrisonMP Launcher.exe                   register the prisonmp:// handler
+//   PrisonMP Launcher.exe prisonmp://H:P    join H:P (what the browser runs)
+//   --register | --unregister | --uninstall (restore stock DLL, unregister)
+//   --game-dir DIR   use and remember this game folder
+//   --dry-run        everything except starting the game (for checks)
+
+#include <windows.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+#include <tlhelp32.h>
+
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "launcher_app.h"
+#include "launcher_core.h"
+#include "prisonmp/protocol.h"
+
+namespace fs = std::filesystem;
+using namespace prisonmp::launcher;
+
+namespace {
+
+constexpr wchar_t kTitle[] = L"PrisonMP";
+
+std::wstring Widen(const std::string& text) {
+    if (text.empty()) {
+        return {};
+    }
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring wide(static_cast<size_t>(size), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size);
+    return wide;
+}
+
+std::string Narrow(const std::wstring& text) {
+    if (text.empty()) {
+        return {};
+    }
+    const int size =
+        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string narrow(static_cast<size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), narrow.data(), size, nullptr, nullptr);
+    return narrow;
+}
+
+fs::path SelfPath() {
+    std::wstring buffer(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD size = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (size < buffer.size()) {
+            buffer.resize(size);
+            return fs::path(buffer);
+        }
+        buffer.resize(buffer.size() * 2);
+    }
+}
+
+bool SetRegString(HKEY root, const std::wstring& subKey, const wchar_t* name, const std::wstring& value) {
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(root, subKey.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    const LONG status = RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+                                       static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
+}
+
+std::wstring RegString(HKEY root, const wchar_t* subKey, const wchar_t* name) {
+    wchar_t buffer[1024];
+    DWORD size = sizeof(buffer);
+    if (RegGetValueW(root, subKey, name, RRF_RT_REG_SZ, nullptr, buffer, &size) != ERROR_SUCCESS) {
+        return {};
+    }
+    return buffer;
+}
+
+// Password prompt: plain Win32, no resources.
+struct PasswordDialog {
+    std::wstring serverName;
+    std::wstring password;
+    bool accepted = false;
+    bool done = false;
+    HWND edit = nullptr;
+};
+
+LRESULT CALLBACK PasswordProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    auto* state = reinterpret_cast<PasswordDialog*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    switch (message) {
+    case WM_CREATE: {
+        state = static_cast<PasswordDialog*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+        const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+        const std::wstring prompt = L"Join password for " + state->serverName + L":";
+        HWND label = CreateWindowW(L"STATIC", prompt.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 12, 12,
+                                   336, 36, window, nullptr, nullptr, nullptr);
+        state->edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                      WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 12, 52, 336,
+                                      24, window, nullptr, nullptr, nullptr);
+        SendMessageW(state->edit, EM_SETLIMITTEXT, prisonmp::kMaxJoinSecretBytes, 0);
+        HWND ok = CreateWindowW(L"BUTTON", L"Join", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 186, 88,
+                                78, 26, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)), nullptr, nullptr);
+        HWND cancel = CreateWindowW(L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 270, 88, 78, 26, window,
+                                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)), nullptr, nullptr);
+        for (HWND control : {label, state->edit, ok, cancel}) {
+            SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        }
+        SetFocus(state->edit);
+        return 0;
+    }
+    case WM_COMMAND:
+        if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL) {
+            if (LOWORD(wParam) == IDOK) {
+                const int length = GetWindowTextLengthW(state->edit);
+                std::wstring text(static_cast<size_t>(length) + 1, L'\0');
+                GetWindowTextW(state->edit, text.data(), length + 1);
+                text.resize(static_cast<size_t>(length));
+                state->password = text;
+                state->accepted = true;
+            }
+            DestroyWindow(window);
+            return 0;
+        }
+        break;
+    case WM_CLOSE:
+        DestroyWindow(window);
+        return 0;
+    case WM_DESTROY:
+        if (state) {
+            state->done = true;
+        }
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+class WindowsPlatform : public Platform {
+public:
+    void ShowError(const std::string& message) override {
+        MessageBoxW(nullptr, Widen(message).c_str(), kTitle, MB_OK | MB_ICONERROR);
+    }
+
+    void ShowInfo(const std::string& message) override {
+        MessageBoxW(nullptr, Widen(message).c_str(), kTitle, MB_OK | MB_ICONINFORMATION);
+    }
+
+    bool PromptPassword(const std::string& serverName, std::string& password) override {
+        const HINSTANCE instance = GetModuleHandleW(nullptr);
+        WNDCLASSW windowClass{};
+        windowClass.lpfnWndProc = PasswordProc;
+        windowClass.hInstance = instance;
+        windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        windowClass.lpszClassName = L"PrisonMPPassword";
+        RegisterClassW(&windowClass);
+        PasswordDialog state;
+        state.serverName = Widen(serverName);
+        RECT rect = {0, 0, 360, 126};
+        const DWORD style = WS_CAPTION | WS_SYSMENU | WS_POPUP;
+        AdjustWindowRect(&rect, style, FALSE);
+        const int width = rect.right - rect.left;
+        const int height = rect.bottom - rect.top;
+        HWND window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_DLGMODALFRAME, windowClass.lpszClassName, kTitle, style,
+                                      (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
+                                      (GetSystemMetrics(SM_CYSCREEN) - height) / 2, width, height, nullptr, nullptr,
+                                      instance, &state);
+        if (!window) {
+            return false;
+        }
+        ShowWindow(window, SW_SHOW);
+        SetForegroundWindow(window);
+        MSG message;
+        while (!state.done && GetMessageW(&message, nullptr, 0, 0) > 0) {
+            if (!IsDialogMessageW(window, &message)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+        if (!state.accepted) {
+            return false;
+        }
+        password = Narrow(state.password);
+        SecureZeroMemory(state.password.data(), state.password.size() * sizeof(wchar_t));
+        return true;
+    }
+
+    fs::path PromptGameDir() override {
+        ShowInfo("Prison Architect was not found automatically. Pick the folder that contains "
+                 "Prison Architect64.exe (usually steamapps\\common\\Prison Architect).");
+        fs::path chosen;
+        IFileOpenDialog* dialog = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+            DWORD options = 0;
+            dialog->GetOptions(&options);
+            dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+            dialog->SetTitle(L"Locate Prison Architect");
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dialog->Show(nullptr)) && SUCCEEDED(dialog->GetResult(&item))) {
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                    chosen = path;
+                    CoTaskMemFree(path);
+                }
+                item->Release();
+            }
+            dialog->Release();
+        }
+        return chosen;
+    }
+
+    std::vector<fs::path> GameDirCandidates() override {
+        std::vector<fs::path> candidates;
+        const fs::path uninstall = RegString(
+            HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App 233450",
+            L"InstallLocation");
+        if (!uninstall.empty()) {
+            candidates.push_back(uninstall);
+        }
+        const fs::path steam = RegString(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath");
+        std::vector<fs::path> libraries;
+        if (!steam.empty()) {
+            std::ifstream vdf(steam / "steamapps" / "libraryfolders.vdf");
+            std::stringstream text;
+            text << vdf.rdbuf();
+            libraries = ParseSteamLibraryFolders(text.str());
+        }
+        std::vector<char> drives;
+        const DWORD mask = GetLogicalDrives();
+        for (char letter = 'C'; letter <= 'Z'; ++letter) {
+            const wchar_t root[] = {static_cast<wchar_t>(letter), L':', L'\\', L'\0'};
+            if ((mask & (1u << (letter - 'A'))) && GetDriveTypeW(root) == DRIVE_FIXED) {
+                drives.push_back(letter);
+            }
+        }
+        for (auto& candidate : CandidateGameDirs(steam, libraries, drives)) {
+            candidates.push_back(std::move(candidate));
+        }
+        return candidates;
+    }
+
+    std::vector<fs::path> SteamLoginUserFiles() override {
+        const fs::path steam = RegString(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath");
+        if (steam.empty()) {
+            return {};
+        }
+        return {steam / "config" / "loginusers.vdf"};
+    }
+
+    bool GameRunning() override {
+        const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot == INVALID_HANDLE_VALUE) {
+            return false;
+        }
+        PROCESSENTRY32W entry{};
+        entry.dwSize = sizeof(entry);
+        bool running = false;
+        const std::wstring exe = Widen(kGameExeName);
+        for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+            if (_wcsicmp(entry.szExeFile, exe.c_str()) == 0) {
+                running = true;
+                break;
+            }
+        }
+        CloseHandle(snapshot);
+        return running;
+    }
+
+    // Starts the EXE directly with the Steam app id in its environment, then
+    // waits for it so the launcher outlives the session.
+    bool LaunchGame(const fs::path& gameDir, const std::vector<std::string>& arguments, std::string& error) override {
+        std::wstring commandLine = QuoteArgument((gameDir / kGameExeName).wstring());
+        for (const auto& argument : arguments) {
+            commandLine += L" " + QuoteArgument(Widen(argument));
+        }
+        SetEnvironmentVariableW(L"SteamAppId", Widen(kSteamAppId).c_str());
+        SetEnvironmentVariableW(L"SteamGameId", Widen(kSteamAppId).c_str());
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        const std::wstring workingDir = gameDir.wstring();
+        const BOOL started = CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                                            workingDir.c_str(), &startup, &process);
+        SecureZeroMemory(commandLine.data(), commandLine.size() * sizeof(wchar_t));
+        if (!started) {
+            error = "Windows error " + std::to_string(GetLastError()) + ".";
+            return false;
+        }
+        CloseHandle(process.hThread);
+        WaitForSingleObject(process.hProcess, INFINITE);
+        CloseHandle(process.hProcess);
+        return true;
+    }
+
+    bool RegisterProtocol() override {
+        const std::wstring exe = SelfPath().wstring();
+        const std::wstring base = L"Software\\Classes\\prisonmp";
+        return SetRegString(HKEY_CURRENT_USER, base, nullptr, L"URL:PrisonMP") &&
+               SetRegString(HKEY_CURRENT_USER, base, L"URL Protocol", L"") &&
+               SetRegString(HKEY_CURRENT_USER, base + L"\\DefaultIcon", nullptr, L"\"" + exe + L"\",0") &&
+               SetRegString(HKEY_CURRENT_USER, base + L"\\shell\\open\\command", nullptr,
+                            L"\"" + exe + L"\" \"%1\"");
+    }
+
+    void UnregisterProtocol() override { RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\prisonmp"); }
+
+    fs::path DataDir() override {
+        wchar_t buffer[MAX_PATH];
+        const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH);
+        const fs::path base = size > 0 && size < MAX_PATH ? fs::path(buffer) : fs::temp_directory_path();
+        return base / "PrisonMP";
+    }
+
+    fs::path BundledProxy() override {
+        const fs::path dir = SelfPath().parent_path();
+        std::error_code error;
+        for (const auto& candidate : {dir / "proxy" / "pops_api.dll", dir / "pops_api.dll"}) {
+            if (fs::is_regular_file(candidate, error)) {
+                return candidate;
+            }
+        }
+        return {};
+    }
+};
+
+}
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    int argc = 0;
+    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) {
+        args.push_back(Narrow(argv[i]));
+    }
+    LocalFree(argv);
+    WindowsPlatform platform;
+    return RunLauncher(platform, args);
+}

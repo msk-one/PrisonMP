@@ -1,0 +1,75 @@
+#pragma once
+
+// Launcher logic without Win32 UI, shared by prisonmp_launcher.exe and the
+// unit tests. Everything here treats its input as untrusted: the join URI
+// comes from any web page.
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace prisonmp::launcher {
+
+constexpr const char* kStockPopsSha256 = "62c36635244f50e983be91b313a21f3dd51a406e5cb8e9d5782c76957265ab1b";
+constexpr const char* kGameExeName = "Prison Architect64.exe";
+constexpr const char* kSteamAppId = "233450";
+
+struct JoinTarget {
+    std::string host;
+    uint16_t port = 0;
+};
+
+// prisonmp://HOST:PORT with an optional trailing slash. HOST is an IPv4
+// address or a DNS name (letters, digits, dots, dashes); nothing else is
+// accepted, so a page cannot smuggle extra game arguments through the URI.
+std::optional<JoinTarget> ParseJoinUri(std::string_view uri);
+
+// "path" values from Steam's libraryfolders.vdf, unescaped.
+std::vector<std::filesystem::path> ParseSteamLibraryFolders(std::string_view vdf);
+
+// Where to look for the game, in order: each Steam library, then common
+// install roots on every fixed drive letter given.
+std::vector<std::filesystem::path> CandidateGameDirs(const std::filesystem::path& steamPath,
+                                                     const std::vector<std::filesystem::path>& libraries,
+                                                     const std::vector<char>& driveLetters);
+
+enum class ProxyAction {
+    UpToDate,      // the installed proxy is the bundled one
+    Install,       // stock DLL present: back it up, then copy the proxy
+    Update,        // backup present, another build installed: replace it
+    UnknownDll,    // neither stock nor backed up: refuse, verify game files
+};
+
+// Hashes are lowercase hex; empty means the file is missing.
+ProxyAction PlanProxyInstall(const std::string& installedHash, const std::string& backupHash,
+                             const std::string& bundledHash);
+
+// Game arguments for a join. The password, the player name and the
+// SteamID64 are passed only when non-empty.
+std::vector<std::string> GameArguments(const JoinTarget& target, const std::string& password,
+                                       const std::string& playerName = {}, const std::string& steamId = {});
+
+struct SteamAccount {
+    std::string name;
+    // SteamID64 digits, empty when the account's key is not one.
+    std::string steamId;
+};
+
+// The Steam account from config/loginusers.vdf: the one marked MostRecent,
+// else the first one with a name. Empty when none is found.
+SteamAccount ParseSteamAccount(std::string_view loginUsersVdf);
+std::string ParseSteamPersonaName(std::string_view loginUsersVdf);
+
+// Quotes one argument for a Windows command line (CommandLineToArgvW rules).
+std::wstring QuoteArgument(const std::wstring& argument);
+
+// Launcher settings file: key=value lines, only game_dir today.
+std::optional<std::filesystem::path> ReadSettingsGameDir(std::string_view text);
+std::string WriteSettingsGameDir(const std::filesystem::path& gameDir);
+
+bool EqualsIgnoreCase(std::string_view a, std::string_view b);
+
+}

@@ -1,0 +1,90 @@
+#pragma once
+
+#include "prisonmp/access_control.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace prisonmp {
+
+enum class ServerMode {
+    Standalone,
+    StockCompat,
+};
+
+// Inferred per-RPC payload bounds and joiner role rules: logged (observe) or
+// rejected (enforce). Unregistered RPC ids are rejected in both.
+enum class StockRpcPolicyMode {
+    Observe,
+    Enforce,
+};
+
+struct ServerConfig {
+    std::string serverName = "PrisonMP";
+    std::string listenHost = "127.0.0.1";
+    uint16_t listenPort = 27150;
+    int maxPlayers = 8;
+    std::string joinPassword;
+    std::string hostKey;
+    ServerMode mode = ServerMode::Standalone;
+    StockRpcPolicyMode stockRpcPolicy = StockRpcPolicyMode::Enforce;
+    // Seconds between desync probes of every ready client; 0 disables them.
+    uint32_t syncCheckSeconds = 15;
+    // Game speed is fixed at 1x: no game may change speed or pause, only
+    // server resources with game.speed. The old speed_control key is read
+    // and ignored so existing server.conf files still start.
+    bool speedControlIgnored = false;
+    // Opt-in listing on the master server, which reaches this server on its
+    // own listen port to check it before listing it.
+    bool publicListing = false;
+    std::string masterServer = "hub.prison.mp:27160";
+    std::string logPath;
+    // The world the server owns: a .prison file loaded at boot. Empty keeps
+    // the player-hosted world.
+    std::string worldPath;
+    // 15-bit content (DLC) mask a joiner enables for the world (stock RPC 1).
+    uint32_t contentMask = 0;
+    // Checkpoints of the simulator's live world: seconds between them (0
+    // keeps only the console and shutdown checkpoints) and the file they go
+    // to (empty: the world path plus ".checkpoint"). A checkpoint file that
+    // exists is loaded at boot instead of the world file.
+    uint32_t checkpointSeconds = 300;
+    std::string checkpointPath;
+    std::string resourceRoot;
+    std::vector<std::string> resources;
+    // The folder of each resource's key/value storage (<name>.kvp). Empty:
+    // the world path plus ".data", or "resource-data" without a world.
+    std::string resourceDataPath;
+    // Permissions: add_ace and add_principal lines, applied in order.
+    std::vector<AceCommand> aceCommands;
+    // The server's random id (players' license identifiers derive from it,
+    // so keep the file to keep them) and the ban list.
+    std::string identityPath = "server.identity";
+    std::string bansPath = "bans.txt";
+    // Key for ip: identifiers (ip_key_path=), created on first start.
+    std::string ipKeyPath = "ip.key";
+    // The admin web panel: HOST:PORT to listen on (empty keeps it off) and
+    // the file holding its login token (created on first start).
+    std::string adminWebHost;
+    uint16_t adminWebPort = 0;
+    std::string adminTokenPath = "admin.token";
+    // Game mod folders every player must run, in enable order, read from
+    // modRoot/<name>/ and delivered to players before they join.
+    std::string modRoot = "mods";
+    std::vector<std::string> mods;
+    // A numeric mods= entry is a Steam Workshop item: looked up and fetched
+    // into modRoot/<id>/ at startup unless workshopFetch is off, from
+    // workshopMirror (details.json and <content id>.zip) when set.
+    bool workshopFetch = true;
+    std::string workshopMirror;
+    std::map<std::string, std::map<std::string, std::string>> resourceSettings;
+};
+
+bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& error);
+bool LoadServerConfig(const std::filesystem::path& path, ServerConfig& out, std::string& error);
+
+} // namespace prisonmp

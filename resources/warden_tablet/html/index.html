@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="tablet.css">
+</head>
+<body>
+  <div id="tablet" class="hidden">
+    <header><span>Warden tablet</span><button id="close" title="Close (Esc)">Close</button></header>
+    <section id="where">Waiting for the game</section>
+    <section>
+      <h2>Radio</h2>
+      <ol id="log"><li class="empty">No traffic yet</li></ol>
+      <form id="send"><input id="text" maxlength="120" placeholder="Say something to every warden" autocomplete="off"><button>Send</button></form>
+      <div id="status"></div>
+    </section>
+  </div>
+  <script src="tablet.js"></script>
+</body>
+</html>

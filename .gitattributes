@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.sh text eol=lf
+*.yml text eol=lf
+server.conf.example text eol=lf
+*.prison binary

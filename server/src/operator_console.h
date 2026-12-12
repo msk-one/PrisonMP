@@ -1,0 +1,89 @@
+#pragma once
+
+#include "prisonmp/access_control.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace prisonmp {
+
+constexpr size_t kMaxOperatorLineBytes = 1024;
+
+enum class OperatorCommandKind {
+    Status,
+    Start,
+    Stop,
+    Restart,
+    Quit,
+    Players,
+    Say,
+    World,
+    WorldSave,
+    Checkpoint,
+    Kick,
+    Ban,
+    Unban,
+    Bans,
+    Aces,
+    Ace,
+    Speed,
+};
+
+struct OperatorCommand {
+    OperatorCommandKind kind = OperatorCommandKind::Status;
+    std::string resource;
+    std::string text;
+    // kick and ban: the actor; text holds the reason (a default when none).
+    uint16_t actor = 0;
+    // add_ace, remove_ace, add_principal, remove_principal.
+    AceCommand ace;
+    // speed: 1 or 2.
+    int32_t speed = 0;
+};
+
+// Exact grammar: "status", "players", "quit", "world", "checkpoint", "start|stop|restart
+// NAME" with single spaces, "say TEXT" where TEXT follows the chat text
+// rules, or "world save PATH" (PATH in text, 1-260 printable bytes). Admin:
+// "kick ACTOR [REASON]", "ban ACTOR [REASON]", "unban IDENTIFIER", "bans",
+// "aces", "speed 1|2" and the ACE lines of access_control.h.
+// Surrounding whitespace and a trailing CR are ignored.
+bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::string& error);
+
+struct OperatorInput {
+    std::string line;
+    bool overlong = false;
+};
+
+// Splits raw input on LF. A line longer than kMaxOperatorLineBytes is
+// discarded up to its LF and reported once as an overlong input.
+class OperatorLineBuffer {
+public:
+    void Feed(std::string_view bytes, std::vector<OperatorInput>& out);
+
+private:
+    std::string pending_;
+    bool discarding_ = false;
+};
+
+// Nonblocking local operator input for the server loop. An interactive console
+// is polled with _kbhit/_getch; a pipe is polled with PeekNamedPipe and only
+// the available bytes are read. Any other stdin (file, NUL, closed pipe)
+// disables the console. No thread ever blocks on stdin.
+class OperatorConsole {
+public:
+    OperatorConsole();
+    std::vector<OperatorInput> Poll();
+    bool Enabled() const { return mode_ != Mode::Disabled; }
+    const char* ModeName() const;
+
+private:
+    enum class Mode { Disabled, Console, Pipe };
+    Mode mode_ = Mode::Disabled;
+    void* handle_ = nullptr;
+    OperatorLineBuffer buffer_;
+};
+
+} // namespace prisonmp

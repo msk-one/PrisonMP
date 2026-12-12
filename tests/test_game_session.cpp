@@ -1,0 +1,2092 @@
+#include "game_runtime.h"
+#include "game_session.h"
+#include "required_signatures.h"
+
+#include <cstdint>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <vector>
+
+#include "test_support.h"
+
+namespace {
+
+using prisonmp::AssignedIdentity;
+using prisonmp::ControlKind;
+using prisonmp::ControlMessage;
+using prisonmp::DecodeControlMessage;
+using prisonmp::DisconnectReason;
+using prisonmp::EncodeControlMessage;
+using prisonmp::GameRuntime;
+using prisonmp::GameSessionAdapter;
+using prisonmp::SessionPhase;
+using prisonmp::SessionReady;
+using prisonmp::SessionRequest;
+using prisonmp::SnapshotPhase;
+using prisonmp::StandaloneMode;
+using prisonmp::StandaloneOptions;
+using prisonmp::StockLeaveSource;
+using prisonmp::StockRole;
+using prisonmp::ValidateSessionAccept;
+
+constexpr uint64_t kToken = 0x00C0FFEE12345678ull;
+constexpr uint32_t kNonce1 = 0xAABBCCDDu;
+constexpr uint32_t kNonce2 = 0x11223344u;
+constexpr uint64_t kSession1 = 7;
+constexpr uint64_t kSession2 = 9;
+
+PRISONMP_TEST(game_session_forwarding_readiness_decisions) {
+    using prisonmp::DecideStockForwarding;
+    using prisonmp::ForwardingDecision;
+    using prisonmp::SessionPhase;
+    using prisonmp::StockRole;
+
+    // Standalone readiness: accepted identity + ENet acceptance + joined phase.
+    Check(DecideStockForwarding(true, StockRole::Client, 2, kSession1, true,
+                                SessionPhase::Joined, false) == ForwardingDecision::Forward);
+    Check(DecideStockForwarding(true, StockRole::Host, 1, kSession1, true,
+                                SessionPhase::Joined, false) == ForwardingDecision::Forward);
+    // Fail closed before/without acceptance: wrong actor, no session, no ENet,
+    // not joined, unknown role.
+    Check(DecideStockForwarding(true, StockRole::Client, 0, kSession1, true,
+                                SessionPhase::Joined, false) == ForwardingDecision::StockFallback);
+    Check(DecideStockForwarding(true, StockRole::Client, 9, kSession1, true,
+                                SessionPhase::Joined, false) == ForwardingDecision::StockFallback);
+    Check(DecideStockForwarding(true, StockRole::Client, 2, 0, true,
+                                SessionPhase::Joined, false) == ForwardingDecision::StockFallback);
+    Check(DecideStockForwarding(true, StockRole::Client, 2, kSession1, false,
+                                SessionPhase::Joined, false) == ForwardingDecision::StockFallback);
+    Check(DecideStockForwarding(true, StockRole::Client, 2, kSession1, true,
+                                SessionPhase::AwaitingAccepted, false) == ForwardingDecision::StockFallback);
+    Check(DecideStockForwarding(true, StockRole::Client, 2, kSession1, true,
+                                SessionPhase::Idle, false) == ForwardingDecision::StockFallback);
+    Check(DecideStockForwarding(true, StockRole::Unknown, 2, kSession1, true,
+                                SessionPhase::Joined, false) == ForwardingDecision::StockFallback);
+    // Legacy stock_compat keeps its StockHello requirement, independent of
+    // standalone identity.
+    Check(DecideStockForwarding(false, StockRole::Client, 2, 0, true,
+                                SessionPhase::Idle, true) == ForwardingDecision::Forward);
+    Check(DecideStockForwarding(false, StockRole::Client, 2, 0, false,
+                                SessionPhase::Idle, true) == ForwardingDecision::Forward);
+    Check(DecideStockForwarding(false, StockRole::Client, 2, 0, true,
+                                SessionPhase::Joined, false) == ForwardingDecision::StockFallback);
+    Check(DecideStockForwarding(false, StockRole::Unknown, 0, 0, false,
+                                SessionPhase::Idle, false) == ForwardingDecision::StockFallback);
+}
+
+PRISONMP_TEST(game_session_reconnect_test_schedule_once) {
+    using prisonmp::ReconnectTestSchedule;
+
+    ReconnectTestSchedule schedule;
+    Check(!schedule.Armed());
+    Check(!schedule.PollDue(1000));
+    Check(schedule.Arm(1000));
+    Check(!schedule.Arm(2000)); // arm exactly once
+    Check(schedule.Armed());
+    Check(!schedule.Fired());
+    Check(!schedule.PollDue(2999)); // default delay 2000 ms
+    Check(schedule.PollDue(3000));
+    Check(schedule.Fired());
+    Check(!schedule.PollDue(4000)); // fires exactly once
+    Check(!schedule.PollDue(5000));
+
+    ReconnectTestSchedule custom;
+    custom.SetDelayMs(50);
+    Check(custom.Arm(10));
+    Check(!custom.PollDue(59));
+    Check(custom.PollDue(60));
+    Check(!custom.PollDue(61));
+}
+
+PRISONMP_TEST(game_session_worker_init_plan_and_once) {
+    using prisonmp::PlanWorkerInit;
+    using prisonmp::WorkerInitDecision;
+    using prisonmp::WorkerInitOnce;
+
+    const void* raw = reinterpret_cast<const void*>(0x1000);
+    const void* worker = reinterpret_cast<const void*>(0x2000);
+
+    // Not a standalone connect: never invoke.
+    Check(PlanWorkerInit(false, raw, nullptr) == WorkerInitDecision::Skip);
+    // Standalone connect without a raw interface: fail closed.
+    Check(PlanWorkerInit(true, nullptr, nullptr) == WorkerInitDecision::NotReady);
+    // Worker already present: never re-invoke.
+    Check(PlanWorkerInit(true, raw, worker) == WorkerInitDecision::AlreadyInitialized);
+    // Ready to invoke.
+    Check(PlanWorkerInit(true, raw, nullptr) == WorkerInitDecision::Invoke);
+
+    // Called-once: the original is invoked at most once; later calls observe
+    // the worker state instead of re-allocating.
+    WorkerInitOnce once;
+    Check(once.Next(raw, nullptr, true) == WorkerInitDecision::Invoke);
+    Check(once.Next(raw, worker, true) == WorkerInitDecision::AlreadyInitialized);
+    Check(once.Next(raw, nullptr, true) == WorkerInitDecision::NotReady);
+
+    WorkerInitOnce fresh;
+    Check(fresh.Next(raw, worker, true) == WorkerInitDecision::AlreadyInitialized);
+    Check(fresh.Next(nullptr, nullptr, true) == WorkerInitDecision::NotReady);
+    Check(fresh.Next(raw, nullptr, false) == WorkerInitDecision::Skip);
+}
+
+PRISONMP_TEST(game_session_no_begin_join_before_worker_ready) {
+    using prisonmp::MaySubmitBeginManagedJoin;
+    using prisonmp::kStandaloneWorkerLoopbackAddress;
+
+    Check(std::string(prisonmp::kStandaloneWorkerLoopbackAddress) == "127.0.0.1");
+    // Everything ready except the worker: must not submit.
+    Check(!MaySubmitBeginManagedJoin(true, true, false, false));
+    // Worker ready but no accepted handshake / no manager / already sent.
+    Check(!MaySubmitBeginManagedJoin(false, true, true, false));
+    Check(!MaySubmitBeginManagedJoin(true, false, true, false));
+    Check(!MaySubmitBeginManagedJoin(true, true, true, true));
+    // All preconditions met.
+    Check(MaySubmitBeginManagedJoin(true, true, true, false));
+}
+
+PRISONMP_TEST(game_session_validate_standalone_hello_accepted) {
+    using prisonmp::HelloAccepted;
+    using prisonmp::ValidateStandaloneHelloAccepted;
+
+    HelloAccepted valid;
+    valid.protocolVersion = prisonmp::kProtocolVersion;
+    valid.buildId = prisonmp::kBuildId;
+    valid.clientId = 2;
+    valid.serverName = "PrisonMP";
+    Check(ValidateStandaloneHelloAccepted(valid));
+
+    HelloAccepted wrongVersion = valid;
+    wrongVersion.protocolVersion = 2;
+    Check(!ValidateStandaloneHelloAccepted(wrongVersion));
+
+    HelloAccepted wrongBuild = valid;
+    wrongBuild.buildId = prisonmp::kBuildId + 1;
+    Check(!ValidateStandaloneHelloAccepted(wrongBuild));
+
+    HelloAccepted noClient = valid;
+    noClient.clientId = 0;
+    Check(!ValidateStandaloneHelloAccepted(noClient));
+}
+
+PRISONMP_TEST(game_session_required_signatures_present) {
+    // Regression gate for wiring/signature drift: every name the proxy wiring
+    // resolves (hooks and direct calls) must exist in the pinned table.
+    Check(prisonmp::RequiredSignaturesPresent());
+}
+
+// ---------------------------------------------------------------------------
+// Standalone mode parsing
+// ---------------------------------------------------------------------------
+
+bool Parse(const std::vector<std::string>& args, StandaloneOptions& out, std::string& error) {
+    return prisonmp::ParseStandaloneOptions(args, out, error);
+}
+
+PRISONMP_TEST(game_session_parse_defaults_to_none) {
+    StandaloneOptions options;
+    std::string error;
+    Check(Parse({}, options, error));
+    Check(options.mode == StandaloneMode::None);
+    Check(!options.reconnectTest);
+    Check(options.host == "127.0.0.1");
+    Check(options.port == 27150);
+}
+
+PRISONMP_TEST(game_session_parse_host_mode) {
+    StandaloneOptions options;
+    std::string error;
+    Check(Parse({"--prisonmp-host"}, options, error));
+    Check(options.mode == StandaloneMode::Host);
+}
+
+PRISONMP_TEST(game_session_parse_connect_endpoint) {
+    StandaloneOptions options;
+    std::string error;
+    Check(Parse({"--prisonmp-connect=192.168.1.2:28000"}, options, error));
+    Check(options.mode == StandaloneMode::Connect);
+    Check(options.host == "192.168.1.2");
+    Check(options.port == 28000);
+}
+
+PRISONMP_TEST(game_session_parse_connect_rejects_bad_endpoints) {
+    const std::vector<std::vector<std::string>> cases = {
+        {"--prisonmp-connect=missing-colon"},
+        {"--prisonmp-connect=:27150"},
+        {"--prisonmp-connect=127.0.0.1:"},
+        {"--prisonmp-connect=127.0.0.1:0"},
+        {"--prisonmp-connect=127.0.0.1:65536"},
+        {"--prisonmp-connect=127.0.0.1:abc"},
+        {"--prisonmp-connect=127.0.0.1:123x"},
+    };
+    for (const auto& args : cases) {
+        StandaloneOptions options;
+        std::string error;
+        Check(!Parse(args, options, error));
+        Check(!error.empty());
+    }
+}
+
+PRISONMP_TEST(game_session_parse_join_secrets) {
+    StandaloneOptions options;
+    std::string error;
+    Check(Parse({"--prisonmp-host", "--prisonmp-password=pw", "--prisonmp-host-key=hk"}, options, error));
+    Check(options.joinPassword == "pw" && options.hostKey == "hk");
+    Check(Parse({"--prisonmp-connect=10.0.0.2:27150", "--prisonmp-password=pw"}, options, error));
+    Check(options.joinPassword == "pw" && options.hostKey.empty());
+    const std::vector<std::vector<std::string>> bad = {
+        {"--prisonmp-connect=10.0.0.2:27150", "--prisonmp-host-key=hk"},
+        {"--prisonmp-host", "--prisonmp-password="},
+        {"--prisonmp-host", "--prisonmp-password=a", "--prisonmp-password=b"},
+        {"--prisonmp-stock-compat", "--prisonmp-password=pw"},
+        {"--prisonmp-password=pw"},
+    };
+    for (const auto& args : bad) {
+        Check(!Parse(args, options, error));
+        Check(!error.empty());
+    }
+}
+
+PRISONMP_TEST(game_session_parse_stock_compat_mode) {
+    StandaloneOptions options;
+    std::string error;
+    Check(Parse({"--prisonmp-stock-compat"}, options, error));
+    Check(options.mode == StandaloneMode::StockCompat);
+}
+
+PRISONMP_TEST(game_session_parse_reconnect_test_requires_connect) {
+    StandaloneOptions options;
+    std::string error;
+    Check(!Parse({"--prisonmp-reconnect-test"}, options, error));
+    Check(Parse({"--prisonmp-connect=127.0.0.1:27150", "--prisonmp-reconnect-test"}, options, error));
+    Check(options.mode == StandaloneMode::Connect);
+    Check(options.reconnectTest);
+}
+
+bool ParseIni(const std::string& text, StandaloneOptions& out, std::string& error) {
+    std::vector<std::string> args;
+    return prisonmp::ProxyIniArguments(text, args, error) && Parse(args, out, error);
+}
+
+PRISONMP_TEST(game_session_ini_host_and_connect) {
+    StandaloneOptions options;
+    std::string error;
+    Check(ParseIni("# PrisonMP\r\nmode=host\r\npassword=pw-1\r\nhost_key=hk-2\r\n", options, error));
+    Check(options.mode == StandaloneMode::Host);
+    Check(options.joinPassword == "pw-1" && options.hostKey == "hk-2");
+    Check(ParseIni("mode = connect\nserver = 10.0.0.5:28000\npassword = pw\n\n", options, error));
+    Check(options.mode == StandaloneMode::Connect);
+    Check(options.host == "10.0.0.5" && options.port == 28000 && options.joinPassword == "pw");
+    Check(ParseIni("mode=off\n", options, error));
+    Check(options.mode == StandaloneMode::None);
+    Check(ParseIni("", options, error));
+    Check(options.mode == StandaloneMode::None);
+}
+
+PRISONMP_TEST(game_session_ini_rejects_bad_files) {
+    const std::vector<std::string> bad = {
+        "mode=connect\n",
+        "mode=host\nmode=host\n",
+        "mode=lan\n",
+        "colour=blue\n",
+        "mode\n",
+        "mode=connect\nserver=nope\n",
+        "mode=connect\nserver=1.2.3.4:27150\nhost_key=hk\n",
+        "server=1.2.3.4:27150\n",
+    };
+    for (const std::string& text : bad) {
+        StandaloneOptions options;
+        std::string error;
+        Check(!ParseIni(text, options, error));
+        Check(!error.empty());
+    }
+}
+
+PRISONMP_TEST(game_session_parse_rejects_conflicts_and_duplicates) {
+    const std::vector<std::vector<std::string>> cases = {
+        {"--prisonmp-host", "--prisonmp-connect=127.0.0.1:27150"},
+        {"--prisonmp-host", "--prisonmp-stock-compat"},
+        {"--prisonmp-connect=127.0.0.1:27150", "--prisonmp-stock-compat"},
+        {"--prisonmp-host", "--prisonmp-host"},
+        {"--prisonmp-unknown-flag"},
+    };
+    for (const auto& args : cases) {
+        StandaloneOptions options;
+        std::string error;
+        Check(!Parse(args, options, error));
+        Check(!error.empty());
+    }
+}
+
+PRISONMP_TEST(game_session_parse_ignores_foreign_arguments) {
+    StandaloneOptions options;
+    std::string error;
+    Check(Parse({"-fullscreen", "some-path", "--prisonmp-host", "extra"}, options, error));
+    Check(options.mode == StandaloneMode::Host);
+}
+
+// ---------------------------------------------------------------------------
+// Binary control message codec (custom RPC 144 payloads; never logged as text)
+// ---------------------------------------------------------------------------
+
+bool RoundTrip(const ControlMessage& message) {
+    std::vector<uint8_t> encoded;
+    if (!EncodeControlMessage(message, encoded)) {
+        return false;
+    }
+    ControlMessage decoded;
+    if (!DecodeControlMessage(encoded.data(), encoded.size(), decoded)) {
+        return false;
+    }
+    return decoded.kind == message.kind && decoded.sessionId == message.sessionId &&
+           decoded.requestNonce == message.requestNonce && decoded.actorId == message.actorId &&
+           decoded.role == message.role && decoded.reconnectToken == message.reconnectToken &&
+           decoded.reason == message.reason &&
+           decoded.snapshot.transferId == message.snapshot.transferId &&
+           decoded.snapshot.actorId == message.snapshot.actorId &&
+           decoded.snapshot.phase == message.snapshot.phase &&
+           decoded.snapshot.sequence == message.snapshot.sequence &&
+           decoded.snapshot.previousSpeed == message.snapshot.previousSpeed &&
+           decoded.snapshot.compressedSize == message.snapshot.compressedSize &&
+           decoded.snapshot.digest == message.snapshot.digest &&
+           decoded.snapshot.reason == message.snapshot.reason &&
+           decoded.snapshot.gameplaySequence == message.snapshot.gameplaySequence;
+}
+
+PRISONMP_TEST(game_session_control_roundtrip_all_kinds) {
+    ControlMessage begin;
+    begin.kind = ControlKind::BeginManagedJoin;
+    Check(RoundTrip(begin));
+
+    ControlMessage accepted;
+    accepted.kind = ControlKind::SessionAccepted;
+    accepted.sessionId = kSession1;
+    accepted.requestNonce = kNonce1;
+    accepted.actorId = 2;
+    accepted.role = StockRole::Client;
+    accepted.reconnectToken = kToken;
+    Check(RoundTrip(accepted));
+
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = kSession1;
+    ended.actorId = 2;
+    ended.reason = DisconnectReason::HostUnavailable;
+    Check(RoundTrip(ended));
+
+    ControlMessage rejected;
+    rejected.kind = ControlKind::SessionRejected;
+    rejected.reason = DisconnectReason::ServerFull;
+    Check(RoundTrip(rejected));
+
+    ControlMessage snapshot;
+    snapshot.kind = ControlKind::SnapshotControl;
+    snapshot.snapshot.transferId = 0x1122334455667788ull;
+    snapshot.snapshot.actorId = 4;
+    snapshot.snapshot.phase = SnapshotPhase::Pause;
+    snapshot.snapshot.sequence = 9;
+    snapshot.snapshot.previousSpeed = -2;
+    snapshot.snapshot.compressedSize = 123456;
+    snapshot.snapshot.digest.fill(0xAB);
+    snapshot.snapshot.reason = DisconnectReason::None;
+    snapshot.snapshot.gameplaySequence = 42;
+    Check(RoundTrip(snapshot));
+}
+
+PRISONMP_TEST(game_session_control_rejects_garbage) {
+    ControlMessage message;
+    std::vector<uint8_t> encoded;
+
+    // Bad magic: never decodes as a control payload.
+    Check(EncodeControlMessage(ControlMessage{}, encoded));
+    std::vector<uint8_t> badMagic = encoded;
+    badMagic[0] = 'X';
+    Check(!DecodeControlMessage(badMagic.data(), badMagic.size(), message));
+
+    // Unknown kind.
+    std::vector<uint8_t> badKind = encoded;
+    badKind[4] = 0x7F;
+    Check(!DecodeControlMessage(badKind.data(), badKind.size(), message));
+
+    // Truncations at every prefix must fail.
+    for (size_t size = 0; size < encoded.size(); ++size) {
+        Check(!DecodeControlMessage(encoded.data(), size, message));
+    }
+
+    // Trailing bytes rejected.
+    encoded.push_back(0);
+    Check(!DecodeControlMessage(encoded.data(), encoded.size(), message));
+
+    // Out-of-range enums rejected.
+    ControlMessage accepted;
+    accepted.kind = ControlKind::SessionAccepted;
+    accepted.sessionId = kSession1;
+    accepted.requestNonce = kNonce1;
+    accepted.actorId = 2;
+    accepted.role = StockRole::Client;
+    accepted.reconnectToken = kToken;
+    std::vector<uint8_t> bytes;
+    Check(EncodeControlMessage(accepted, bytes));
+    bytes[19] = 0x09; // role byte beyond Host/Client
+    Check(!DecodeControlMessage(bytes.data(), bytes.size(), message));
+}
+
+PRISONMP_TEST(game_session_control_rejects_bad_accepted_fields) {
+    ControlMessage accepted;
+    accepted.kind = ControlKind::SessionAccepted;
+    accepted.sessionId = kSession1;
+    accepted.requestNonce = kNonce1;
+    accepted.actorId = 2;
+    accepted.role = StockRole::Client;
+    accepted.reconnectToken = kToken;
+
+    const std::vector<uint8_t> kActors = {0, 9};
+    for (uint8_t actor : kActors) {
+        std::vector<uint8_t> bytes;
+        Check(EncodeControlMessage(accepted, bytes));
+        bytes[17] = actor; // actorId low byte (magic+kind+sessionId+nonce = 17)
+        ControlMessage decoded;
+        Check(!DecodeControlMessage(bytes.data(), bytes.size(), decoded));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SessionAccepted validation against pending state
+// ---------------------------------------------------------------------------
+
+ControlMessage AcceptedNotice(StockRole role, uint32_t nonce, uint16_t actor, uint64_t token) {
+    ControlMessage notice;
+    notice.kind = ControlKind::SessionAccepted;
+    notice.sessionId = kSession1;
+    notice.requestNonce = nonce;
+    notice.actorId = actor;
+    notice.role = role;
+    notice.reconnectToken = token;
+    return notice;
+}
+
+PRISONMP_TEST(game_session_validate_accept_accepts_matching_notice) {
+    Check(ValidateSessionAccept(StockRole::Host, kNonce1, AcceptedNotice(StockRole::Host, kNonce1, 1, kToken)));
+    Check(ValidateSessionAccept(StockRole::Client, kNonce1, AcceptedNotice(StockRole::Client, kNonce1, 2, kToken)));
+}
+
+PRISONMP_TEST(game_session_validate_accept_rejects_mismatch) {
+    Check(!ValidateSessionAccept(StockRole::Host, kNonce1, AcceptedNotice(StockRole::Host, kNonce2, 1, kToken)));
+    Check(!ValidateSessionAccept(StockRole::Host, kNonce1, AcceptedNotice(StockRole::Client, kNonce1, 2, kToken)));
+    Check(!ValidateSessionAccept(StockRole::Host, kNonce1, AcceptedNotice(StockRole::Host, kNonce1, 0, kToken)));
+    Check(!ValidateSessionAccept(StockRole::Host, kNonce1, AcceptedNotice(StockRole::Host, kNonce1, 1, 0)));
+    ControlMessage noSession = AcceptedNotice(StockRole::Host, kNonce1, 1, kToken);
+    noSession.sessionId = 0;
+    Check(!ValidateSessionAccept(StockRole::Host, kNonce1, noSession));
+}
+
+// ---------------------------------------------------------------------------
+// GameRuntime identity lifecycle (assigned identity, token secrecy helpers)
+// ---------------------------------------------------------------------------
+
+PRISONMP_TEST(game_runtime_identity_lifecycle) {
+    GameRuntime runtime;
+    runtime.SetIdentity({2, kSession1, kToken});
+    Check(runtime.Identity().actorId == 2);
+    Check(runtime.Identity().sessionId == kSession1);
+    Check(runtime.Identity().reconnectToken == kToken);
+
+    runtime.ReleaseSessionKeepToken();
+    Check(runtime.Identity().actorId == 0);
+    Check(runtime.Identity().sessionId == 0);
+    Check(runtime.Identity().reconnectToken == kToken);
+
+    runtime.ClearIdentity();
+    Check(runtime.Identity().reconnectToken == 0);
+}
+
+PRISONMP_TEST(game_runtime_identity_copy_out_isolation) {
+    GameRuntime runtime;
+    runtime.SetIdentity({2, kSession1, kToken});
+    // Identity() returns a copy: mutating the caller's copy must not affect
+    // the stored identity (copy-out cross-thread access contract).
+    AssignedIdentity copy = runtime.Identity();
+    copy.actorId = 9;
+    copy.sessionId = 0;
+    copy.reconnectToken = 0;
+    Check(copy.actorId == 9);
+    Check(runtime.Identity().actorId == 2);
+    Check(runtime.Identity().sessionId == kSession1);
+    Check(runtime.Identity().reconnectToken == kToken);
+}
+
+PRISONMP_TEST(game_session_default_nonce_source_is_nonconstant) {
+    GameRuntime runtime;
+    runtime.Configure(StandaloneMode::Host, false, {});
+    GameSessionAdapter::Dependencies deps;
+    GameSessionAdapter adapter(runtime, std::move(deps));
+    adapter.OnUserHostingAction();
+    SessionRequest first;
+    Check(adapter.PollSessionRequest(first));
+    adapter.OnSessionRejected(DisconnectReason::Timeout);
+    adapter.OnUserHostingAction();
+    SessionRequest second;
+    Check(adapter.PollSessionRequest(second));
+    Check(first.requestNonce != second.requestNonce);
+}
+
+PRISONMP_TEST(game_runtime_submit_forwards_bounded_payloads) {
+    GameRuntime runtime;
+    std::vector<uint8_t> received;
+    runtime.Configure(StandaloneMode::Connect, true,
+                      [&](const std::vector<uint8_t>& bytes) { received = bytes; });
+    const std::vector<uint8_t> payload = {1, 2, 3, 0, 255};
+    runtime.SubmitGameControl(payload);
+    Check(received == payload);
+    received.clear();
+    runtime.SubmitGameControl({});
+    Check(received.empty());
+}
+
+PRISONMP_TEST(game_runtime_mode_flags) {
+    GameRuntime runtime;
+    runtime.Configure(StandaloneMode::Connect, true, {});
+    Check(runtime.Mode() == StandaloneMode::Connect);
+    Check(runtime.ReconnectTestEnabled());
+    Check(runtime.StandaloneSessionEnabled());
+    runtime.Configure(StandaloneMode::StockCompat, false, {});
+    Check(!runtime.ReconnectTestEnabled());
+    Check(!runtime.StandaloneSessionEnabled());
+}
+
+// ---------------------------------------------------------------------------
+// GameSessionAdapter state machine with injected game hooks
+// ---------------------------------------------------------------------------
+
+struct FakeGameCalls {
+    int managedJoinCalls = 0;
+    int resetCalls = 0;
+    std::vector<std::tuple<bool, int32_t, std::string>> roomResults;
+};
+
+struct AdapterFixture {
+    GameRuntime runtime;
+    FakeGameCalls calls;
+    GameSessionAdapter* adapter = nullptr;
+    std::vector<uint32_t> nonces = {kNonce1, kNonce2};
+    size_t nonceIndex = 0;
+
+    AdapterFixture() {
+        runtime.Configure(StandaloneMode::Connect, false, {});
+        GameSessionAdapter::Dependencies deps;
+        deps.runManagedJoin = [&] { ++calls.managedJoinCalls; };
+        deps.deliverRoomResult = [&](bool isHost, int32_t status, const std::string& message) {
+            calls.roomResults.emplace_back(isHost, status, message);
+        };
+        deps.resetSessionState = [&] { ++calls.resetCalls; };
+        adapter = new GameSessionAdapter(runtime, std::move(deps));
+        adapter->SetNonceGenerator([&] {
+            return nonces[nonceIndex < nonces.size() ? nonceIndex++ : nonces.size() - 1];
+        });
+        adapter->SetAwaitingTimeoutMs(15000);
+    }
+
+    ~AdapterFixture() { delete adapter; }
+};
+
+PRISONMP_TEST(game_session_no_session_traffic_before_handshake) {
+    using prisonmp::MaySendSessionTraffic;
+
+    // No peer at all.
+    Check(!MaySendSessionTraffic(false, false));
+    Check(!MaySendSessionTraffic(false, true));
+    // Reconnect-with-token-pending shape: peer object exists but the new
+    // handshake has not been accepted yet - must not send.
+    Check(!MaySendSessionTraffic(true, false));
+    // Connected peer with validated HelloAccepted.
+    Check(MaySendSessionTraffic(true, true));
+}
+
+PRISONMP_TEST(game_session_reconnect_test_ends_after_session_ended) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Connect, true, {});
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    // First (and only) reconnect: drop, reclaim with the token, re-accept.
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->PollReconnectTransport(1000));
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    Check(request.reconnectToken == kToken);
+    ControlMessage notice = AcceptedNotice(StockRole::Client, kNonce2, 2, kToken);
+    notice.sessionId = kSession2;
+    fixture.adapter->OnSessionAccepted(notice);
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+
+    // A server-driven SessionEnded after the permitted reconnect must not
+    // re-arm: no second reconnect, token released, identity cleared.
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = kSession2;
+    ended.actorId = 2;
+    ended.reason = DisconnectReason::HostUnavailable;
+    fixture.adapter->OnSessionEnded(ended);
+
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    Check(!fixture.adapter->PollReconnectTransport(2000));
+    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.calls.roomResults.size() == 3); // two successes + one failure callback
+}
+
+PRISONMP_TEST(game_session_reconnect_test_survives_stock_leave) {
+    GameRuntime runtime;
+    runtime.Configure(StandaloneMode::Connect, true, {});
+    FakeGameCalls calls;
+    prisonmp::ReconnectTestSchedule schedule;
+    GameSessionAdapter::Dependencies deps;
+    deps.deliverRoomResult = [&](bool isHost, int32_t status, const std::string& message) {
+        calls.roomResults.emplace_back(isHost, status, message);
+    };
+    deps.resetSessionState = [&] { ++calls.resetCalls; };
+    deps.reconnectTestPending = [&] { return schedule.Armed() && !schedule.Fired(); };
+    GameSessionAdapter adapter(runtime, std::move(deps));
+    std::vector<uint32_t> nonces = {kNonce1, kNonce2};
+    size_t nonceIndex = 0;
+    adapter.SetNonceGenerator([&] {
+        return nonces[nonceIndex < nonces.size() ? nonceIndex++ : nonces.size() - 1];
+    });
+    adapter.SetAwaitingTimeoutMs(15000);
+
+    adapter.OnBeginManagedJoin();
+    adapter.OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    Check(adapter.Phase() == SessionPhase::Joined);
+    Check(runtime.Identity().reconnectToken == kToken);
+    Check(schedule.Arm(1000)); // armed by the proxy after the accepted callback
+
+    // A stock Leave fires on the game thread before the scheduled test
+    // disconnect. In reconnect-test mode the pending test state/token must
+    // survive it so the timer-driven disconnect can still fire exactly once.
+    adapter.OnUserLeave();
+    Check(adapter.Phase() == SessionPhase::Joined);
+    Check(runtime.Identity().actorId == 2);
+    Check(runtime.Identity().reconnectToken == kToken);
+
+    Check(!schedule.PollDue(2999));
+    Check(schedule.PollDue(3000)); // the single due disconnect
+    adapter.OnTransportDropped();
+    Check(adapter.PollReconnectTransport(3001));
+    SessionRequest request;
+    Check(adapter.PollSessionRequest(request));
+    Check(request.reconnectToken == kToken);
+    Check(request.requestNonce == kNonce2);
+
+    ControlMessage notice = AcceptedNotice(StockRole::Client, kNonce2, 2, kToken);
+    notice.sessionId = kSession2;
+    adapter.OnSessionAccepted(notice);
+    Check(adapter.Phase() == SessionPhase::Joined);
+
+    // After the one reconnect, subsequent normal leaves clean up normally.
+    adapter.OnUserLeave();
+    Check(adapter.Phase() == SessionPhase::Idle);
+    Check(runtime.Identity().reconnectToken == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_connect_begin_sends_request_after_pending) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.adapter->Role() == StockRole::Client);
+    Check(fixture.calls.managedJoinCalls == 1);
+
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    Check(request.role == StockRole::Client);
+    Check(request.requestNonce == kNonce1);
+    Check(request.reconnectToken == 0);
+    Check(!fixture.adapter->PollSessionRequest(request));
+}
+
+PRISONMP_TEST(game_session_adapter_host_action_sends_host_request) {
+    AdapterFixture fixture;
+    fixture.adapter->OnUserHostingAction();
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.adapter->Role() == StockRole::Host);
+
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    Check(request.role == StockRole::Host);
+    Check(fixture.calls.managedJoinCalls == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_user_join_action_uses_stock_transition) {
+    AdapterFixture fixture;
+    fixture.adapter->OnUserJoinAction();
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.adapter->Role() == StockRole::Client);
+    // The stock manager join original already ran; the adapter must not run
+    // a second managed join transition.
+    Check(fixture.calls.managedJoinCalls == 0);
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    Check(request.role == StockRole::Client);
+}
+
+PRISONMP_TEST(game_session_adapter_accepted_client_never_claims_readiness) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    SessionRequest ignoredRequest;
+    fixture.adapter->PollSessionRequest(ignoredRequest);
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.runtime.Identity().actorId == 2);
+    Check(fixture.runtime.Identity().sessionId == kSession1);
+    Check(fixture.runtime.Identity().reconnectToken == kToken);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(std::get<0>(fixture.calls.roomResults[0]) == false);
+    Check(std::get<1>(fixture.calls.roomResults[0]) == 0);
+
+    SessionReady ready;
+    Check(!fixture.adapter->PollHostReady(ready));
+}
+
+PRISONMP_TEST(game_session_adapter_host_ready_only_after_stock_callback) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Host, false, {});
+    fixture.adapter->OnUserHostingAction();
+    SessionRequest ignoredRequest;
+    fixture.adapter->PollSessionRequest(ignoredRequest);
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Host, kNonce1, 1, kToken));
+
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(std::get<0>(fixture.calls.roomResults[0]) == true);
+    Check(std::get<1>(fixture.calls.roomResults[0]) == 0);
+
+    SessionReady ready;
+    Check(fixture.adapter->PollHostReady(ready));
+    Check(ready.sessionId == kSession1);
+    Check(ready.actorId == 1);
+    Check(ready.transferId == 0);
+    Check(!fixture.adapter->PollHostReady(ready));
+}
+
+PRISONMP_TEST(game_session_adapter_accept_nonce_mismatch_fails_closed) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce2, 2, kToken));
+
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(std::get<1>(fixture.calls.roomResults[0]) != 0);
+    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_rejection_while_awaiting_resets) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionRejected(DisconnectReason::HostUnavailable);
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(std::get<1>(fixture.calls.roomResults[0]) != 0);
+    Check(fixture.calls.resetCalls == 1);
+}
+
+PRISONMP_TEST(game_session_adapter_ended_releases_identity_in_normal_mode) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = kSession1;
+    ended.actorId = 2;
+    ended.reason = DisconnectReason::HostUnavailable;
+    fixture.adapter->OnSessionEnded(ended);
+
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    Check(!fixture.adapter->PollReconnectTransport(1000));
+}
+
+PRISONMP_TEST(game_session_adapter_reconnect_test_reuses_token_exactly_once) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Connect, true, {});
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->PollReconnectTransport(1000));
+    Check(!fixture.adapter->PollReconnectTransport(2000));
+
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    Check(request.reconnectToken == kToken);
+    Check(request.requestNonce == kNonce2); // fresh nonce for the reconnect request
+
+    ControlMessage notice = AcceptedNotice(StockRole::Client, kNonce2, 2, kToken);
+    notice.sessionId = kSession2;
+    fixture.adapter->OnSessionAccepted(notice);
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+
+    fixture.adapter->OnTransportDropped();
+    Check(!fixture.adapter->PollReconnectTransport(3000));
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_ended_in_reconnect_mode_arms_single_reconnect) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Connect, true, {});
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = kSession1;
+    ended.actorId = 2;
+    ended.reason = DisconnectReason::HostUnavailable;
+    fixture.adapter->OnSessionEnded(ended);
+
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.runtime.Identity().reconnectToken == kToken);
+    Check(fixture.adapter->PollReconnectTransport(100));
+    Check(!fixture.adapter->PollReconnectTransport(200));
+}
+
+PRISONMP_TEST(game_session_adapter_user_leave_releases_identity_without_error_ui) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Connect, true, {});
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    fixture.adapter->OnUserLeave();
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    // The accepted success was already delivered; leaving must not add an
+    // error callback or a reset (the stock leave path handled both).
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(std::get<1>(fixture.calls.roomResults[0]) == 0);
+    Check(fixture.calls.resetCalls == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_menu_map_close_keeps_joiner_before_world) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+
+    // The main menu rotates its background prison while
+    // the joiner waits for the snapshot, and the stock map close calls Leave.
+    // That is not the player leaving.
+    Check(fixture.adapter->KeepsSessionOnMapClose());
+    Check(!fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    Check(!fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.runtime.Identity().actorId == 2);
+    Check(fixture.runtime.Identity().reconnectToken == kToken);
+
+    // Once the snapshot world is loaded, closing the map closes that world.
+    fixture.adapter->OnJoinerWorldLoaded();
+    Check(!fixture.adapter->KeepsSessionOnMapClose());
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_other_leave_releases_joiner_before_world) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::Other));
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_world_loaded_resets_for_next_join) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    fixture.adapter->OnJoinerWorldLoaded();
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+
+    fixture.adapter->OnBeginManagedJoin();
+    Check(!fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+}
+
+PRISONMP_TEST(game_session_adapter_host_map_close_releases_session) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Host, false, {});
+    fixture.adapter->OnUserHostingAction();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Host, kNonce1, 1, kToken));
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+}
+
+PRISONMP_TEST(game_session_adapter_timeout_while_awaiting) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    Check(!fixture.adapter->Tick(0));
+    Check(!fixture.adapter->Tick(15000));
+    Check(fixture.adapter->Tick(15001));
+    Check(!fixture.adapter->Tick(20000));
+
+    fixture.adapter->OnSessionRejected(DisconnectReason::Timeout);
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.calls.roomResults.size() == 1);
+}
+
+PRISONMP_TEST(game_session_adapter_transport_drop_while_awaiting_normal_mode) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(fixture.calls.resetCalls == 1);
+    Check(!fixture.adapter->PollReconnectTransport(500));
+}
+
+PRISONMP_TEST(game_session_adapter_reconnect_drop_while_awaiting_fails_terminal) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Connect, true, {});
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->PollReconnectTransport(1000));
+    fixture.adapter->OnTransportDropped(); // second drop while re-awaiting
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    Check(!fixture.adapter->PollReconnectTransport(2000));
+}
+
+// Ordinary joiners (no test flag) reclaim their session after a transport
+// loss: the token survives, no failure UI runs, and the reclaim request
+// carries the token with a fresh nonce.
+PRISONMP_TEST(game_session_adapter_joiner_auto_reconnects_without_test_flag) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    fixture.adapter->OnJoinerWorldLoaded();
+
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.runtime.Identity().reconnectToken == kToken);
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.adapter->PollReconnectTransport(1000));
+    Check(!fixture.adapter->PollReconnectTransport(1001));
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    Check(request.reconnectToken == kToken);
+    Check(request.requestNonce == kNonce2);
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce2, 2, kToken));
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(std::get<1>(fixture.calls.roomResults[1]) == 0);
+}
+
+// Failed reclaim attempts back off 0, 1, 2 and 4 s from when the drop is
+// first polled; a drop after the last attempt ends the session normally.
+PRISONMP_TEST(game_session_adapter_auto_reconnect_backs_off_then_fails) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    fixture.adapter->OnJoinerWorldLoaded();
+
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->PollReconnectTransport(1000));
+    fixture.adapter->OnTransportDropped();
+    Check(!fixture.adapter->PollReconnectTransport(1500));
+    Check(!fixture.adapter->PollReconnectTransport(2499));
+    Check(fixture.adapter->PollReconnectTransport(2500));
+    fixture.adapter->OnTransportDropped();
+    Check(!fixture.adapter->PollReconnectTransport(3000));
+    Check(!fixture.adapter->PollReconnectTransport(4999));
+    Check(fixture.adapter->PollReconnectTransport(5000));
+    fixture.adapter->OnTransportDropped();
+    Check(!fixture.adapter->PollReconnectTransport(6000));
+    Check(!fixture.adapter->PollReconnectTransport(9999));
+    Check(fixture.adapter->PollReconnectTransport(10000));
+    Check(fixture.calls.resetCalls == 0);
+
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(DisconnectReason::Timeout));
+    Check(!fixture.adapter->PollReconnectTransport(60000));
+}
+
+// Reaching Ready again restores the full attempt budget, so a long session
+// survives repeated drops; an accept without Ready does not.
+PRISONMP_TEST(game_session_adapter_auto_reconnect_rearms_after_ready) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    fixture.adapter->OnJoinerWorldLoaded();
+
+    uint64_t now = 1000;
+    for (int round = 0; round < 6; ++round) {
+        fixture.adapter->OnTransportDropped();
+        Check(fixture.adapter->PollReconnectTransport(now));
+        fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce2, 2, kToken));
+        Check(fixture.adapter->Phase() == SessionPhase::Joined);
+        fixture.adapter->OnJoinerWorldLoaded();
+        now += 60000;
+    }
+    Check(fixture.calls.resetCalls == 0);
+
+    for (int round = 0; round < 4; ++round) {
+        fixture.adapter->OnTransportDropped();
+        Check(fixture.adapter->PollReconnectTransport(now) == (round == 0));
+        if (round != 0) {
+            now += 10000;
+            Check(fixture.adapter->PollReconnectTransport(now));
+        }
+        fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce2, 2, kToken));
+        Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    }
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_host_drop_still_ends_session) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Host, false, {});
+    fixture.adapter->OnUserHostingAction();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Host, kNonce1, 1, kToken));
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    Check(fixture.calls.resetCalls == 1);
+    Check(!fixture.adapter->PollReconnectTransport(1000));
+}
+
+// Leaving to the menu while a reclaim is pending or in flight cancels it and
+// releases the token.
+PRISONMP_TEST(game_session_adapter_user_leave_cancels_auto_reconnect) {
+    {
+        AdapterFixture fixture;
+        fixture.adapter->OnBeginManagedJoin();
+        fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+        fixture.adapter->OnJoinerWorldLoaded();
+        fixture.adapter->OnTransportDropped();
+        Check(fixture.adapter->OnUserLeave(StockLeaveSource::Other));
+        Check(fixture.adapter->Phase() == SessionPhase::Idle);
+        Check(fixture.runtime.Identity().reconnectToken == 0);
+        Check(!fixture.adapter->PollReconnectTransport(1000));
+    }
+    {
+        AdapterFixture fixture;
+        fixture.adapter->OnBeginManagedJoin();
+        fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+        fixture.adapter->OnJoinerWorldLoaded();
+        fixture.adapter->OnTransportDropped();
+        Check(fixture.adapter->PollReconnectTransport(1000));
+        Check(fixture.adapter->OnUserLeave(StockLeaveSource::Other));
+        Check(fixture.adapter->Phase() == SessionPhase::Idle);
+        Check(fixture.runtime.Identity().reconnectToken == 0);
+        SessionRequest request;
+        Check(!fixture.adapter->PollSessionRequest(request));
+        fixture.adapter->OnTransportDropped();
+        Check(!fixture.adapter->PollReconnectTransport(2000));
+    }
+}
+
+PRISONMP_TEST(game_session_idle_reconnect_backoff_doubles_and_resets) {
+    prisonmp::IdleReconnectBackoff backoff;
+    Check(!backoff.PollDue(0));
+    Check(!backoff.PollDue(999));
+    Check(backoff.PollDue(1000));
+    Check(!backoff.PollDue(2999));
+    Check(backoff.PollDue(3000));
+    Check(!backoff.PollDue(6999));
+    Check(backoff.PollDue(7000));
+    Check(backoff.PollDue(15000));
+    Check(!backoff.PollDue(29999));
+    Check(backoff.PollDue(30000));
+    Check(!backoff.PollDue(44999));
+    Check(backoff.PollDue(45000));
+
+    backoff.Reset();
+    Check(!backoff.PollDue(50000));
+    Check(!backoff.PollDue(50999));
+    Check(backoff.PollDue(51000));
+}
+
+// The proxy may reconnect a transport on its own only while no session or
+// reclaim owns it: idle, or a first host/join request still waiting to go out.
+PRISONMP_TEST(game_session_adapter_idle_transport_wanted_only_without_session) {
+    AdapterFixture fixture;
+    Check(fixture.adapter->WantsIdleTransport());
+    fixture.adapter->OnBeginManagedJoin();
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.adapter->WantsIdleTransport());
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    fixture.adapter->OnJoinerWorldLoaded();
+    Check(!fixture.adapter->WantsIdleTransport());
+
+    uint64_t now = 1000;
+    for (uint32_t attempt = 0; attempt < prisonmp::kAutoReconnectMaxAttempts; ++attempt) {
+        fixture.adapter->OnTransportDropped();
+        Check(!fixture.adapter->WantsIdleTransport());
+        Check(fixture.adapter->PollReconnectTransport(now) == (attempt == 0));
+        if (attempt != 0) {
+            now += 10000;
+            Check(fixture.adapter->PollReconnectTransport(now));
+        }
+        Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+        Check(!fixture.adapter->WantsIdleTransport());
+    }
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.adapter->WantsIdleTransport());
+}
+
+PRISONMP_TEST(game_session_adapter_test_reconnect_owns_idle_transport) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Connect, true, {});
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = kSession1;
+    ended.actorId = 2;
+    ended.reason = DisconnectReason::HostUnavailable;
+    fixture.adapter->OnSessionEnded(ended);
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(!fixture.adapter->WantsIdleTransport());
+    Check(fixture.adapter->PollReconnectTransport(100));
+    Check(!fixture.adapter->WantsIdleTransport());
+}
+
+PRISONMP_TEST(game_session_adapter_idle_entries_are_inert) {
+    AdapterFixture fixture;
+    fixture.adapter->OnTransportDropped();
+    fixture.adapter->OnUserLeave();
+    fixture.adapter->OnSessionRejected(DisconnectReason::Timeout);
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = kSession1;
+    ended.actorId = 2;
+    fixture.adapter->OnSessionEnded(ended);
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.roomResults.empty());
+    Check(fixture.calls.resetCalls == 0);
+}
+
+PRISONMP_TEST(game_session_adapter_ended_for_other_session_is_traced_only) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    ControlMessage other;
+    other.kind = ControlKind::SessionEnded;
+    other.sessionId = 4242; // not our session
+    other.actorId = 3;
+    other.reason = DisconnectReason::None;
+    fixture.adapter->OnSessionEnded(other);
+
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.calls.roomResults.size() == 1); // only the zero-status success
+    Check(fixture.calls.resetCalls == 0);
+}
+
+} // namespace
+
+// The stock room callback can emit RPC 5 while it is still executing; if the
+// proxy has not bound standalone forwarding yet, the RPC falls through to
+// stock Photon. Binding must happen after
+// validated acceptance but BEFORE the callback runs; host readiness must
+// still only become claimable after the callback returns.
+PRISONMP_TEST(game_session_adapter_binds_forwarding_before_stock_callback_runs) {
+    GameRuntime runtime;
+    runtime.Configure(StandaloneMode::Host, false, {});
+    GameSessionAdapter* adapterPtr = nullptr;
+    bool bindCalled = false;
+    bool callbackSawBinding = false;
+    bool hostReadyDuringCallback = true;
+    AssignedIdentity boundIdentity{};
+    StockRole boundRole = StockRole::Unknown;
+
+    GameSessionAdapter::Dependencies deps;
+    deps.runManagedJoin = [] {};
+    deps.bindStandaloneForwarding = [&](const AssignedIdentity& identity, StockRole role) {
+        bindCalled = true;
+        boundIdentity = identity;
+        boundRole = role;
+    };
+    deps.deliverRoomResult = [&](bool, int32_t, const std::string&) {
+        // Simulate the stock callback emitting/forwarding an RPC while it is
+        // still executing: forwarding must already be bound at this point.
+        callbackSawBinding = bindCalled;
+        SessionReady ready;
+        hostReadyDuringCallback = adapterPtr->PollHostReady(ready);
+    };
+    deps.resetSessionState = [] {};
+    GameSessionAdapter adapter(runtime, std::move(deps));
+    adapterPtr = &adapter;
+    adapter.SetNonceGenerator([] { return kNonce1; });
+
+    adapter.OnUserHostingAction();
+    SessionRequest ignoredRequest;
+    Check(adapter.PollSessionRequest(ignoredRequest));
+    adapter.OnSessionAccepted(AcceptedNotice(StockRole::Host, kNonce1, 1, kToken));
+
+    Check(bindCalled);
+    Check(callbackSawBinding); // fails with the old call order
+    Check(boundIdentity.actorId == 1 && boundIdentity.sessionId == kSession1);
+    Check(boundIdentity.reconnectToken == kToken);
+    Check(boundRole == StockRole::Host);
+    Check(!hostReadyDuringCallback); // readiness is never asserted early
+    SessionReady ready;
+    Check(adapter.PollHostReady(ready)); // ...and becomes claimable after it returns
+    Check(ready.sessionId == kSession1 && ready.actorId == 1 && ready.transferId == 0);
+}
+
+// The failure path must never bind forwarding: a rejected/malformed accept
+// goes through the error callback and reset, with no binding in between.
+PRISONMP_TEST(game_session_adapter_failure_never_binds_forwarding) {
+    GameRuntime runtime;
+    runtime.Configure(StandaloneMode::Connect, false, {});
+    bool bindCalled = false;
+
+    GameSessionAdapter::Dependencies deps;
+    deps.runManagedJoin = [] {};
+    deps.bindStandaloneForwarding = [&](const AssignedIdentity&, StockRole) {
+        bindCalled = true;
+    };
+    deps.deliverRoomResult = [](bool, int32_t, const std::string&) {};
+    deps.resetSessionState = [] {};
+    GameSessionAdapter adapter(runtime, std::move(deps));
+    adapter.SetNonceGenerator([] { return kNonce1; });
+
+    adapter.OnBeginManagedJoin();
+    SessionRequest ignoredRequest;
+    Check(adapter.PollSessionRequest(ignoredRequest));
+    // Wrong nonce: malformed accept, must fail closed.
+    adapter.OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce2, 2, kToken));
+    Check(!bindCalled);
+    Check(adapter.Phase() == SessionPhase::Idle);
+}
+
+// Source boundary: the SnapshotControl / SnapshotData / save-path StockEvent
+// branches must be compiled into HandleStandaloneReceive, not
+// HandleLegacyReceive (otherwise standalone clients log
+// "standalone-ignored-message type=13"). The check below
+// pins the routing to the standalone handler and the stock_compat shape of
+// the legacy handler, using the source root injected by CMake.
+std::string ReadSourceFile(const std::string& relativePath) {
+    std::ifstream in(std::string(PRISONMP_SOURCE_ROOT) + "/" + relativePath,
+                     std::ios::binary);
+    if (!in) {
+        return {};
+    }
+    return std::string(std::istreambuf_iterator<char>(in),
+                       std::istreambuf_iterator<char>());
+}
+
+PRISONMP_TEST(game_proxy_snapshot_control_routed_through_standalone_receive) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    const size_t standaloneAt =
+        source.find("void HandleStandaloneReceive(const ENetEvent& event) {");
+    const size_t legacyAt =
+        source.find("bool HandleLegacyReceive(const ENetEvent& event) {");
+    Check(standaloneAt != std::string::npos);
+    Check(legacyAt != std::string::npos);
+    Check(standaloneAt < legacyAt);
+    const std::string standaloneBody = source.substr(standaloneAt, legacyAt - standaloneAt);
+    const std::string legacyBody = source.substr(legacyAt);
+
+    // SnapshotControl: decoded in the standalone handler, filtered by the
+    // local actor, submitted through the RPC 144 control path, evidenced.
+    Check(standaloneBody.find("MessageType::SnapshotControl") != std::string::npos);
+    Check(standaloneBody.find("event=snapshot-control-received") != std::string::npos);
+    Check(standaloneBody.find("SubmitControlMessage(message);") != std::string::npos);
+    Check(legacyBody.find("MessageType::SnapshotControl") == std::string::npos);
+
+    // SnapshotData save envelopes route through the standalone handler only.
+    Check(standaloneBody.find("MessageType::SnapshotData") != std::string::npos);
+    Check(legacyBody.find("MessageType::SnapshotData") == std::string::npos);
+
+    // The save-path-aware StockEvent branch belongs to the standalone
+    // handler; legacy keeps its stock_compat dispatch shape.
+    Check(standaloneBody.find("event=save-count-received") != std::string::npos);
+    Check(legacyBody.find("event=save-count-received") == std::string::npos);
+    Check(legacyBody.find("event=stock-event-received") != std::string::npos);
+}
+
+// The ConfirmSpeed control is local-only (never sent to the server): it
+// rides the same internal RPC 144 dispatch queue as a marker behind a queued
+// stock speed change so the game thread can confirm actual application.
+PRISONMP_TEST(game_session_control_confirm_speed_roundtrip) {
+    ControlMessage confirm;
+    confirm.kind = ControlKind::ConfirmSpeed;
+    std::vector<uint8_t> encoded;
+    Check(EncodeControlMessage(confirm, encoded));
+    ControlMessage decoded;
+    Check(DecodeControlMessage(encoded.data(), encoded.size(), decoded));
+    Check(decoded.kind == ControlKind::ConfirmSpeed);
+}
+
+// Diagnostic-hook integration: the
+// GameSpeedCallback observation MinHook patches the pinned entry, so a
+// speed reader that re-reads the patched prologue fails its byte check and
+// the driver aborts at prior-speed-read before any speed operation. The
+// reader must derive the global from the PRESERVED ORIGINAL instructions
+// (the MinHook trampoline, whose RIP-relative displacement MinHook rewrites
+// to preserve the target), never from the hooked entry point.
+PRISONMP_TEST(game_proxy_speed_reader_uses_preserved_original_callback) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    const size_t readerAt = source.find("bool ReadStockGameSpeed(int32_t* speedOut) {");
+    Check(readerAt != std::string::npos);
+    const size_t readerEnd = source.find("\n}\n", readerAt);
+    Check(readerEnd != std::string::npos);
+    const std::string readerBody = source.substr(readerAt, readerEnd - readerAt);
+    // The reader must use the preserved original (trampoline) pointer and
+    // must NOT consult the patched g_addresses entry for its prologue bytes.
+    Check(readerBody.find("g_gameSpeedCallback") != std::string::npos);
+    Check(readerBody.find("FindSignatureAddress(\"GameSpeedCallback\")") == std::string::npos);
+    // The trampoline pointer must be declared before the reader (no
+    // declaration-order hole), and the observation hook must be installed.
+    Check(source.find("g_gameSpeedCallback = nullptr") < readerAt);
+    Check(source.find("CreateNamedHook(\"GameSpeedCallback\"") != std::string::npos);
+}
+
+// Load-completion wiring pin: the per-chunk SaveReceive hook must NOT signal
+// completion; the only completion evidence is the pinned SaveDecompressContinuation
+// observation wired to the driver's decompress-success entry point.
+PRISONMP_TEST(game_proxy_load_completion_wired_to_decompress_success) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    const size_t hookAt = source.find("void __fastcall SaveReceiveHook(");
+    Check(hookAt != std::string::npos);
+    const size_t hookEnd = source.find("\n}\n", hookAt);
+    const std::string hookBody = source.substr(hookAt, hookEnd - hookAt);
+    Check(hookBody.find("Decompress") == std::string::npos);
+    Check(hookBody.find("OnStockSaveDecompressed") == std::string::npos);
+    Check(source.find("CreateNamedHook(\"SaveDecompressContinuation\"") != std::string::npos);
+    Check(source.find("OnSaveDecompressSucceeded") != std::string::npos);
+}
+
+// World-load gate pin: the sole Loaded release is the pinned, correlated
+// SaveWorldLoad hook (exact original args forwarded, AL observed after the
+// trampoline), with continuation-block correlation and an outermost guard so
+// ordinary/foreign or nested loads cannot satisfy the gate.
+PRISONMP_TEST(game_proxy_world_load_gate_wiring_and_correlation) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    Check(source.find("CreateNamedHook(\"SaveWorldLoad\"") != std::string::npos);
+    Check(source.find("g_correlatedLoadBlock") != std::string::npos);
+    Check(source.find("g_worldLoadObserving") != std::string::npos);
+    Check(source.find("OnWorldLoadSucceeded") != std::string::npos);
+    Check(source.find("OnWorldLoadFailed") != std::string::npos);
+}
+
+// Review finding: PhotonSendHook increments g_actualStockSends BEFORE
+// determining whether this entry is the actual queue-thread send (each
+// queued stock send produces both a game-thread and a queue-thread entry),
+// so "actual >= queued" can hold without any drain. The increment must
+// follow the queue-thread decision and be gated by it.
+PRISONMP_TEST(game_proxy_photon_send_counts_only_actual_queue_thread_sends) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    const size_t hookAt = source.find("void __fastcall PhotonSendHook(");
+    Check(hookAt != std::string::npos);
+    const size_t hookEnd = source.find("\n}\n", hookAt);
+    const std::string body = source.substr(hookAt, hookEnd - hookAt);
+    const size_t decisionAt = body.find("actualSend =");
+    const size_t incrementAt = body.find("g_actualStockSends.fetch_add");
+    Check(decisionAt != std::string::npos);
+    Check(incrementAt != std::string::npos);
+    Check(decisionAt < incrementAt); // fails if the increment precedes the decision
+    Check(body.find("if (actualSend") != std::string::npos);
+}
+
+// Pure decision helper for the queue-thread send check (production adds it
+// next step); keeps the behavior unit-testable without a framework.
+PRISONMP_TEST(game_session_queue_thread_send_detection) {
+    Check(prisonmp::IsQueueThreadPhotonSend(5, 5));
+    Check(!prisonmp::IsQueueThreadPhotonSend(5, 6));
+    Check(prisonmp::IsQueueThreadPhotonSend(0, 0));
+    Check(!prisonmp::IsQueueThreadPhotonSend(1, 2));
+}
+
+// Stock authority is "single-player, or local
+// Photon actor == 1" (manager vtable+0x38, 0x3C3FC0). The local actor comes
+// from the Photon interface getter (vtable+0x58, 0x126130), which returns -1
+// unless the stock room join ran. Standalone suppresses that join, so the
+// host acted as a client and re-sent every authority action to actor 1.
+// Once standalone forwarding is bound, the getter must report the
+// server-assigned actor; otherwise the stock value stands.
+PRISONMP_TEST(standalone_local_player_number_reports_bound_actor) {
+    using prisonmp::StandaloneLocalPlayerNumber;
+    Check(StandaloneLocalPlayerNumber(true, 1, true, -1) == 1);
+    Check(StandaloneLocalPlayerNumber(true, 2, false, -1) == 2);
+    Check(StandaloneLocalPlayerNumber(true, 8, false, -1) == 8);
+    Check(StandaloneLocalPlayerNumber(false, 1, true, -1) == -1);
+    Check(StandaloneLocalPlayerNumber(false, 2, false, 5) == 5);
+    Check(StandaloneLocalPlayerNumber(true, 0, false, -1) == -1);
+    Check(StandaloneLocalPlayerNumber(true, 9, false, -1) == -1);
+}
+
+// Actor 1 of a server's own world is a player until the server elects it:
+// it must not pass the stock authority check (local number 1) before that.
+PRISONMP_TEST(standalone_local_player_number_simulator_candidate) {
+    using prisonmp::StandaloneLocalPlayerNumber;
+    Check(StandaloneLocalPlayerNumber(true, 1, false, -1) == prisonmp::kSimulatorCandidatePlayerNumber);
+    Check(prisonmp::kSimulatorCandidatePlayerNumber != 1);
+    Check(StandaloneLocalPlayerNumber(true, 1, true, -1) == 1);
+    Check(StandaloneLocalPlayerNumber(true, 3, true, -1) == 3);
+}
+
+// On the elected simulator the stock speed buttons and keys
+// wrote the world's speed directly (no RPC 96), so the server could not drop
+// them. The authority check answers false at exactly those three pinned call
+// sites while a session is active, and a watchdog puts any other drift back
+// to the server's speed.
+PRISONMP_TEST(game_proxy_fixed_speed_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    Check(source.find("CreateNamedHook(\"ManagerIsAuthority\", &ManagerIsAuthorityHook") != std::string::npos);
+    for (const char* site : {"{\"SpeedButtonAuthorityCheck\", 0x14}", "{\"SpeedKeyAuthorityCheck\", 0x14}",
+                             "{\"PauseKeyAuthorityCheck\", 0x0D}", "{\"ResumeKeyAuthorityCheck\", 0x14}"}) {
+        Check(source.find(site) != std::string::npos);
+    }
+    Check(source.find("CreateNamedHook(\"ClockWindowCreate\", &ClockWindowCreateHook") != std::string::npos);
+    Check(source.find("ResolveDirectCall(\"WindowRemoveButton\", g_windowRemoveButton)") != std::string::npos);
+    const size_t clockAt = source.find("void __fastcall ClockWindowCreateHook(");
+    Check(clockAt != std::string::npos);
+    const std::string clock = source.substr(clockAt, source.find("\n}\n", clockAt) - clockAt);
+    Check(clock.find("g_clockWindowCreate(window);") < clock.find("g_windowRemoveButton(window"));
+    Check(clock.find("StandaloneSessionEnabled()") != std::string::npos);
+    Check(clock.find("\"Speed_%d\"") != std::string::npos);
+    const size_t hookAt = source.find("bool __fastcall ManagerIsAuthorityHook(");
+    Check(hookAt != std::string::npos);
+    const std::string body = source.substr(hookAt, source.find("\n}\n", hookAt) - hookAt);
+    Check(body.find("g_managerIsAuthority(self)") != std::string::npos);
+    Check(body.find("SpeedControlsLocked()") != std::string::npos);
+    Check(body.find("_ReturnAddress()") != std::string::npos);
+    Check(body.find("g_speedControlReturns") != std::string::npos);
+    const size_t loopAt = source.find("DriveSnapshotTransfer(server);\n                EnforceServerSpeed();");
+    Check(loopAt != std::string::npos);
+    const size_t applyAt = source.find("void ApplyServerResourceSpeed(");
+    const std::string apply = source.substr(applyAt, source.find("\n}\n", applyAt) - applyAt);
+    Check(apply.find("g_serverSpeed = speed;") != std::string::npos);
+}
+
+PRISONMP_TEST(game_proxy_typeless_object_load_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    Check(source.find("CreateNamedHook(\"ReadNewObject\", &ReadNewObjectHook, &g_readNewObject)") != std::string::npos);
+    Check(source.find("ResolveDirectCall(\"PlainWorldObjectCreate\", plainCreate)") != std::string::npos);
+    Check(source.find("kPlainWorldObjectSize = 0x238") != std::string::npos);
+    Check(source.find("kWorldObjectLoadSlot = 0x100") != std::string::npos);
+    Check(source.find("kWorldObjectTypeOffset = 0x40") != std::string::npos);
+    const size_t hookAt = source.find("void* __fastcall ReadNewObjectHook(");
+    Check(hookAt != std::string::npos);
+    const std::string body = source.substr(hookAt, source.find("\n}\n", hookAt) - hookAt);
+    Check(body.find("g_readNewObject(directory)") < body.find("g_worldObjectConstructor("));
+    Check(body.find("g_worldObjectConstructor(") < body.find("kWorldObjectLoadSlot"));
+    Check(body.find("kWorldObjectLoadSlot") < body.find("kWorldObjectTypeOffset) = 0"));
+    Check(body.find("StandaloneSessionEnabled()") != std::string::npos);
+}
+
+PRISONMP_TEST(game_proxy_client_shakedown_waits_for_count_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    Check(source.find("CreateNamedHook(\"ClientContrabandUpdate\", &ClientContrabandUpdateHook, &g_clientContrabandUpdate)") !=
+          std::string::npos);
+    Check(source.find("kContrabandShakedownOffset = 0x60") != std::string::npos);
+    Check(source.find("kContrabandRemainingOffset = 0x68") != std::string::npos);
+    const size_t at = source.find("void __fastcall ClientContrabandUpdateHook(");
+    Check(at != std::string::npos);
+    const std::string body = source.substr(at, source.find("\n}\n", at) - at);
+    Check(body.find("StandaloneSessionEnabled()") != std::string::npos);
+    Check(body.find("g_shakedownCountSeen = true") < body.find("*remaining = 1;"));
+    Check(body.find("*remaining = 1;") < body.find("*remaining = 0;"));
+}
+
+PRISONMP_TEST(game_proxy_world_simulation_waits_for_session_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    Check(source.find("CreateNamedHook(\"WorldSimulate\", &WorldSimulateHook, &g_worldSimulate)") != std::string::npos);
+    Check(source.find("ResolveDirectCall(\"WorldUpdateDispatch\", updateDispatch)") != std::string::npos);
+    Check(source.find("RelativeCallTarget(updateDispatch + 0x22)") != std::string::npos);
+    const size_t at = source.find("void __fastcall WorldSimulateHook(");
+    Check(at != std::string::npos);
+    const std::string body = source.substr(at, source.find("\n}\n", at) - at);
+    Check(body.find("StandaloneSessionEnabled()") != std::string::npos);
+    Check(body.find("g_standaloneForwardingReady.load()") != std::string::npos);
+    Check(body.find("g_worldSimulate(world, dt)") < body.find("g_worldClientUpdate(world, dt)"));
+}
+
+PRISONMP_TEST(game_proxy_local_player_number_hook_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    Check(source.find("CreateNamedHook(\"LocalPlayerNumber\"") != std::string::npos);
+    const size_t hookAt = source.find("int32_t __fastcall LocalPlayerNumberHook(");
+    Check(hookAt != std::string::npos);
+    const size_t hookEnd = source.find("\n}\n", hookAt);
+    const std::string body = source.substr(hookAt, hookEnd - hookAt);
+    Check(body.find("g_localPlayerNumber(self)") != std::string::npos);
+    Check(body.find("StandaloneLocalPlayerNumber(") != std::string::npos);
+    Check(body.find("g_standaloneForwardingReady") != std::string::npos);
+}
+
+// The stock RPC1 SetNumSaveDataChunks codec
+// (host 0x3E57E0, joiner 0x3E5DB0) mixes the host's 15 content flags with the
+// sizes at +0x30 and +0x50 of the room view returned by manager vtable+0x58
+// and divides by their sum on the joiner. Standalone never joins a Photon
+// room, so both sizes were zero and the joiner divided by zero. Every
+// PrisonMP client must report the same non-empty room view.
+namespace {
+int32_t StockRoomCodecDivisor(const prisonmp::StockRoomView& view) {
+    return static_cast<int32_t>(view.strings[1].size + view.strings[2].size);
+}
+int32_t StockEncodeContentMask(const prisonmp::StockRoomView& view, int32_t chunks, int32_t mask) {
+    const uint32_t b = static_cast<uint32_t>(view.strings[2].size);
+    const uint32_t c = static_cast<uint32_t>(StockRoomCodecDivisor(view));
+    const uint32_t mixed = b * c * c + static_cast<uint32_t>(chunks);
+    return static_cast<int32_t>(((static_cast<uint32_t>(mask) + 0x1650u) * c) ^ mixed ^ c);
+}
+int32_t StockDecodeContentMask(const prisonmp::StockRoomView& view, int32_t chunks, int32_t second) {
+    const uint32_t b = static_cast<uint32_t>(view.strings[2].size);
+    const uint32_t c = static_cast<uint32_t>(StockRoomCodecDivisor(view));
+    const uint32_t mixed = c * c * b + static_cast<uint32_t>(chunks);
+    const int32_t value = static_cast<int32_t>(mixed ^ c ^ static_cast<uint32_t>(second));
+    return value / static_cast<int32_t>(c) - 0x1650;
+}
+} // namespace
+
+PRISONMP_TEST(standalone_room_view_matches_stock_layout_and_round_trips_content_mask) {
+    const prisonmp::StockRoomView& view = prisonmp::StandaloneRoomView();
+    const auto* base = reinterpret_cast<const uint8_t*>(&view);
+    Check(sizeof(prisonmp::StockRoomView) == 0x60);
+    Check(reinterpret_cast<const uint8_t*>(&view.strings[1].size) - base == 0x30);
+    Check(reinterpret_cast<const uint8_t*>(&view.strings[2].size) - base == 0x50);
+    for (const auto& text : view.strings) {
+        Check(text.capacity == 15);
+        Check(text.size > 0 && text.size <= 15);
+        Check(text.data[text.size] == '\0');
+    }
+    Check(&prisonmp::StandaloneRoomView() == &view);
+    Check(StockRoomCodecDivisor(view) > 0);
+    for (int32_t chunks = 1; chunks <= 4; ++chunks) {
+        for (int32_t mask = 0; mask < (1 << 15); ++mask) {
+            const int32_t second = StockEncodeContentMask(view, chunks, mask);
+            if (StockDecodeContentMask(view, chunks, second) != mask) {
+                Check(false);
+                return;
+            }
+        }
+    }
+}
+
+PRISONMP_TEST(game_proxy_room_view_hook_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(source.find("CreateNamedHook(\"RoomView\"") != std::string::npos);
+    const size_t hookAt = source.find("const void* __fastcall RoomViewHook(");
+    Check(hookAt != std::string::npos);
+    const size_t hookEnd = source.find("\n}\n", hookAt);
+    const std::string body = source.substr(hookAt, hookEnd - hookAt);
+    Check(body.find("g_roomView(manager)") != std::string::npos);
+    Check(body.find("StandaloneRoomView()") != std::string::npos);
+    Check(body.find("g_standaloneForwardingReady") != std::string::npos);
+    bool required = false;
+    for (const std::string_view name : prisonmp::kRequiredSignatureNames) {
+        required = required || name == "RoomView";
+    }
+    Check(required);
+}
+
+// Both chunks arrived and stock logged "Now
+// decompressing", but the manager's save compression queue (+0x540) held the
+// job with no thread: stock manager Start (vtable slot 0, 0x3C3DB0) starts
+// that thread, and standalone joiners never run Start because it would
+// re-initialize the Photon worker without the loopback address.
+PRISONMP_TEST(joiner_save_queue_starts_only_for_unstarted_client) {
+    using prisonmp::ShouldStartJoinerQueue;
+    using prisonmp::StockRole;
+    Check(ShouldStartJoinerQueue(StockRole::Client, false));
+    Check(!ShouldStartJoinerQueue(StockRole::Client, true));
+    Check(!ShouldStartJoinerQueue(StockRole::Host, false));
+    Check(!ShouldStartJoinerQueue(StockRole::Unknown, false));
+}
+
+PRISONMP_TEST(game_proxy_joiner_save_queue_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t fnAt = source.find("void EnsureJoinerManagerQueues(");
+    Check(fnAt != std::string::npos);
+    const std::string body = source.substr(fnAt, source.find("\n}\n", fnAt) - fnAt);
+    Check(body.find("\"ManagerStartSaveQueue\"") != std::string::npos);
+    Check(body.find("ShouldStartJoinerQueue(") != std::string::npos);
+    const size_t helperAt = source.find("bool StartStockManagerQueue(");
+    Check(helperAt != std::string::npos);
+    const std::string helper =
+        source.substr(helperAt, source.find("\n}\n", helperAt) - helperAt);
+    Check(helper.find("0x15F7A0") != std::string::npos);
+    const size_t bindAt = source.find("deps.bindStandaloneForwarding");
+    Check(bindAt != std::string::npos);
+    Check(source.find("EnsureJoinerManagerQueues(role)", bindAt) != std::string::npos);
+    bool required = false;
+    for (const std::string_view name : prisonmp::kRequiredSignatureNames) {
+        required = required || name == "ManagerStartSaveQueue";
+    }
+    Check(required);
+}
+
+// After a complete join with speed 1 applied,
+// the joiner sim stayed static. Stock manager Start (0x3C3DB0) first starts
+// the +0x1C8 queue that the RPC9 DirectoryData handler (0x3CE390) pushes host
+// world updates into, then sets +0x3D8. On the joiner that queue had no
+// thread and its backlog grew from 6799 to 6844 in 3 s; the host's was empty.
+PRISONMP_TEST(game_proxy_joiner_directory_queue_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t fnAt = source.find("void EnsureJoinerManagerQueues(");
+    Check(fnAt != std::string::npos);
+    const std::string body = source.substr(fnAt, source.find("\n}\n", fnAt) - fnAt);
+    const size_t directoryAt = body.find("\"ManagerStartDirectoryQueue\"");
+    const size_t saveAt = body.find("\"ManagerStartSaveQueue\"");
+    Check(directoryAt != std::string::npos);
+    Check(saveAt != std::string::npos && directoryAt < saveAt);
+    Check(body.find("0x1C8") != std::string::npos);
+    Check(body.find("manager[0x3D8] = 1") != std::string::npos);
+    bool required = false;
+    for (const std::string_view name : prisonmp::kRequiredSignatureNames) {
+        required = required || name == "ManagerStartDirectoryQueue";
+    }
+    Check(required);
+    const std::string signatures = ReadSourceFile("shared/include/prisonmp/game_signatures.h");
+    Check(signatures.find("{\"ManagerStartDirectoryQueue\", 0x3C3DDDu, "
+                          "\"48 8D 8F C8 01 00 00 E8 ? ? ? ? C6 87 D8 03 00 00 01\"}") !=
+          std::string::npos);
+}
+
+// After a complete join the joiner's clock
+// stayed frozen. The save is serialized at speed 0, and the injected RPC96
+// GameSpeedChange only applies on the authority, so the joiner never ran the
+// stock GameSpeedCallback. The joiner applies the host's prior speed with a
+// local-only control that runs the callback on the game thread.
+PRISONMP_TEST(game_session_control_apply_joiner_speed_roundtrip) {
+    ControlMessage apply;
+    apply.kind = ControlKind::ApplyJoinerSpeed;
+    apply.speed = 3;
+    std::vector<uint8_t> encoded;
+    Check(EncodeControlMessage(apply, encoded));
+    ControlMessage decoded;
+    Check(DecodeControlMessage(encoded.data(), encoded.size(), decoded));
+    Check(decoded.kind == ControlKind::ApplyJoinerSpeed);
+    Check(decoded.speed == 3);
+    apply.speed = -1;
+    Check(!EncodeControlMessage(apply, encoded));
+    encoded.back() = 0xFF;
+    Check(!DecodeControlMessage(encoded.data(), encoded.size(), decoded));
+}
+
+PRISONMP_TEST(game_proxy_joiner_speed_uses_stock_callback) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t driveAt = source.find("void DriveSnapshotTransfer(");
+    Check(driveAt != std::string::npos);
+    const std::string drive = source.substr(driveAt, source.find("\n}\n", driveAt) - driveAt);
+    Check(drive.find("ControlKind::ApplyJoinerSpeed") != std::string::npos);
+    const size_t caseAt = source.find("case prisonmp::ControlKind::ApplyJoinerSpeed:");
+    Check(caseAt != std::string::npos);
+    const std::string body = source.substr(caseAt, source.find("break;", caseAt) - caseAt);
+    Check(body.find("GameSpeedCallbackHook(") != std::string::npos);
+}
+
+// The standalone proxy verifies the delivered client resource set and
+// answers ResourceReady before the server may accept its session. A failed
+// verification disconnects with ResourceMismatch; nothing received is run.
+PRISONMP_TEST(game_proxy_resource_delivery_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t fnAt = source.find("void HandleResourceDelivery(");
+    Check(fnAt != std::string::npos);
+    const std::string body = source.substr(fnAt, source.find("\n}\n", fnAt) - fnAt);
+    Check(body.find("g_resources.OnManifest(") != std::string::npos);
+    Check(body.find("g_resources.OnChunk(") != std::string::npos);
+    Check(body.find("EncodeResourceReady(") != std::string::npos);
+    Check(body.find("DisconnectReason::ResourceMismatch") != std::string::npos);
+    const size_t receiveAt = source.find("void HandleStandaloneReceive(");
+    Check(receiveAt != std::string::npos);
+    const std::string receive =
+        source.substr(receiveAt, source.find("\n}\n", receiveAt) - receiveAt);
+    Check(receive.find("MessageType::ResourceManifest") != std::string::npos);
+    Check(receive.find("MessageType::ResourceChunk") != std::string::npos);
+    const size_t requestAt = source.find("EncodeSessionRequest(request)");
+    Check(requestAt != std::string::npos);
+    const size_t resetAt = source.rfind("g_resources = prisonmp::ResourceReceiver{};", requestAt);
+    Check(resetAt != std::string::npos && requestAt - resetAt < 600);
+}
+
+// The standalone proxy runs verified client entries through the
+// shared ClientResourceHost and applies an authorized server speed control
+// through the same stock paths as the snapshot resume (RPC96 dispatch on the
+// host, the joiner-speed control on joiners). The host is reset with every
+// SessionRequest and armed only after the set is verified.
+PRISONMP_TEST(game_proxy_resource_event_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t receiveAt = source.find("void HandleStandaloneReceive(");
+    Check(receiveAt != std::string::npos);
+    const std::string receive = source.substr(receiveAt, source.find("\n}\n", receiveAt) - receiveAt);
+    Check(receive.find("MessageType::ResourceEvent") != std::string::npos);
+    Check(receive.find("g_resourceHost.OnEvent(") != std::string::npos);
+    const size_t deliveryAt = source.find("void HandleResourceDelivery(");
+    Check(deliveryAt != std::string::npos);
+    const std::string delivery = source.substr(deliveryAt, source.find("\n}\n", deliveryAt) - deliveryAt);
+    const size_t readyAt = delivery.find("g_resourceReadySent = true;");
+    const size_t armAt = delivery.find("g_resourceHost.SetResources(g_resources.Resources());");
+    Check(readyAt != std::string::npos && armAt != std::string::npos && readyAt < armAt);
+    const size_t requestAt = source.find("EncodeSessionRequest(request)");
+    const size_t resetAt = source.rfind("g_resourceHost.Reset();", requestAt);
+    Check(resetAt != std::string::npos && requestAt - resetAt < 600);
+    const size_t speedAt = source.find("void ApplyServerResourceSpeed(");
+    Check(speedAt != std::string::npos);
+    const std::string speed = source.substr(speedAt, source.find("\n}\n", speedAt) - speedAt);
+    Check(speed.find("LocalIsAuthority()") != std::string::npos);
+    const size_t authorityAt = source.find("bool LocalIsAuthority() {");
+    Check(authorityAt != std::string::npos);
+    const std::string authority =
+        source.substr(authorityAt, source.find("\n}\n", authorityAt) - authorityAt);
+    Check(authority.find("StandaloneMode::Host") != std::string::npos);
+    Check(authority.find("g_localAuthority") != std::string::npos);
+    Check(speed.find("SubmitStockGameSpeed(speed);") != std::string::npos);
+    Check(speed.find("ControlKind::ApplyJoinerSpeed") != std::string::npos);
+}
+
+// A default game client (no PrisonMP mode) opens no custom
+// connection. The only ENet client loop is RunEnetClient, it is the only place
+// that connects, and it starts only behind the mode != None gate.
+PRISONMP_TEST(game_proxy_default_mode_opens_no_connection) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    size_t calls = 0;
+    for (size_t at = source.find("RunEnetClient();"); at != std::string::npos;
+         at = source.find("RunEnetClient();", at + 1)) {
+        ++calls;
+    }
+    Check(calls == 1);
+    const size_t gateAt = source.find("if (g_options.mode != prisonmp::StandaloneMode::None) {\n        RunEnetClient();");
+    Check(gateAt != std::string::npos);
+    Check(source.find("Postf(\"event=stock-mode-no-enet\");", gateAt) != std::string::npos);
+    const size_t loopAt = source.find("void RunEnetClient() {");
+    Check(loopAt != std::string::npos);
+    const size_t loopEnd = source.find("\n}\n", loopAt);
+    for (const char* call : {"enet_host_connect(", "enet_host_create("}) {
+        for (size_t at = source.find(call); at != std::string::npos; at = source.find(call, at + 1)) {
+            Check(at > loopAt && at < loopEnd);
+        }
+    }
+}
+
+// ForwardStockEvent ran on the game's Photon queue
+// thread and called enet_peer_send while the network thread serviced the same
+// ENet host. ENet is not thread-safe; the host's reliable gameplay stream
+// stalled live (server received 206 of 765 forwarded events) and the host
+// timed out during the snapshot pause. Game threads now only queue encoded
+// events; the network thread alone sends them.
+PRISONMP_TEST(outbound_gameplay_queue_fifo_and_bounds) {
+    prisonmp::OutboundGameplayQueue queue(3, 10);
+    Check(queue.Push({1, 2, 3}));
+    Check(queue.Push({4, 5, 6}));
+    Check(!queue.Push({7, 8, 9, 10, 11}));
+    Check(queue.Push({7}));
+    Check(!queue.Push({8}));
+    Check(queue.Dropped() == 2);
+    const auto drained = queue.Drain();
+    Check(drained.size() == 3);
+    Check((drained[0] == std::vector<uint8_t>{1, 2, 3}));
+    Check((drained[1] == std::vector<uint8_t>{4, 5, 6}));
+    Check(drained[2] == std::vector<uint8_t>{7});
+    Check(queue.Drain().empty());
+    Check(queue.Push({9, 9, 9}));
+    queue.Clear();
+    Check(queue.Drain().empty());
+    Check(!queue.Push({}));
+}
+
+PRISONMP_TEST(outbound_gameplay_queue_concurrent_producers_keep_order) {
+    static constexpr uint8_t kProducers = 4;
+    static constexpr uint32_t kPerProducer = 2000;
+    prisonmp::OutboundGameplayQueue queue(kProducers * kPerProducer, 1u << 20);
+    std::vector<std::thread> producers;
+    for (uint8_t p = 0; p < kProducers; ++p) {
+        producers.emplace_back([&queue, p] {
+            for (uint32_t i = 0; i < kPerProducer; ++i) {
+                std::vector<uint8_t> item{p, static_cast<uint8_t>(i), static_cast<uint8_t>(i >> 8)};
+                while (!queue.Push(item)) {
+                }
+            }
+        });
+    }
+    std::vector<uint32_t> next(kProducers, 0);
+    uint32_t received = 0;
+    bool ordered = true;
+    while (received < kProducers * kPerProducer) {
+        for (const auto& item : queue.Drain()) {
+            const uint32_t seq = static_cast<uint32_t>(item[1]) | (static_cast<uint32_t>(item[2]) << 8);
+            ordered = ordered && item.size() == 3 && item[0] < kProducers && seq == next[item[0]];
+            ++next[item[0]];
+            ++received;
+        }
+    }
+    for (auto& producer : producers) {
+        producer.join();
+    }
+    Check(ordered);
+    Check(queue.Drain().empty());
+    Check(queue.Dropped() == 0);
+}
+
+PRISONMP_TEST(game_proxy_enet_calls_stay_on_network_thread) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t fnAt = source.find("bool ForwardStockEvent(");
+    Check(fnAt != std::string::npos);
+    const std::string forward = source.substr(fnAt, source.find("\n}\n", fnAt) - fnAt);
+    Check(forward.find("enet_") == std::string::npos);
+    Check(forward.find("g_gameplayOutbound.Push(") != std::string::npos);
+    const size_t loopAt = source.find("void RunEnetClient() {");
+    Check(loopAt != std::string::npos);
+    const std::string loop = source.substr(loopAt, source.find("\n}\n", loopAt) - loopAt);
+    const size_t drainAt = loop.find("SendQueuedGameplay(server);");
+    Check(drainAt != std::string::npos);
+    Check(drainAt < loop.find("DriveStandaloneSession(server);"));
+    const size_t disconnectAt = loop.find("case ENET_EVENT_TYPE_DISCONNECT:");
+    Check(disconnectAt != std::string::npos);
+    Check(loop.find("g_gameplayOutbound.Clear();", disconnectAt) != std::string::npos);
+    const size_t sendAt = source.find("void SendQueuedGameplay(ENetPeer* server) {");
+    Check(sendAt != std::string::npos);
+    const std::string send = source.substr(sendAt, source.find("\n}\n", sendAt) - sendAt);
+    Check(send.find("g_gameplayOutbound.Drain()") != std::string::npos);
+    Check(send.find("Channel::Gameplay") != std::string::npos);
+}
+
+
+// The transport-drop path ran the stock ManagerReset and
+// room callback on the network thread while the game thread was inside the
+// stock manager (host crash at EXE+0x1260a6 reading a cleared manager+0x118).
+// A dropped transport is now a local-only control handled on the game thread.
+PRISONMP_TEST(game_session_control_transport_dropped_roundtrip) {
+    ControlMessage dropped;
+    dropped.kind = ControlKind::TransportDropped;
+    std::vector<uint8_t> encoded;
+    Check(EncodeControlMessage(dropped, encoded));
+    ControlMessage decoded;
+    Check(DecodeControlMessage(encoded.data(), encoded.size(), decoded));
+    Check(decoded.kind == ControlKind::TransportDropped);
+}
+
+PRISONMP_TEST(game_proxy_transport_drop_runs_on_game_thread) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const std::string direct = "g_adapter->OnTransportDropped();";
+    const size_t directAt = source.find(direct);
+    Check(directAt != std::string::npos);
+    Check(source.find(direct, directAt + 1) == std::string::npos);
+    const size_t caseAt = source.find("case prisonmp::ControlKind::TransportDropped:");
+    Check(caseAt != std::string::npos);
+    Check(directAt > caseAt && directAt < source.find("break;", caseAt));
+    const size_t loopAt = source.find("void RunEnetClient() {");
+    Check(loopAt != std::string::npos);
+    const std::string loop = source.substr(loopAt, source.find("\n}\n", loopAt) - loopAt);
+    const size_t disconnectAt = loop.find("case ENET_EVENT_TYPE_DISCONNECT:");
+    Check(disconnectAt != std::string::npos);
+    const std::string disconnect = loop.substr(disconnectAt, loop.find("default:", disconnectAt) - disconnectAt);
+    Check(disconnect.find("ControlKind::TransportDropped") != std::string::npos);
+    Check(disconnect.find("PollReconnectTransport(") == std::string::npos);
+    Check(loop.find("g_adapter->PollReconnectTransport(") != std::string::npos);
+}
+
+// Firing 2 s after the room callback would land inside the joiner's
+// snapshot transfer, so the reconnect test arms
+// only once the joiner has sent its post-snapshot SessionReady.
+PRISONMP_TEST(game_proxy_reconnect_test_arms_after_joiner_ready) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const std::string arm = "g_reconnectTestSchedule.Arm(";
+    const size_t armAt = source.find(arm);
+    Check(armAt != std::string::npos);
+    Check(source.find(arm, armAt + 1) == std::string::npos);
+    const size_t driveAt = source.find("void DriveSnapshotTransfer(ENetPeer* server) {");
+    Check(driveAt != std::string::npos);
+    const size_t driveEnd = source.find("\n}\n", driveAt);
+    Check(armAt > driveAt && armAt < driveEnd);
+    Check(armAt > source.find("EncodeSessionReady(ready)", driveAt));
+}
+
+
+// ManagerReset clears the interface pointer at +0x118
+// that the stock interface service loop (vtable method 0x125E20) is iterating,
+// and the session failure/end callbacks run inside that loop (crash at
+// EXE+0x1260A6, host and joiner). A reset requested inside the loop waits for
+// the outermost service call on the same thread to return.
+PRISONMP_TEST(service_reentry_guard_defers_reset_until_outermost_exit) {
+    prisonmp::ServiceReentryGuard guard;
+    Check(guard.RequestReset());
+    guard.Enter();
+    Check(!guard.RequestReset());
+    guard.Enter();
+    Check(!guard.Leave());
+    Check(guard.Leave());
+    Check(!guard.Leave());
+    guard.Enter();
+    Check(!guard.Leave());
+    Check(guard.RequestReset());
+}
+
+PRISONMP_TEST(game_proxy_session_reset_runs_outside_interface_service) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(source.find("CreateNamedHook(\"InterfaceService\", &InterfaceServiceHook, &g_interfaceService)") !=
+          std::string::npos);
+    const size_t resetAt = source.find("deps.resetSessionState = [] {");
+    Check(resetAt != std::string::npos);
+    const std::string reset = source.substr(resetAt, source.find("\n    };", resetAt) - resetAt);
+    Check(reset.find("g_serviceGuard.RequestReset()") != std::string::npos);
+    Check(reset.find("g_managerReset(") == std::string::npos);
+    const size_t hookAt = source.find("InterfaceServiceHook(void* self, void* a, void* b, void* c) {");
+    Check(hookAt != std::string::npos);
+    const std::string hook = source.substr(hookAt, source.find("\n}\n", hookAt) - hookAt);
+    const size_t originalAt = hook.find("g_interfaceService(self, a, b, c)");
+    Check(originalAt != std::string::npos);
+    Check(hook.find("g_serviceGuard.Leave()") > originalAt);
+    Check(hook.find("RunManagerReset(") > originalAt);
+    Check(source.find("g_managerReset(") == source.rfind("g_managerReset("));
+}
+
+// An idle host lost its transport in the menu and never
+// reconnected, and the join timeout only ran while a peer existed, so hosting
+// afterwards hung with the clock stopped and no dialog.
+PRISONMP_TEST(game_proxy_idle_transport_reconnects_and_join_timeout_runs_without_peer) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t loopAt = source.find("void RunEnetClient() {");
+    Check(loopAt != std::string::npos);
+    const std::string loop = source.substr(loopAt, source.find("\n}\n", loopAt) - loopAt);
+    Check(loop.find("g_adapter->WantsIdleTransport()") != std::string::npos);
+    Check(loop.find("idleReconnect.PollDue(") != std::string::npos);
+    const size_t connectAt = loop.find("case ENET_EVENT_TYPE_CONNECT:");
+    Check(connectAt != std::string::npos);
+    const std::string connect = loop.substr(connectAt, loop.find("break;", connectAt) - connectAt);
+    Check(connect.find("idleReconnect.Reset();") != std::string::npos);
+    const size_t serviceAt = loop.find("enet_host_service(");
+    const size_t tickAt = loop.find("g_adapter->Tick(");
+    Check(serviceAt != std::string::npos && tickAt != std::string::npos && tickAt > serviceAt);
+    const size_t driveAt = source.find("void DriveStandaloneSession(ENetPeer* server) {");
+    Check(driveAt != std::string::npos);
+    const std::string drive = source.substr(driveAt, source.find("\n}\n", driveAt) - driveAt);
+    Check(drive.find("Tick(") == std::string::npos);
+}
+
+// The RPC 144 callback is reachable from
+// remote senders (legacy custom events, stock Photon actors). Only sender 0,
+// the local ENet worker, may submit internal control messages.
+PRISONMP_TEST(game_proxy_control_messages_only_from_local_sender) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t callbackAt = source.find("void CustomRpcCallback(int sender, std::string value) {");
+    Check(callbackAt != std::string::npos);
+    const std::string callback =
+        source.substr(callbackAt, source.find("\n}\n", callbackAt) - callbackAt);
+    const size_t guardAt = callback.find("if (sender != 0) {");
+    const size_t dispatchAt = callback.find("DispatchControlMessage(control);");
+    Check(guardAt != std::string::npos && dispatchAt != std::string::npos && guardAt < dispatchAt);
+    Check(callback.find("event=prisonmp-control-rejected") != std::string::npos);
+}
+
+// Under loss and jitter, joiner events sent right after
+// its post-snapshot SessionReady overtook it (ENet orders only within one
+// channel) and the server dropped them as pre-ready traffic.
+// A menu rotation's stock Leave
+// during the transfer stopped the received save from ever loading. The hook
+// must decide before the stock Leave runs and skip it for a waiting joiner.
+PRISONMP_TEST(game_proxy_menu_map_close_skips_stock_leave_for_waiting_joiner) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t hookAt = source.find("void __fastcall LeaveHook(");
+    Check(hookAt != std::string::npos);
+    const size_t keepAt = source.find("g_adapter->KeepsSessionOnMapClose()", hookAt);
+    const size_t leaveAt = source.find("g_leave(self, a, b);", hookAt);
+    Check(keepAt != std::string::npos && leaveAt != std::string::npos);
+    Check(keepAt < leaveAt);
+    const std::string guard = source.substr(keepAt, leaveAt - keepAt);
+    Check(guard.find("return;") != std::string::npos);
+}
+
+PRISONMP_TEST(game_proxy_joiner_ready_shares_the_gameplay_channel) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t pollAt = source.find("g_snapshotDriver->PollSessionReady(&readyTransfer)");
+    Check(pollAt != std::string::npos);
+    const size_t sendAt = source.find("enet_peer_send(server, ", pollAt);
+    Check(sendAt != std::string::npos);
+    const std::string send = source.substr(sendAt, source.find(';', sendAt) - sendAt);
+    Check(send.find("prisonmp::Channel::Gameplay") != std::string::npos);
+}
+
+// The simulator left: the session ends with SimulatorChanged and the game
+// joins again in place through the managed join, with no stock failure
+// callback, no failure reset and no reconnect token; the new accept delivers the join callback
+// again (which makes the game send AuthoriseConnection and reload).
+PRISONMP_TEST(game_session_simulator_changed_rejoins_in_place) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    SessionRequest first;
+    Check(fixture.adapter->PollSessionRequest(first));
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.calls.roomResults.size() == 1);
+
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = fixture.runtime.Identity().sessionId;
+    ended.actorId = 2;
+    ended.reason = DisconnectReason::SimulatorChanged;
+    fixture.adapter->OnSessionEnded(ended);
+
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.managedJoinCalls == 2);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    SessionRequest again;
+    Check(fixture.adapter->PollSessionRequest(again));
+    Check(again.role == StockRole::Client && again.reconnectToken == 0 && again.requestNonce == kNonce2);
+
+    ControlMessage accepted = AcceptedNotice(StockRole::Client, kNonce2, 1, kToken);
+    accepted.sessionId = kSession2;
+    fixture.adapter->OnSessionAccepted(accepted);
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.runtime.Identity().actorId == 1);
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(std::get<1>(fixture.calls.roomResults[1]) == 0);
+}
+
+// A host that gets SimulatorChanged (never sent today) still fails closed.
+PRISONMP_TEST(game_session_simulator_changed_on_host_fails_closed) {
+    AdapterFixture fixture;
+    fixture.adapter->OnUserHostingAction();
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Host, kNonce1, 1, kToken));
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = fixture.runtime.Identity().sessionId;
+    ended.actorId = 1;
+    ended.reason = DisconnectReason::SimulatorChanged;
+    fixture.adapter->OnSessionEnded(ended);
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.resetCalls == 1);
+}

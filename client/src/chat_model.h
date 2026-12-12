@@ -1,0 +1,79 @@
+#pragma once
+
+// What the in-game chat shows: chat lines, join and leave notices and the
+// line being typed. Pure state, no window or socket; the overlay and the
+// network thread call it under one lock.
+
+#include "prisonmp/protocol.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace prisonmp {
+
+enum class ChatLineKind : uint8_t {
+    Chat,
+    Server,
+    Notice,
+};
+
+struct ChatLine {
+    ChatLineKind kind = ChatLineKind::Chat;
+    uint16_t actorId = 0;
+    std::string speaker;
+    std::string text;
+    uint64_t atMs = 0;
+};
+
+constexpr size_t kChatHistoryLines = 50;
+constexpr size_t kChatVisibleLines = 8;
+constexpr uint64_t kChatLineVisibleMs = 12000;
+
+class ChatModel {
+public:
+    void SetSelfActor(uint16_t actorId);
+    void OnPresence(const Presence& presence, uint64_t nowMs);
+    void OnChat(const Chat& chat, uint64_t nowMs);
+    // The session is gone: the roster empties and one notice says so.
+    void OnSessionEnded(uint64_t nowMs);
+
+    bool InputOpen() const { return inputOpen_; }
+    const std::string& Input() const { return input_; }
+    void OpenInput();
+    void CancelInput();
+    // Appends typed text; characters chat refuses are skipped and the line
+    // never grows past kMaxChatBytes.
+    void Type(std::string_view utf8);
+    // Removes the last character.
+    void Backspace();
+    // Closes the input and returns the trimmed line when it is valid chat.
+    std::optional<std::string> Submit();
+
+    // Lines to draw, oldest first: the last kChatVisibleLines, and while the
+    // input is closed only those younger than kChatLineVisibleMs.
+    std::vector<ChatLine> Visible(uint64_t nowMs) const;
+    const std::vector<PresencePlayer>& Players() const { return players_; }
+    std::string NameFor(uint16_t actorId) const;
+    // Changes whenever anything visible changes.
+    uint64_t Revision() const { return revision_; }
+
+private:
+    void Add(ChatLineKind kind, uint16_t actorId, std::string speaker, std::string text, uint64_t nowMs);
+
+    uint16_t selfActor_ = 0;
+    std::vector<PresencePlayer> players_;
+    std::map<uint16_t, std::string> names_;
+    std::deque<ChatLine> lines_;
+    bool inputOpen_ = false;
+    bool hintShown_ = false;
+    std::string input_;
+    uint64_t revision_ = 0;
+};
+
+} // namespace prisonmp

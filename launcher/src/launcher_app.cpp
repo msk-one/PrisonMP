@@ -1,0 +1,383 @@
+#include "launcher_app.h"
+
+#include "launcher_core.h"
+#include "prisonmp/crypto.h"
+#include "prisonmp/protocol.h"
+#include "server_query_client.h"
+
+#include <enet/enet.h>
+
+#include <cstdarg>
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+
+namespace fs = std::filesystem;
+
+namespace prisonmp::launcher {
+
+namespace {
+
+class Log {
+public:
+    explicit Log(const fs::path& dir) {
+        std::error_code error;
+        fs::create_directories(dir / "logs", error);
+        out_.open(dir / "logs" / "launcher.log", std::ios::app);
+    }
+
+    void operator()(const char* format, ...) {
+        if (!out_.is_open()) {
+            return;
+        }
+        char line[1024];
+        va_list args;
+        va_start(args, format);
+        std::vsnprintf(line, sizeof(line), format, args);
+        va_end(args);
+        for (char* c = line; *c; ++c) {
+            *c = *c == '\n' || *c == '\r' ? ' ' : *c;
+        }
+        const std::time_t now = std::time(nullptr);
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        char stamp[32];
+        std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S ", &local);
+        out_ << stamp << line << '\n';
+        out_.flush();
+    }
+
+private:
+    std::ofstream out_;
+};
+
+// The -nui.zip unpacks a prisonmp_nui folder into the package root, the
+// folder that holds the launcher and proxy/.
+fs::path BundledNui(const fs::path& bundledProxy) {
+    fs::path root = bundledProxy.parent_path();
+    if (root.filename() == "proxy") {
+        root = root.parent_path();
+    }
+    return root / "prisonmp_nui";
+}
+
+std::string FileSha256(const fs::path& path) {
+    std::error_code error;
+    if (!fs::is_regular_file(path, error)) {
+        return {};
+    }
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return Sha256Hex(bytes.data(), bytes.size());
+}
+
+bool HasGameExe(const fs::path& dir) {
+    std::error_code error;
+    return !dir.empty() && fs::is_regular_file(dir / kGameExeName, error);
+}
+
+struct Session {
+    Platform& platform;
+    Log log;
+    bool dryRun = false;
+
+    int Fail(const std::string& message) {
+        log("event=launcher-error message=%s", message.c_str());
+        if (!dryRun) {
+            platform.ShowError(message);
+        }
+        return 1;
+    }
+
+    fs::path SettingsPath() { return platform.DataDir() / "launcher.ini"; }
+
+    SteamAccount PlayerAccount() {
+        for (const auto& file : platform.SteamLoginUserFiles()) {
+            std::ifstream in(file);
+            if (!in) {
+                continue;
+            }
+            std::stringstream text;
+            text << in.rdbuf();
+            if (SteamAccount account = ParseSteamAccount(text.str()); !account.name.empty()) {
+                return account;
+            }
+        }
+        return {};
+    }
+
+    void SaveGameDir(const fs::path& dir) {
+        std::error_code error;
+        fs::create_directories(platform.DataDir(), error);
+        std::ofstream(SettingsPath(), std::ios::trunc) << WriteSettingsGameDir(dir);
+    }
+
+    fs::path DetectGameDir() {
+        std::ifstream settings(SettingsPath());
+        if (settings) {
+            std::stringstream text;
+            text << settings.rdbuf();
+            const auto saved = ReadSettingsGameDir(text.str());
+            if (saved && HasGameExe(*saved)) {
+                return *saved;
+            }
+        }
+        for (const auto& candidate : platform.GameDirCandidates()) {
+            if (HasGameExe(candidate)) {
+                return candidate;
+            }
+        }
+        return {};
+    }
+
+    int Join(const JoinTarget& target, fs::path gameDir) {
+        log("event=join-start server=%s:%u dry-run=%d", target.host.c_str(), target.port, dryRun ? 1 : 0);
+        const std::string address = target.host + ":" + std::to_string(target.port);
+        if (!dryRun && platform.GameRunning()) {
+            return Fail("Prison Architect is already running. Close it, then press Join again.");
+        }
+        ServerInfo info;
+        uint32_t rtt = 0;
+        std::string error;
+        if (!QueryServerInfo(target.host, target.port, 3000, info, rtt, error)) {
+            return Fail("The server " + address + " did not answer. " + error);
+        }
+        log("event=server-info players=%u max=%u password=%u protocol=%u build=%u rtt-ms=%u", info.players,
+            info.maxPlayers, (info.flags & kServerInfoPassword) ? 1u : 0u, info.protocolVersion, info.buildId, rtt);
+        if (info.protocolVersion != kProtocolVersion || info.buildId != kBuildId) {
+            return Fail("This server runs a different PrisonMP version (protocol " +
+                        std::to_string(info.protocolVersion) + ", this launcher " + std::to_string(kProtocolVersion) +
+                        "). Update PrisonMP or pick another server.");
+        }
+        if (info.players >= info.maxPlayers) {
+            return Fail("The server " + info.name + " is full.");
+        }
+        if (gameDir.empty()) {
+            gameDir = DetectGameDir();
+        }
+        if (gameDir.empty() && !dryRun) {
+            gameDir = platform.PromptGameDir();
+        }
+        if (gameDir.empty()) {
+            log("event=join-cancelled reason=no-game-dir");
+            return 1;
+        }
+        if (!HasGameExe(gameDir)) {
+            return Fail("Prison Architect64.exe is not in " + gameDir.u8string() + ".");
+        }
+        if (!EqualsIgnoreCase(FileSha256(gameDir / kGameExeName), kExpectedGameSha256)) {
+            return Fail("This Prison Architect build is not the one PrisonMP supports. Update the game and "
+                        "PrisonMP to their latest versions. On Linux, run the Windows version through Proton.");
+        }
+        SaveGameDir(gameDir);
+        log("event=game-dir path=%s", gameDir.u8string().c_str());
+        std::string password;
+        if ((info.flags & kServerInfoPassword) && !platform.PromptPassword(info.name, password)) {
+            log("event=join-cancelled reason=password");
+            return 1;
+        }
+        const fs::path bundled = platform.BundledProxy();
+        if (bundled.empty()) {
+            return Fail("The launcher's proxy (proxy/pops_api.dll) is missing. Reinstall PrisonMP.");
+        }
+        if (const std::string problem = EnsureProxy(gameDir, bundled); !problem.empty()) {
+            return Fail(problem);
+        }
+        log("event=proxy-ready hash=%.8s", FileSha256(gameDir / "pops_api.dll").c_str());
+        std::string nuiError;
+        const std::string nui = EnsureNui(BundledNui(bundled), platform.DataDir() / "nui", nuiError);
+        log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
+        const SteamAccount account = PlayerAccount();
+        log("event=player-name found=%d steam-id=%d", account.name.empty() ? 0 : 1, account.steamId.empty() ? 0 : 1);
+        auto arguments = GameArguments(target, password, account.name, account.steamId);
+        std::fill(password.begin(), password.end(), '\0');
+        if (dryRun) {
+            log("event=launch-skipped reason=dry-run arguments=%zu", arguments.size());
+            return 0;
+        }
+        const bool started = platform.LaunchGame(gameDir, arguments, error);
+        for (auto& argument : arguments) {
+            std::fill(argument.begin(), argument.end(), '\0');
+        }
+        if (!started) {
+            return Fail("Could not start Prison Architect. " + error);
+        }
+        log("event=game-launched");
+        return 0;
+    }
+};
+
+}
+
+std::string EnsureProxy(const fs::path& gameDir, const fs::path& bundled) {
+    const fs::path installed = gameDir / "pops_api.dll";
+    const fs::path backup = gameDir / "pops_api_original.dll";
+    const std::string bundledHash = FileSha256(bundled);
+    if (bundledHash.empty()) {
+        return "The launcher's proxy (proxy/pops_api.dll) is missing. Reinstall PrisonMP.";
+    }
+    std::error_code error;
+    switch (PlanProxyInstall(FileSha256(installed), FileSha256(backup), bundledHash)) {
+    case ProxyAction::UpToDate:
+        return {};
+    case ProxyAction::UnknownDll:
+        return "pops_api.dll in the game folder is not the stock file and there is no backup of it. Verify the "
+               "game files in Steam, then join again.";
+    case ProxyAction::Install:
+        if (!fs::copy_file(installed, backup, fs::copy_options::none, error)) {
+            return "Could not back up the stock pops_api.dll: " + error.message();
+        }
+        [[fallthrough]];
+    case ProxyAction::Update:
+        if (!fs::copy_file(bundled, installed, fs::copy_options::overwrite_existing, error)) {
+            return "Could not install the PrisonMP proxy: " + error.message();
+        }
+        return {};
+    }
+    return "Unexpected proxy state.";
+}
+
+std::string EnsureNui(const fs::path& bundled, const fs::path& target, std::string& error) {
+    std::error_code ec;
+    const fs::path exe = "prisonmp_nui.exe";
+    if (!fs::is_regular_file(bundled / exe, ec)) {
+        return fs::is_regular_file(target / exe, ec) ? "earlier" : "absent";
+    }
+    const auto libcefSize = [&ec](const fs::path& dir) {
+        const auto size = fs::file_size(dir / "libcef.dll", ec);
+        return ec ? static_cast<std::uintmax_t>(0) : size;
+    };
+    if (FileSha256(bundled / exe) == FileSha256(target / exe) && libcefSize(bundled) == libcefSize(target)) {
+        return "up-to-date";
+    }
+    fs::remove_all(target, ec);
+    if (!ec) {
+        fs::create_directories(target, ec);
+    }
+    if (!ec) {
+        fs::copy(bundled, target, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    }
+    if (ec) {
+        error = ec.message();
+        fs::remove_all(target, ec);
+        return "failed";
+    }
+    return "installed";
+}
+
+std::string RestoreStock(const fs::path& gameDir) {
+    const fs::path backup = gameDir / "pops_api_original.dll";
+    if (FileSha256(backup) != kStockPopsSha256) {
+        return {};
+    }
+    std::error_code error;
+    if (!fs::copy_file(backup, gameDir / "pops_api.dll", fs::copy_options::overwrite_existing, error) ||
+        !fs::remove(backup, error)) {
+        return "Could not restore the stock pops_api.dll: " + error.message();
+    }
+    return {};
+}
+
+int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
+    Session session{platform, Log(platform.DataDir())};
+    for (const auto& arg : args) {
+        session.dryRun = session.dryRun || arg == "--dry-run";
+    }
+    fs::path gameDir;
+    std::string uri;
+    bool registerOnly = args.empty();
+    bool unregister = false;
+    bool uninstall = false;
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--dry-run") {
+            continue;
+        } else if (args[i] == "--register") {
+            registerOnly = true;
+        } else if (args[i] == "--unregister") {
+            unregister = true;
+        } else if (args[i] == "--uninstall") {
+            uninstall = true;
+        } else if (args[i] == "--game-dir" && i + 1 < args.size()) {
+            gameDir = fs::u8path(args[++i]);
+        } else if (uri.empty() && args[i].rfind("prisonmp:", 0) == 0) {
+            uri = args[i];
+        } else {
+            return session.Fail("Unknown launcher argument.");
+        }
+    }
+    if (!gameDir.empty()) {
+        if (!HasGameExe(gameDir)) {
+            return session.Fail("Prison Architect64.exe is not in " + gameDir.u8string() + ".");
+        }
+        session.SaveGameDir(gameDir);
+    }
+    if (uninstall) {
+        platform.UnregisterProtocol();
+        session.log("event=protocol-unregistered");
+        const fs::path dir = gameDir.empty() ? session.DetectGameDir() : gameDir;
+        if (!dir.empty()) {
+            if (const std::string problem = RestoreStock(dir); !problem.empty()) {
+                return session.Fail(problem);
+            }
+            session.log("event=stock-restored path=%s", dir.u8string().c_str());
+        }
+        for (const char* folder : {"nui", "nui-cache", "nui-files"}) {
+            std::error_code error;
+            fs::remove_all(platform.DataDir() / folder, error);
+        }
+        session.log("event=nui-removed");
+        if (!session.dryRun) {
+            platform.ShowInfo("PrisonMP is removed: the stock game files are back and prisonmp:// links are off.");
+        }
+        return 0;
+    }
+    if (unregister) {
+        platform.UnregisterProtocol();
+        session.log("event=protocol-unregistered");
+        return 0;
+    }
+    if (!uri.empty()) {
+        const auto target = ParseJoinUri(uri);
+        if (!target) {
+            return session.Fail("That join link is not a valid prisonmp://HOST:PORT address.");
+        }
+        if (enet_initialize() != 0) {
+            return session.Fail("Network startup failed.");
+        }
+        const int status = session.Join(*target, gameDir);
+        enet_deinitialize();
+        return status;
+    }
+    if (registerOnly) {
+        const bool ok = platform.RegisterProtocol();
+        session.log("event=protocol-registered ok=%d", ok ? 1 : 0);
+        if (!ok) {
+            return session.Fail("Could not register prisonmp:// links for this user.");
+        }
+        const fs::path bundled = platform.BundledProxy();
+        std::string nuiError;
+        const std::string nui =
+            bundled.empty() ? "absent" : EnsureNui(BundledNui(bundled), platform.DataDir() / "nui", nuiError);
+        session.log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
+        const bool nuiOn = nui == "installed" || nui == "up-to-date" || nui == "earlier";
+        if (!session.dryRun) {
+            platform.ShowInfo(std::string("PrisonMP is ready. Pick a server on hub.prison.mp and press Join.\n\n") +
+                              (nuiOn             ? std::string("HTML pages (NUI) are on.")
+                               : nui == "failed" ? "HTML pages (NUI) could not be set up (" + nuiError +
+                                                       "). Close Prison Architect and run the launcher again."
+                                                 : std::string("HTML pages (NUI) are off. Servers that use them need "
+                                                               "the PrisonMP NUI download: unpack its prisonmp_nui "
+                                                               "folder next to this launcher, then run the launcher "
+                                                               "again.")));
+        }
+    }
+    return 0;
+}
+
+}

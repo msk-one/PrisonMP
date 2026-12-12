@@ -1,0 +1,143 @@
+# Running a PrisonMP server: admins, kicks, bans and game speed
+
+Permissions are access control entries (ACEs): rules in server.conf
+allow or deny named objects to players and groups, and resources ask
+`prisonmp.isAllowed` before doing something powerful.
+
+## Who is who
+
+Every player has identifiers. The `players` console command lists them:
+
+```
+event=player actor=2 role=client ready=1 name=Warden identifiers=license:3f9c...,steam:7656119...
+```
+
+- `license:<40 hex>` is proven. Each player's PC keeps a random key
+  (`%LOCALAPPDATA%\PrisonMP\identity.key`); the game proves it holds the key
+  without sending it, and the result is different on every server. It
+  survives reinstalls of PrisonMP as long as that file stays, and changes if
+  the server's `server.identity` file is lost.
+- `steam:<SteamID64>` is read by the launcher from Steam's login file. It
+  is handy for bans and lists, but anyone could claim it, so never grant
+  admin rights to a `steam:` identifier.
+- `ip:<40 hex>` is the player's internet address, hashed with a secret
+  key only this server has (`ip.key`, `ip_key_path=`). The same address
+  always gives the same `ip:` on your server, so it works for bans and
+  for spotting who flooded you, while the log never holds the address.
+  Everyone behind one router shares it, so never grant rights to it.
+
+The address itself is shown only live: in the `players` command's output
+in the server window (not in the log file) and in the admin panel's
+player list.
+
+## Admins
+
+In server.conf, one rule per line:
+
+```
+add_ace group.admin command allow
+add_ace group.admin command.quit deny
+add_principal identifier.license:3f9c... group.admin
+```
+
+- `add_ace PRINCIPAL OBJECT allow|deny`: principals are
+  `identifier.<identifier>`, `group.<name>` and `builtin.everyone`.
+  Objects are dotted names; a rule on `command` covers `command.kick`.
+- `add_principal CHILD GROUP` puts a player or a group in a group.
+- The most specific object with any rule decides, and there deny beats
+  allow. Nothing matching is a deny.
+
+The same lines work on the console (plus `remove_ace` and
+`remove_principal`) and last until the server stops; `aces` lists them.
+
+## Kicks and bans
+
+On the console:
+
+```
+players
+kick 2 calm down
+ban 3 griefing the yard
+bans
+unban steam:76561197960287930
+```
+
+A ban covers every identifier the player had, the `ip:` one included, so
+it also stops a new identity from the same address. If that hits
+someone else behind the same router, `unban ip:...` lifts just that
+part. Bans are kept in
+`bans.txt` (`bans_path=` in server.conf), one
+`IDENTIFIER UNIX_SECONDS REASON` line each, and a banned player is refused
+with the reason. The server's id is kept in `server.identity`
+(`identity_path=`); keep it with your backups, because players' license
+identifiers depend on it.
+
+## Game speed
+
+The game runs at normal speed, and its own speed and pause buttons are
+gone in a session, so one player cannot speed up everyone's prison.
+Operators and admins change it for everyone: `speed 2` (fast) or
+`speed 1` (normal) on the console, the 1x and 2x buttons in the web
+panel, or `/speed 2` in the game's chat for players allowed
+`command.speed`. Everyone sees "Game speed set to 2x" in chat, and new
+players join at the current speed. Resources can set it too
+(`prisonmp.setGameSpeed`, permission `game.speed`).
+
+## Commands in the game
+
+Admins can type these in the game's chat; each needs `command.<name>`
+(`add_ace group.admin command allow` covers them all):
+
+```
+/speed 1|2
+/say TEXT
+/kick ACTOR [REASON]
+/ban ACTOR [REASON]
+/unban IDENTIFIER
+/checkpoint
+/start NAME, /stop NAME, /restart NAME
+```
+
+The result, or why it failed, comes back as a chat line only the admin
+sees. A player without the permission gets "You are not allowed to use
+/kick." Commands that only print to the server log (`players`, `bans`,
+`aces`) and `quit`, `world save` and the ACE lines stay on the console
+and the panel. A resource command with the same name as one of these never
+runs from the game's chat.
+
+## The web panel
+
+With `admin_web=127.0.0.1:40120` in server.conf (the Windows package sets
+it), the server also serves a small admin panel in the browser: players
+with Kick and Ban, the game speed, resources with Start, Stop and Restart,
+bans with Unban, the live server log, and a command box that takes anything
+the console takes. On Windows, `admin-panel.bat` opens it signed in.
+
+- The login token is in `admin.token` (`admin_token_path=`), created on
+  the first start. Anyone with the token is an operator; delete the file
+  and restart the server to make a new one.
+- Every request needs the token, and on 127.0.0.1 the browser must ask for
+  127.0.0.1 or localhost by name, so other websites cannot reach it.
+- The panel speaks plain HTTP. Binding it to another address works but
+  the server warns about it; for remote use, reach the PC over a VPN or an
+  SSH tunnel instead.
+
+## In resources
+
+```lua
+prisonmp.registerCommand('warp', function(source, args)
+  -- only runs for the console or players allowed command.warp
+end, true)
+
+if prisonmp.isAllowed(source, 'shift.award') then ... end
+```
+
+`kickPlayer` and `banPlayer` need `permissions=players.admin` in the
+resource's resource.conf. See [resource-api.md](resource-api.md).
+
+## Trust
+
+The join password, the license proof and every other message travel
+without encryption, like the stock game's own traffic. Someone who can read
+the traffic between a player and the server could copy that player's proof
+for that server. Use a VPN when that matters.

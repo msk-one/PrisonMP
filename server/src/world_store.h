@@ -1,0 +1,55 @@
+#pragma once
+
+#include "prisonmp/config.h"
+#include "prisonmp/world_directory.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace prisonmp {
+
+// The world the server owns, loaded from server.conf's world= at boot with
+// the game's own .prison parser and kept ready to stream as a stock save.
+struct ServerWorld {
+    std::filesystem::path path;
+    // "file" (the .prison of world=) or "checkpoint" (a simulator's save).
+    std::string source = "file";
+    // Set when a checkpoint file existed but could not be used.
+    std::string note;
+    Directory root;
+    WorldSnapshot snapshot;
+    DirectoryStats stats;
+    uint32_t contentMask = 0;
+    uint64_t sourceBytes = 0;
+
+    bool Loaded() const { return !snapshot.block.empty(); }
+};
+
+// No world= leaves the result empty and succeeds. The checkpoint file, when
+// it exists and reads back, is the world; otherwise the world file, which
+// fails when missing, not a Prison Architect save (no Cells or Objects), or
+// too large.
+bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& error);
+
+// checkpoint_path, or the world path plus ".checkpoint"; empty without world=.
+std::filesystem::path CheckpointPathFor(const ServerConfig& config);
+
+// A world from a stock save block (the compressed FullSave a simulator
+// streams through RPC 3): decoded and checked, and served as these exact
+// bytes.
+bool WorldFromStockBlock(const std::vector<uint8_t>& block, uint32_t contentMask, ServerWorld& out,
+                         std::string& error);
+
+// Checkpoint file: "PMPCKPT1", the content mask (u32 little endian), then the
+// stock block. Written through a temporary file; the file it replaces is
+// kept as PATH.prev.
+bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, std::string& error);
+bool LoadCheckpoint(const std::filesystem::path& path, ServerWorld& out, std::string& error);
+
+// Writes the world as a .prison file through a temporary file and a rename.
+bool SaveServerWorld(const ServerWorld& world, const std::filesystem::path& path, size_t& skippedData,
+                     std::string& error);
+
+} // namespace prisonmp

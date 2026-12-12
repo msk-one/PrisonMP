@@ -1,0 +1,973 @@
+#include "integration_support.h"
+#include "test_support.h"
+
+#include "prisonmp/crypto.h"
+#include "prisonmp/resource_api.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <chrono>
+#include <iostream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr const char* kListenHost = "127.0.0.1";
+// Shards move to their own ports (RunSessionScenarios).
+uint16_t g_listenPort = 27151;
+constexpr uint32_t kConnectorTimeoutMs = 30000;
+
+[[noreturn]] void Fail(const std::string& message) {
+    throw std::runtime_error(message);
+}
+
+std::string Tail(const std::string& text, size_t maxChars = 800) {
+    if (text.size() <= maxChars) {
+        return text;
+    }
+    return text.substr(text.size() - maxChars);
+}
+
+std::string EmptyResourceSetHashHex() {
+    const std::string hex = prisonmp::Sha256Hex(nullptr, 0);
+    Check(!hex.empty());
+    return hex;
+}
+
+void WriteServerConfig(const std::filesystem::path& configPath,
+                       const std::filesystem::path& logPath,
+                       int maxPlayers,
+                       const std::vector<std::string>& resources) {
+    std::ofstream out(configPath, std::ios::trunc);
+    Check(out.good());
+    out << "config_version=1\n";
+    out << "server_name=PrisonMP-Integration\n";
+    out << "listen_host=" << kListenHost << "\n";
+    out << "listen_port=" << g_listenPort << "\n";
+    out << "max_players=" << maxPlayers << "\n";
+    out << "mode=standalone\n";
+    out << "log_path=" << logPath.string() << "\n";
+    std::string resourceList;
+    for (size_t i = 0; i < resources.size(); ++i) {
+        if (i != 0) {
+            resourceList += ",";
+        }
+        resourceList += resources[i];
+    }
+    out << "resources=" << resourceList << "\n";
+    out.flush();
+    Check(out.good());
+}
+
+struct ServerGuard {
+    prisonmp::test::ChildProcess process;
+    std::filesystem::path dir;
+    std::filesystem::path configPath;
+    std::filesystem::path logPath;
+    std::filesystem::path outPath;
+    std::string output;
+};
+
+void PrepareServerDir(ServerGuard& server, const std::string& name, int maxPlayers,
+                      const std::vector<std::string>& resources) {
+    server.dir = prisonmp::test::MakeTestDir(name);
+    server.configPath = server.dir / "server.conf";
+    server.logPath = server.dir / "server.log";
+    server.outPath = server.dir / "server-stdout.log";
+    WriteServerConfig(server.configPath, server.logPath, maxPlayers, resources);
+}
+
+void LaunchServer(ServerGuard& server, const std::vector<std::string>& extraArgs) {
+    std::vector<std::string> args = {"--config", server.configPath.string()};
+    args.insert(args.end(), extraArgs.begin(), extraArgs.end());
+    std::string error;
+    Check(server.process.Start(prisonmp::test::ServerExecutable(), args, server.outPath,
+                               true, error));
+}
+
+void SpawnServer(ServerGuard& server, const std::string& name, int maxPlayers,
+                 const std::vector<std::string>& resources,
+                 const std::vector<std::string>& extraArgs) {
+    PrepareServerDir(server, name, maxPlayers, resources);
+    LaunchServer(server, extraArgs);
+}
+
+void StartRunningServer(ServerGuard& server, const std::string& name, int maxPlayers,
+                        const std::vector<std::string>& resources,
+                        const std::vector<std::string>& extraArgs = {}) {
+    SpawnServer(server, name, maxPlayers, resources, extraArgs);
+    if (!prisonmp::test::WaitForFileContent(server.logPath, "event=server-listen", 8000)) {
+        server.output = prisonmp::test::ReadTextFile(server.outPath);
+        Fail("server did not start listening; output:\n" + Tail(server.output));
+    }
+}
+
+void StopServer(ServerGuard& server) {
+    uint32_t exitCode = 0;
+    if (server.process.WaitExit(1500, exitCode)) {
+        if (exitCode != 0) {
+            server.output = prisonmp::test::ReadTextFile(server.outPath);
+            Fail("server exited with code " + std::to_string(exitCode) + ":\n" +
+                 Tail(server.output));
+        }
+    } else {
+        server.process.Terminate(); // exact child handle; test teardown only
+    }
+    server.output = prisonmp::test::ReadTextFile(server.logPath);
+}
+
+struct ConnectorRun {
+    uint32_t exitCode = 0;
+    std::string output;
+};
+
+std::vector<std::string> BaseConnectorArgs(uint32_t seconds) {
+    return {"--host", kListenHost, "--port", std::to_string(g_listenPort),
+            "--seconds", std::to_string(seconds)};
+}
+
+ConnectorRun RunConnector(const std::filesystem::path& dir, const std::string& tag,
+                          const std::vector<std::string>& args) {
+    const std::filesystem::path outPath = dir / (tag + ".log");
+    prisonmp::test::ChildProcess process;
+    std::string error;
+    Check(process.Start(prisonmp::test::ConnectorExecutable(), args, outPath, false, error));
+    ConnectorRun run;
+    if (!process.WaitExit(kConnectorTimeoutMs, run.exitCode)) {
+        Fail("connector " + tag + " did not exit within " +
+             std::to_string(kConnectorTimeoutMs) + " ms");
+    }
+    run.output = prisonmp::test::ReadTextFile(outPath);
+    return run;
+}
+
+ConnectorRun ExpectConnectorOk(const std::filesystem::path& dir, const std::string& tag,
+                               const std::vector<std::string>& args) {
+    ConnectorRun run = RunConnector(dir, tag, args);
+    if (run.exitCode != 0) {
+        Fail("connector " + tag + " failed with exit " + std::to_string(run.exitCode) +
+             ":\n" + Tail(run.output));
+    }
+    return run;
+}
+
+ConnectorRun ExpectConnectorRejected(const std::filesystem::path& dir, const std::string& tag,
+                                     const std::vector<std::string>& args,
+                                     const std::string& reasonMarker) {
+    ConnectorRun run = RunConnector(dir, tag, args);
+    if (run.exitCode != 0) {
+        Fail("rejecting connector " + tag + " failed with exit " +
+             std::to_string(run.exitCode) + ":\n" + Tail(run.output));
+    }
+    if (run.output.find(reasonMarker) == std::string::npos) {
+        Fail("connector " + tag + " output lacks '" + reasonMarker + "':\n" +
+             Tail(run.output));
+    }
+    return run;
+}
+
+// Starts a connector that is expected to stay alive; the caller waits and
+// terminates it. Used for hosts that must remain connected while players join.
+prisonmp::test::ChildProcess StartLongConnector(const std::filesystem::path& dir,
+                                                const std::string& tag,
+                                                const std::vector<std::string>& args,
+                                                std::filesystem::path& outPath) {
+    outPath = dir / (tag + ".log");
+    prisonmp::test::ChildProcess process;
+    std::string error;
+    Check(process.Start(prisonmp::test::ConnectorExecutable(), args, outPath, false, error));
+    return process;
+}
+
+void ExpectProcessExit(prisonmp::test::ChildProcess& process, const std::string& tag,
+                       uint32_t timeoutMs) {
+    uint32_t exitCode = 0;
+    if (!process.WaitExit(timeoutMs, exitCode)) {
+        Fail("process " + tag + " did not exit within " + std::to_string(timeoutMs) + " ms");
+    }
+    if (exitCode != 0) {
+        Fail("process " + tag + " exited with code " + std::to_string(exitCode));
+    }
+}
+
+void SendLine(ServerGuard& server, const std::string& line) {
+    const std::string bytes = line + "\n";
+    DWORD written = 0;
+    Check(::WriteFile(static_cast<HANDLE>(server.process.StdinWrite()), bytes.data(),
+                      static_cast<DWORD>(bytes.size()), &written, nullptr) != 0);
+    Check(written == bytes.size());
+}
+
+void ExpectServerLog(const ServerGuard& server, const std::string& needle, uint32_t timeoutMs) {
+    if (!prisonmp::test::WaitForFileContent(server.logPath, needle, timeoutMs)) {
+        const std::string log = prisonmp::test::ReadTextFile(server.logPath);
+        Fail("server log lacks '" + needle + "'; log tail:\n" + Tail(log));
+    }
+}
+
+void ExpectOutput(const std::filesystem::path& outPath, const std::string& needle,
+                  uint32_t timeoutMs, const std::string& tag) {
+    if (!prisonmp::test::WaitForFileContent(outPath, needle, timeoutMs)) {
+        Fail("output of " + tag + " lacks '" + needle + "':\n" +
+             Tail(prisonmp::test::ReadTextFile(outPath)));
+    }
+}
+
+// Scenario: host becomes actor 1, players become actors 2 and 3 while the host
+// stays connected, heartbeats flow, clean disconnects release every session,
+// and players are never marked ready (no snapshot support exists yet).
+void ScenarioHostPlayersHeartbeatDisconnect() {
+    ServerGuard server;
+    StartRunningServer(server, "host-players", 8, {});
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(14);
+    hostArgs.insert(hostArgs.end(), {"--name", "host-alpha", "--standalone-host",
+                                     "--expect-actor", "1", "--resource-set-hash",
+                                     EmptyResourceSetHashHex()});
+    prisonmp::test::ChildProcess host =
+        StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    {
+        std::vector<std::string> args = BaseConnectorArgs(4);
+        args.insert(args.end(), {"--name", "player-bravo", "--standalone-connect",
+                                 "--expect-actor", "2"});
+        ConnectorRun run = ExpectConnectorOk(server.dir, "player2", args);
+        Check(run.output.find("actor=2") != std::string::npos);
+        Check(run.output.find("rtt=1") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = BaseConnectorArgs(4);
+        args.insert(args.end(), {"--name", "player-charlie", "--standalone-connect",
+                                 "--expect-actor", "3"});
+        ConnectorRun run = ExpectConnectorOk(server.dir, "player3", args);
+        Check(run.output.find("actor=3") != std::string::npos);
+        Check(run.output.find("rtt=1") != std::string::npos);
+    }
+
+    ExpectProcessExit(host, "host", 25000);
+    StopServer(server);
+    const std::string& log = server.output;
+    Check(log.find("actor=1 role=host") != std::string::npos);
+    Check(log.find("actor=2 role=client") != std::string::npos);
+    Check(log.find("actor=3 role=client") != std::string::npos);
+    Check(log.find("event=session-ready session=1 actor=1") != std::string::npos);
+    Check(log.find("event=session-ready session=2") == std::string::npos);
+    Check(log.find("event=session-ready session=3") == std::string::npos);
+    Check(prisonmp::test::CountOccurrences(log, "event=session-ended") >= 3);
+}
+
+// Scenario: a player session request without an established host is rejected
+// with HostUnavailable and never receives a session identity.
+void ScenarioNoHostRejected() {
+    ServerGuard server;
+    StartRunningServer(server, "no-host", 8, {});
+    std::vector<std::string> args = BaseConnectorArgs(3);
+    args.insert(args.end(), {"--name", "lonely", "--standalone-connect", "--expect-reject"});
+    ExpectConnectorRejected(server.dir, "nohost", args, "reason=11");
+    StopServer(server);
+}
+
+// Scenario: a client name carrying control characters cannot forge server log
+// lines; the log writer escapes them so every untrusted string stays on the
+// line that logged it.
+void ScenarioLogInjectionEscaped() {
+    ServerGuard server;
+    StartRunningServer(server, "log-injection", 8, {});
+    std::vector<std::string> args = BaseConnectorArgs(3);
+    args.insert(args.end(), {"--name", "forge\nevent=session-assigned session=99 actor=7",
+                             "--standalone-connect", "--expect-reject"});
+    ExpectConnectorRejected(server.dir, "forger", args, "reason=11");
+    StopServer(server);
+    const std::string& log = server.output;
+    Check(log.find("\nevent=session-assigned session=99") == std::string::npos);
+    Check(log.find("name=forge\\x0aevent=session-assigned session=99 actor=7") != std::string::npos);
+}
+
+// Scenario: with join_password and host_key configured, a host needs both and
+// a player needs the password; a wrong or missing secret is AuthFailed (16)
+// before any resource delivery, and neither secret ever reaches the log.
+void ScenarioJoinAuthentication() {
+    ServerGuard server;
+    PrepareServerDir(server, "join-auth", 8, {});
+    {
+        std::ofstream config(server.configPath, std::ios::app);
+        config << "join_password=letmein-7731\nhost_key=hostkey-5519\n";
+    }
+    LaunchServer(server, {});
+    Check(prisonmp::test::WaitForFileContent(server.logPath, "event=server-listen", 8000));
+
+    const auto hostArgs = [](const std::vector<std::string>& secrets) {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "auth-host", "--standalone-host", "--expect-reject",
+                                 "--resource-set-hash", EmptyResourceSetHashHex()});
+        args.insert(args.end(), secrets.begin(), secrets.end());
+        return args;
+    };
+    ExpectConnectorRejected(server.dir, "host-no-secrets", hostArgs({}), "reason=16");
+    ExpectConnectorRejected(server.dir, "host-no-key", hostArgs({"--join-password", "letmein-7731"}),
+                            "reason=16");
+    ExpectConnectorRejected(server.dir, "host-wrong-key",
+                            hostArgs({"--join-password", "letmein-7731", "--host-key", "hostkey-0000"}),
+                            "reason=16");
+    ExpectConnectorRejected(server.dir, "host-wrong-password",
+                            hostArgs({"--join-password", "letmein-0000", "--host-key", "hostkey-5519"}),
+                            "reason=16");
+    Check(prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(server.logPath),
+                                           "event=resource-manifest-sent") == 0);
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> goodHost = BaseConnectorArgs(14);
+    goodHost.insert(goodHost.end(), {"--name", "auth-host", "--standalone-host", "--expect-actor", "1",
+                                     "--resource-set-hash", EmptyResourceSetHashHex(), "--join-password",
+                                     "letmein-7731", "--host-key", "hostkey-5519"});
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", goodHost, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "auth-player", "--standalone-connect", "--expect-reject"});
+        ExpectConnectorRejected(server.dir, "player-no-password", args, "reason=16");
+    }
+    {
+        std::vector<std::string> args = BaseConnectorArgs(4);
+        args.insert(args.end(), {"--name", "auth-player", "--standalone-connect", "--expect-actor", "2",
+                                 "--join-password", "letmein-7731"});
+        ExpectConnectorOk(server.dir, "player-ok", args);
+    }
+
+    ExpectProcessExit(host, "host", 25000);
+    StopServer(server);
+    const std::string& log = server.output;
+    Check(prisonmp::test::CountOccurrences(log, "reason=16") >= 5);
+    Check(log.find("letmein") == std::string::npos);
+    Check(log.find("hostkey") == std::string::npos);
+}
+
+// Scenario: a second host while an active host exists is rejected with
+// HostConflict.
+void ScenarioSecondHostConflict() {
+    ServerGuard server;
+    StartRunningServer(server, "host-conflict", 8, {});
+    std::filesystem::path firstOut;
+    std::vector<std::string> firstArgs = BaseConnectorArgs(20);
+    firstArgs.insert(firstArgs.end(), {"--name", "host-first", "--standalone-host",
+                                       "--expect-actor", "1"});
+    prisonmp::test::ChildProcess first =
+        StartLongConnector(server.dir, "host1", firstArgs, firstOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "host-second", "--standalone-host",
+                                 "--expect-reject"});
+        ExpectConnectorRejected(server.dir, "host2", args, "reason=10");
+    }
+    first.Terminate();
+    StopServer(server);
+}
+
+// Scenario: with max_players=2 the third session request is rejected with
+// ServerFull after the host and first player hold the two slots.
+void ScenarioCapacityRejected() {
+    ServerGuard server;
+    StartRunningServer(server, "capacity", 2, {});
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(14);
+    hostArgs.insert(hostArgs.end(), {"--name", "host-one", "--standalone-host",
+                                     "--expect-actor", "1"});
+    prisonmp::test::ChildProcess host =
+        StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "player-two", "--standalone-connect",
+                                 "--expect-actor", "2"});
+        ExpectConnectorOk(server.dir, "player2", args);
+    }
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "player-three", "--standalone-connect",
+                                 "--expect-reject"});
+        ExpectConnectorRejected(server.dir, "player3", args, "reason=9");
+    }
+    host.Terminate();
+    StopServer(server);
+}
+
+// Scenario: a wrong protocol version and a wrong game build are both rejected
+// at the version-3 handshake, and the server keeps accepting healthy clients.
+void ScenarioWrongProtocolAndBuild() {
+    ServerGuard server;
+    StartRunningServer(server, "version-build", 8, {});
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "old-protocol", "--protocol-version", "2",
+                                 "--expect-reject"});
+        ExpectConnectorRejected(server.dir, "protocol", args, "reason=1");
+    }
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "wrong-build", "--build-id", "10630056",
+                                 "--expect-reject"});
+        ExpectConnectorRejected(server.dir, "build", args, "reason=2");
+    }
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "healthy-host", "--standalone-host",
+                                 "--expect-actor", "1"});
+        ExpectConnectorOk(server.dir, "healthy", args);
+    }
+    StopServer(server);
+}
+
+// Scenario: a nonzero expected resource-set hash that does not match the
+// server's empty canonical resource list is rejected with ResourceMismatch,
+// while the matching empty-list hash is accepted.
+void ScenarioStaleResourceHashRejected() {
+    ServerGuard server;
+    StartRunningServer(server, "resource-hash", 8, {});
+    const std::string staleHash(64, 'a');
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "stale-hash", "--standalone-host",
+                                 "--resource-set-hash", staleHash, "--expect-reject"});
+        ExpectConnectorRejected(server.dir, "stale", args, "reason=13");
+    }
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "fresh-hash", "--standalone-host",
+                                 "--expect-actor", "1", "--resource-set-hash",
+                                 EmptyResourceSetHashHex()});
+        ExpectConnectorOk(server.dir, "fresh", args);
+    }
+    StopServer(server);
+}
+
+// Scenario: a disconnected player reserves its actor within the reconnect
+// grace; a reconnect with the issued token reclaims actor 2 on a new
+// transport, and a wrong token is rejected with InvalidSession. Tokens come
+// from a deterministic test override and never appear in any log.
+void ScenarioSameTokenReconnect() {
+    ServerGuard server;
+    StartRunningServer(server, "reconnect", 8, {}, {"--test-tokens-base", "1000000007"});
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(25);
+    hostArgs.insert(hostArgs.end(), {"--name", "host-one", "--standalone-host",
+                                     "--expect-actor", "1"});
+    prisonmp::test::ChildProcess host =
+        StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectOutput(hostOut, "actor=1", 15000, "host");
+
+    {
+        std::vector<std::string> args = BaseConnectorArgs(4);
+        args.insert(args.end(), {"--name", "player-two", "--standalone-connect",
+                                 "--expect-actor", "2"});
+        ExpectConnectorOk(server.dir, "player2", args);
+    }
+    ExpectServerLog(server, "event=session-ended session=2", 15000);
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "wrong-token", "--standalone-connect",
+                                 "--reconnect-token", "777777", "--expect-reject"});
+        ExpectConnectorRejected(server.dir, "wrongtoken", args, "reason=8");
+    }
+    {
+        // Token reclaim on a new transport. The reclaimed record is Loading
+        // until a fresh snapshot completes; its AuthoriseConnection begins a
+        // coordinated transfer like any other pre-ready authorization.
+        std::vector<std::string> args = BaseConnectorArgs(4);
+        args.insert(args.end(), {"--name", "player-back", "--standalone-connect",
+                                 "--reconnect-token", "1000000008", "--expect-actor", "2",
+                                 "--stock-auth-target", "1"});
+        ExpectConnectorOk(server.dir, "reclaim", args);
+    }
+    host.Terminate();
+    StopServer(server);
+    Check(server.output.find("event=session-reclaimed session=2 actor=2") !=
+          std::string::npos);
+    Check(server.output.find("1000000008") == std::string::npos);
+    Check(server.output.find("event=snapshot-begin transfer=1") != std::string::npos);
+    Check(server.output.find("event=session-ready session=2") == std::string::npos);
+}
+
+// Scenario: killing the host transport (exact child handle) ends the world.
+// The surviving player gets its own SessionEnded with HostUnavailable (11)
+// and its transport closed, and a fresh host is accepted as actor 1 at once.
+void ScenarioHostLossEndsWorld() {
+    ServerGuard server;
+    StartRunningServer(server, "host-loss", 8, {});
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(60);
+    hostArgs.insert(hostArgs.end(), {"--name", "doomed-host", "--standalone-host",
+                                     "--expect-actor", "1"});
+    prisonmp::test::ChildProcess host =
+        StartLongConnector(server.dir, "doomed-host", hostArgs, hostOut);
+    ExpectOutput(hostOut, "actor=1", 15000, "doomed-host");
+
+    std::filesystem::path playerOut;
+    std::vector<std::string> playerArgs = BaseConnectorArgs(60);
+    playerArgs.insert(playerArgs.end(), {"--name", "survivor", "--standalone-connect",
+                                         "--expect-actor", "2"});
+    prisonmp::test::ChildProcess player =
+        StartLongConnector(server.dir, "survivor", playerArgs, playerOut);
+
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    host.Terminate(); // exact child handle only
+
+    ExpectServerLog(server, "event=session-ended session=1 actor=1", 40000);
+    ExpectServerLog(server, "event=world-cleared reason=host-loss players=1", 10000);
+    ExpectOutput(playerOut, "event=own-session-ended session=2 actor=2 reason=11", 10000,
+                 "survivor");
+    uint32_t survivorExit = 0;
+    Check(player.WaitExit(15000, survivorExit));
+
+    std::filesystem::path lateOut;
+    std::vector<std::string> lateArgs = BaseConnectorArgs(20);
+    lateArgs.insert(lateArgs.end(), {"--name", "late-host", "--standalone-host",
+                                     "--expect-actor", "1"});
+    prisonmp::test::ChildProcess lateHost =
+        StartLongConnector(server.dir, "late-host", lateArgs, lateOut);
+    ExpectOutput(lateOut, "actor=1", 15000, "late-host");
+    ExpectServerLog(server, "event=session-ready session=3 actor=1", 15000);
+    lateHost.Terminate();
+    StopServer(server);
+}
+
+// Scenario: an explicit server shutdown notifies every attached session and
+// exits cleanly; connectors treat the shutdown as a clean termination.
+void ScenarioExplicitShutdownNotifies() {
+    ServerGuard server;
+    StartRunningServer(server, "shutdown", 8, {}, {"--duration-seconds", "6"});
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(30);
+    hostArgs.insert(hostArgs.end(), {"--name", "host-one", "--standalone-host",
+                                     "--expect-actor", "1"});
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    std::filesystem::path playerOut;
+    std::vector<std::string> playerArgs = BaseConnectorArgs(30);
+    playerArgs.insert(playerArgs.end(), {"--name", "player-two", "--standalone-connect",
+                                         "--expect-actor", "2"});
+    prisonmp::test::ChildProcess player =
+        StartLongConnector(server.dir, "player", playerArgs, playerOut);
+
+    ExpectProcessExit(host, "host", 25000);
+    ExpectProcessExit(player, "player", 25000);
+    Check(prisonmp::test::ReadTextFile(hostOut).find("event=server-shutdown") !=
+          std::string::npos);
+    Check(prisonmp::test::ReadTextFile(playerOut).find("event=server-shutdown") !=
+          std::string::npos);
+
+    uint32_t serverExit = 0;
+    Check(server.process.WaitExit(20000, serverExit));
+    Check(serverExit == 0);
+}
+
+// Scenario: a configuration selecting resources without a loadable resource
+// root fails startup before any listener opens.
+void ScenarioResourceConfigFailsStartup() {
+    ServerGuard server;
+    SpawnServer(server, "resource-boundary", 8, {"world_rules"}, {});
+    uint32_t exitCode = 0;
+    if (!server.process.WaitExit(8000, exitCode)) {
+        Fail("server with selected resources did not exit during startup");
+    }
+    Check(exitCode != 0);
+    const std::string output = prisonmp::test::ReadTextFile(server.outPath);
+    Check(output.find("resource_root is required when resources are selected") != std::string::npos);
+    server.process.Terminate();
+}
+
+// Decodes the JSON string value of a "key": "..." field; empty when absent.
+std::string JsonStringField(const std::string& json, const std::string& key) {
+    const std::string marker = "\"" + key + "\": \"";
+    size_t at = json.find(marker);
+    if (at == std::string::npos) {
+        return {};
+    }
+    std::string out;
+    for (at += marker.size(); at < json.size() && json[at] != '"'; ++at) {
+        if (json[at] != '\\') {
+            out += json[at];
+            continue;
+        }
+        if (++at >= json.size()) {
+            return {};
+        }
+        if (json[at] == 'u' && at + 4 < json.size()) {
+            out += static_cast<char>(std::stoi(json.substr(at + 1, 4), nullptr, 16));
+            at += 4;
+        } else {
+            out += json[at];
+        }
+    }
+    return out;
+}
+
+// Scenario: --write-contract emits the server's public contract (including the
+// empty canonical resource-set hash) after config validation; an invalid
+// config fails before any contract file is written.
+void ScenarioWriteContract() {
+    const std::string emptyHash = EmptyResourceSetHashHex();
+
+    ServerGuard good;
+    PrepareServerDir(good, "contract-good", 8, {});
+    const std::filesystem::path contractPath = good.dir / "contract.json";
+    LaunchServer(good, {"--write-contract", contractPath.string()});
+    {
+        uint32_t exitCode = 0;
+        if (!good.process.WaitExit(8000, exitCode)) {
+            Fail("server with --write-contract did not exit");
+        }
+        Check(exitCode == 0);
+    }
+    Check(std::filesystem::exists(contractPath));
+    const std::string contract = prisonmp::test::ReadTextFile(contractPath);
+    Check(contract.find("\"resourceSet\": \"" + emptyHash + "\"") != std::string::npos);
+    Check(contract.find("\"resources\": []") != std::string::npos);
+    Check(contract.find("\"api\": []") == std::string::npos);
+    Check(JsonStringField(contract, "luaContract") == prisonmp::GenerateLuaContract());
+    good.process.Terminate();
+
+    ServerGuard bad;
+    PrepareServerDir(bad, "contract-bad", 8, {});
+    {
+        std::ofstream out(bad.configPath, std::ios::trunc);
+        Check(out.good());
+        out << "config_version=1\n";
+        out << "config_version=1\n"; // duplicate key: strict parse must fail
+    }
+    const std::filesystem::path badContract = bad.dir / "contract.json";
+    LaunchServer(bad, {"--write-contract", badContract.string()});
+    {
+        uint32_t exitCode = 0;
+        if (!bad.process.WaitExit(8000, exitCode)) {
+            Fail("server with invalid config and --write-contract did not exit");
+        }
+        Check(exitCode != 0);
+    }
+    Check(!std::filesystem::exists(badContract));
+    bad.process.Terminate();
+}
+
+// Scenario: a standalone player that holds non-ready sends a real
+// AuthoriseConnection (RPC 5) StockEvent to the ready host. The server turns the
+// valid authorization into a coordinated snapshot: the server begins a
+// transfer and asks the host to pause instead of routing rpc 5 immediately.
+// The plain host connector never answers, so the transfer aborts when the
+// player disconnects; rpc 5 is never routed as an ordinary stock event and
+// the player is never marked ready.
+void ScenarioPendingAuthorization() {
+    ServerGuard server;
+    StartRunningServer(server, "pending-auth", 8, {});
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(16);
+    hostArgs.insert(hostArgs.end(), {"--name", "host-ready", "--standalone-host",
+                                     "--expect-actor", "1"});
+    prisonmp::test::ChildProcess host =
+        StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    {
+        std::vector<std::string> args = BaseConnectorArgs(4);
+        args.insert(args.end(), {"--name", "player-pending", "--standalone-connect",
+                                 "--expect-actor", "2", "--stock-auth-target", "1"});
+        ConnectorRun run = ExpectConnectorOk(server.dir, "player", args);
+        Check(run.output.find("event=stock-auth-sent rpc=5 actor=2 target=1") !=
+              std::string::npos);
+        Check(run.output.find("event=server-reject") == std::string::npos);
+    }
+
+    ExpectProcessExit(host, "host", 25000);
+    Check(prisonmp::test::ReadTextFile(hostOut).find("event=stock-event-received") ==
+          std::string::npos);
+    StopServer(server);
+    const std::string& log = server.output;
+    Check(log.find("event=snapshot-begin transfer=1") != std::string::npos);
+    Check(log.find("event=snapshot-pause-sent transfer=1 actor=1") != std::string::npos);
+    Check(log.find("event=snapshot-abort transfer=1") != std::string::npos);
+    Check(log.find("rpc=5") == std::string::npos); // never routed as a stock event
+    Check(log.find("event=session-ready session=2") == std::string::npos);
+}
+
+// Scenario: a truncated custom event is rejected as Malformed and the server
+// keeps serving: the next host still becomes actor 1.
+void ScenarioMalformedPacketRejected() {
+    ServerGuard server;
+    StartRunningServer(server, "malformed", 8, {});
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "garbage", "--malformed", "--expect-reject"});
+        ConnectorRun run = ExpectConnectorRejected(server.dir, "malformed", args, "reason=3");
+        Check(run.output.find("event=malformed-sent") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "after-garbage", "--standalone-host", "--expect-actor", "1"});
+        ExpectConnectorOk(server.dir, "after-malformed", args);
+    }
+    StopServer(server);
+    Check(server.output.find("invalid custom event") != std::string::npos);
+    Check(server.output.find("event=session-ready session=1 actor=1") != std::string::npos);
+}
+
+// Scenario: stock_compat and standalone sessions cannot mix. A standalone
+// server refuses StockHello; a stock_compat server refuses SessionRequest
+// before any resource delivery or session assignment.
+void ScenarioModesCannotMix() {
+    {
+        ServerGuard server;
+        StartRunningServer(server, "modes-standalone", 8, {});
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "stock-client", "--stock-hello", "1", "--expect-reject"});
+        ConnectorRun run = ExpectConnectorRejected(server.dir, "stockhello", args, "reason=3");
+        Check(run.output.find("message=stock hello requires stock_compat mode") != std::string::npos);
+        StopServer(server);
+        Check(server.output.find("event=stock-hello") == std::string::npos);
+    }
+    {
+        ServerGuard server;
+        StartRunningServer(server, "modes-compat", 8, {}, {"--mode", "stock_compat"});
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "standalone-host", "--standalone-host", "--expect-reject"});
+        ConnectorRun run = ExpectConnectorRejected(server.dir, "standalone-on-compat", args, "reason=3");
+        Check(run.output.find("message=session request requires standalone mode") != std::string::npos);
+        Check(run.output.find("event=resource-manifest-received") == std::string::npos);
+        Check(run.output.find("event=session-accepted") == std::string::npos);
+        StopServer(server);
+        Check(server.output.find("mode=stock_compat") != std::string::npos);
+        Check(server.output.find("event=session-assigned") == std::string::npos);
+    }
+}
+
+// Scenario: a disconnected player's actor stays reserved for the grace window
+// (a fresh process gets a new actor and token), then expires: its old token
+// is rejected and the actor is free for the next fresh process.
+void ScenarioGraceExpiryAndFreshProcess() {
+    ServerGuard server;
+    StartRunningServer(server, "grace-expiry", 8, {},
+                       {"--test-tokens-base", "2000000011", "--test-reconnect-grace-ms", "8000"});
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(75);
+    hostArgs.insert(hostArgs.end(), {"--name", "grace-host", "--standalone-host", "--expect-actor", "1"});
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "leaver", "--standalone-connect", "--expect-actor", "2"});
+        ExpectConnectorOk(server.dir, "leaver", args);
+    }
+    ExpectServerLog(server, "event=session-ended session=2", 15000);
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "fresh-during-grace", "--standalone-connect", "--expect-actor", "3"});
+        ExpectConnectorOk(server.dir, "fresh-during-grace", args);
+    }
+    ExpectServerLog(server, "event=session-expired session=2 actor=2", 20000);
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "late-token", "--standalone-connect", "--reconnect-token",
+                                 "2000000012", "--expect-reject"});
+        ExpectConnectorRejected(server.dir, "late-token", args, "reason=8");
+    }
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "fresh-after-grace", "--standalone-connect", "--expect-actor", "2"});
+        ExpectConnectorOk(server.dir, "fresh-after-grace", args);
+    }
+    host.Terminate();
+    StopServer(server);
+    Check(server.output.find("event=session-reclaimed") == std::string::npos);
+    Check(server.output.find("2000000012") == std::string::npos);
+}
+
+// Scenario: server query and master listing. A listed server heartbeats the
+// master from its game port and says bye with the same token at shutdown; the
+// query answers without a session and tracks the player count; a closed port
+// fails the query.
+void ScenarioServerQueryAndListing() {
+    ServerGuard server;
+    PrepareServerDir(server, "server-query", 8, {});
+    {
+        std::ofstream config(server.configPath, std::ios::app);
+        config << "public_listing=1\nmaster_server=127.0.0.1:27163\n";
+    }
+    std::filesystem::path masterOut;
+    prisonmp::test::ChildProcess master = StartLongConnector(
+        server.dir, "master", {"--listen-heartbeats", "27163", "--seconds", "14"}, masterOut);
+    if (!prisonmp::test::WaitForFileContent(masterOut, "event=heartbeat-listening", 5000)) {
+        Fail("heartbeat listener did not start");
+    }
+    LaunchServer(server, {"--duration-seconds", "9"});
+    ExpectServerLog(server, "event=server-listen", 8000);
+
+    std::vector<std::string> queryArgs = {"--host", kListenHost, "--port", std::to_string(g_listenPort), "--query"};
+    ConnectorRun empty = ExpectConnectorOk(server.dir, "query-empty", queryArgs);
+    Check(empty.output.find("event=server-info name=PrisonMP-Integration players=0 max=8 password=0 server-speed=1 "
+                            "protocol=13") != std::string::npos);
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(5);
+    hostArgs.insert(hostArgs.end(), {"--name", "host-alpha", "--standalone-host", "--expect-actor", "1",
+                                     "--resource-set-hash", EmptyResourceSetHashHex()});
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    ConnectorRun busy = ExpectConnectorOk(server.dir, "query-busy", queryArgs);
+    Check(busy.output.find("players=1 max=8") != std::string::npos);
+
+    ConnectorRun closed = RunConnector(server.dir, "query-closed",
+                                       {"--host", kListenHost, "--port", "27164", "--query"});
+    Check(closed.exitCode == 1);
+    Check(closed.output.find("event=server-query-failed") != std::string::npos);
+
+    ExpectProcessExit(host, "host", 20000);
+    uint32_t exitCode = 0;
+    Check(server.process.WaitExit(15000, exitCode) && exitCode == 0);
+    ExpectProcessExit(master, "master", 20000);
+    server.output = prisonmp::test::ReadTextFile(server.logPath);
+    Check(server.output.find("event=public-listing master=127.0.0.1:27163") != std::string::npos);
+    Check(server.output.find("event=master-heartbeat sent=1") != std::string::npos);
+    Check(server.output.find("event=master-bye sent=1") != std::string::npos);
+    Check(server.output.find("queries-answered=2") != std::string::npos);
+    const std::string heartbeats = prisonmp::test::ReadTextFile(masterOut);
+    Check(heartbeats.find("event=heartbeat from-port=" + std::to_string(g_listenPort) + " protocol=13") !=
+          std::string::npos);
+    Check(heartbeats.find("event=bye from-port=" + std::to_string(g_listenPort) + " token-set=1") != std::string::npos);
+    Check(heartbeats.find("heartbeat-invalid") == std::string::npos);
+}
+
+// Scenario: presence and chat. Names are cleaned and made unique, every
+// active session gets the roster on join, ready and leave, chat is stamped
+// with the sender's actor, a burst beyond five lines is dropped, the operator
+// can say and list players, and malformed chat rejects the client.
+void ScenarioPresenceAndChat() {
+    ServerGuard server;
+    StartRunningServer(server, "presence-chat", 8, {});
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = BaseConnectorArgs(12);
+    hostArgs.insert(hostArgs.end(), {"--name", "  Warden   Alpha ", "--standalone-host", "--expect-actor", "1",
+                                     "--resource-set-hash", EmptyResourceSetHashHex(), "--expect-chat", "6"});
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    {
+        std::vector<std::string> args = BaseConnectorArgs(4);
+        args.insert(args.end(), {"--name", "warden alpha", "--standalone-connect", "--expect-actor", "2", "--chat",
+                                 "lights out", "--chat-count", "8"});
+        ConnectorRun run = ExpectConnectorOk(server.dir, "player2", args);
+        Check(run.output.find("event=presence change=joined actor=2 reason=0 players=2 "
+                              "names=1:Warden Alpha:ready,2:warden alpha (2)") != std::string::npos);
+        Check(prisonmp::test::CountOccurrences(run.output, "event=chat-received actor=2 text=lights out") == 5);
+    }
+    ExpectOutput(hostOut, "event=presence change=left actor=2", 5000, "host");
+    SendLine(server, "players");
+    SendLine(server, "say count at noon");
+    ExpectServerLog(server, "event=chat actor=0", 5000);
+    ExpectConnectorRejected(server.dir, "bad-chat", {"--host", kListenHost, "--port", std::to_string(g_listenPort),
+                                                     "--seconds", "4", "--chat-invalid", "--expect-reject"},
+                            "message=invalid chat");
+
+    ExpectProcessExit(host, "host", 25000);
+    StopServer(server);
+    const std::string& log = server.output;
+    Check(log.find("event=player-name actor=1 name=Warden Alpha") != std::string::npos);
+    Check(log.find("event=player-name actor=2 name=warden alpha (2)") != std::string::npos);
+    Check(log.find("event=presence change=joined actor=1 reason=0 players=1 recipients=1") != std::string::npos);
+    Check(log.find("event=presence change=ready actor=1") != std::string::npos);
+    Check(log.find("event=presence change=joined actor=2 reason=0 players=2 recipients=2") != std::string::npos);
+    Check(log.find("event=presence change=left actor=2") != std::string::npos);
+    Check(prisonmp::test::CountOccurrences(log, "event=chat actor=2 recipients=2 text=lights out") == 5);
+    Check(prisonmp::test::CountOccurrences(log, "event=chat-dropped actor=2 reason=rate") == 3);
+    Check(log.find("event=players count=1") != std::string::npos);
+    Check(log.find("event=player actor=1 role=host ready=1 name=Warden Alpha") != std::string::npos);
+    Check(log.find("event=chat actor=0 recipients=1 text=count at noon") != std::string::npos);
+    Check(log.find("message=invalid chat") != std::string::npos);
+
+    const std::string hostLog = prisonmp::test::ReadTextFile(hostOut);
+    Check(prisonmp::test::CountOccurrences(hostLog, "event=chat-received actor=2 text=lights out") == 5);
+    Check(hostLog.find("event=chat-received actor=0 text=count at noon") != std::string::npos);
+    Check(hostLog.find("event=chat-result received=6 expected=6") != std::string::npos);
+}
+
+struct NamedScenario {
+    const char* name;
+    void (*run)();
+};
+
+const NamedScenario kSessionScenarios[] = {
+    {"host-players-heartbeat-disconnect", ScenarioHostPlayersHeartbeatDisconnect},
+    {"no-host-rejected", ScenarioNoHostRejected},
+    {"log-injection-escaped", ScenarioLogInjectionEscaped},
+    {"join-authentication", ScenarioJoinAuthentication},
+    {"second-host-conflict", ScenarioSecondHostConflict},
+    {"capacity-rejected", ScenarioCapacityRejected},
+    {"wrong-protocol-and-build", ScenarioWrongProtocolAndBuild},
+    {"stale-resource-hash-rejected", ScenarioStaleResourceHashRejected},
+    {"same-token-reconnect", ScenarioSameTokenReconnect},
+    {"host-loss-ends-world", ScenarioHostLossEndsWorld},
+    {"explicit-shutdown-notifies", ScenarioExplicitShutdownNotifies},
+    {"resource-config-fails-startup", ScenarioResourceConfigFailsStartup},
+    {"write-contract", ScenarioWriteContract},
+    {"pending-authorization", ScenarioPendingAuthorization},
+    {"malformed-packet", ScenarioMalformedPacketRejected},
+    {"modes-cannot-mix", ScenarioModesCannotMix},
+    {"grace-expiry", ScenarioGraceExpiryAndFreshProcess},
+    {"server-query-and-listing", ScenarioServerQueryAndListing},
+    {"presence-and-chat", ScenarioPresenceAndChat},
+};
+
+// Runs every shards-th scenario from shard on, each shard on its own port so
+// CTest can run the shards side by side.
+void RunSessionScenarios(size_t shard, size_t shards) {
+    g_listenPort = static_cast<uint16_t>(shards == 1 ? 27151 : 27181 + shard);
+    for (size_t i = shard; i < std::size(kSessionScenarios); i += shards) {
+        const auto started = std::chrono::steady_clock::now();
+        kSessionScenarios[i].run();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+        std::cout << "scenario " << kSessionScenarios[i].name << " ok ms=" << ms.count() << '\n';
+    }
+}
+
+} // namespace
+
+PRISONMP_TEST(session_transport_suite) {
+    RunSessionScenarios(0, 1);
+}
+
+PRISONMP_TEST(session_transport_shard_1) {
+    RunSessionScenarios(0, 4);
+}
+
+PRISONMP_TEST(session_transport_shard_2) {
+    RunSessionScenarios(1, 4);
+}
+
+PRISONMP_TEST(session_transport_shard_3) {
+    RunSessionScenarios(2, 4);
+}
+
+PRISONMP_TEST(session_transport_shard_4) {
+    RunSessionScenarios(3, 4);
+}

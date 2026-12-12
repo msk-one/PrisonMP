@@ -1,0 +1,15 @@
+/build/
+/build-nui/
+/third_party/
+/Testing/
+/.vs/
+/out/
+*.suo
+*.user
+
+# Server secrets and state created at runtime
+server.identity
+ip.key
+admin.token
+bans.txt
+identity.key

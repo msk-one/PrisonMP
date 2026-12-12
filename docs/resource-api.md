@@ -1,0 +1,192 @@
+# PrisonMP resource API
+
+Every function on the `prisonmp` table and every event a resource can
+listen to, by side. The list is checked against the runtime's registry by a
+unit test, so a function missing here fails the build's tests. Start with
+[resource-guide.md](resource-guide.md) for a walkthrough.
+
+## Basics
+
+- **Values.** Events, state, exports and storage carry nil, booleans,
+  integers, numbers, strings and tables of them: up to 16 arguments,
+  strings of 4096 bytes, tables nested 8 deep with 256 entries each, 1024
+  values and 12 KB per message. Functions and userdata are refused.
+- **Event names.** A resource's own events are `<resource>:<event>`. Any
+  resource may listen to another's. Names whose event part starts with
+  `__` belong to the runtime.
+- **Sandbox.** Lua 5.4 with `string`, `table`, `math` and `utf8`
+  (threads come from `prisonmp.thread`); no `io`, `os`, `debug` or code loading. 4 MiB of memory and
+  100,000 instructions per invocation (each handler, timer run, thread
+  resume or export call). 64 sends and 32 log lines per invocation.
+- **Failure.** An error in a handler, timer or thread stops that resource
+  only (`event=resource-failed`). An error inside an export goes back to
+  the caller instead.
+- **Answers.** Functions marked *answer* run on the simulator (the game
+  that runs the prison). Pass a result event name or a
+  `function(ok, ...)` as the last argument, or call them inside
+  `prisonmp.thread` with no answer argument to get `ok, ...` back as
+  results. Without a simulator they answer `false, "unavailable"`.
+- **Permissions.** Some server functions need a `permissions=` entry in
+  resource.conf, noted below.
+
+## resource.conf
+
+| Key | Meaning |
+|---|---|
+| `manifest_version` | `1` |
+| `name` | the folder name: letters, digits and `_` |
+| `version` | a positive integer |
+| `server`, `client` | entry scripts, relative to the folder |
+| `ui_page`, `files` | an HTML page and the files it needs (`html/*`, `**`, `*.ext`) |
+| `permissions` | `game.speed`, `players.admin`, `world.checkpoint`, `world.edit` |
+| `dependencies` | resources that must start first, comma separated |
+| `config` | typed settings `key:int`, `key:bool`, `key:string`, set in server.conf as `<resource>.<key>=value` |
+
+## Server functions
+
+### Lifecycle, logging and settings
+
+| Function | Notes |
+|---|---|
+| `prisonmp.log(message)` | a line in the server log |
+| `prisonmp.on(event, handler)` | listen to an event below or a resource event; 64 handlers |
+| `prisonmp.getConfig(key)` | a setting declared in `config=` |
+
+### Events
+
+| Function | Notes |
+|---|---|
+| `prisonmp.triggerClient(event, target, ...)` | to one actor, or every ready player with `-1` |
+| `prisonmp.trigger(event, ...)` | to every running server resource, after the current handler |
+| `prisonmp.emit(event, value)` | the first event call: one boolean, integer or string to every player |
+
+### State
+
+| Function | Notes |
+|---|---|
+| `prisonmp.setGlobalState(key, value)`, `prisonmp.getGlobalState(key)` | bag 0, synced to every game; nil deletes; keys up to 63 bytes, 256 per bag |
+| `prisonmp.setPlayerState(actor, key, value)`, `prisonmp.getPlayerState(actor, key)` | one ready player's bag, cleared when they leave |
+| `prisonmp.setObjectState(object, key, value)`, `prisonmp.getObjectState(object, key)` | per object id, also `Entity(id).state.key`; 4096 objects, 32 keys each |
+
+### Players and the world store
+
+| Function | Notes |
+|---|---|
+| `prisonmp.getPlayers()` | ready actors as a list |
+| `prisonmp.getPlayerName(actor)` | the player's name, or nil |
+| `prisonmp.worldInfo(key)` | `source`, `sha256`, `bytes`, `directories`, `contentMask`, `checkpoints` |
+| `prisonmp.worldValue(path)`, `prisonmp.worldCount(path)` | read the last checkpoint by dotted path, such as `Finance.Balance` |
+| `prisonmp.checkpoint()` | ask for a fresh checkpoint; `checkpoint_saved` follows. Needs `world.checkpoint` |
+| `prisonmp.setGameSpeed(speed)` | needs `game.speed` |
+
+### Permissions and player administration
+
+| Function | Notes |
+|---|---|
+| `prisonmp.getPlayerIdentifiers(actor)` | the player's identifiers: `license:<40 hex>` (proven) and `steam:<id>` (claimed) |
+| `prisonmp.isAllowed(actor, object)` | whether the server's `add_ace` rules allow an object such as `command.kick`; actor 0 (the console) is always allowed |
+| `prisonmp.kickPlayer(actor, reason)` | remove a player; needs `players.admin` |
+| `prisonmp.banPlayer(actor, reason)` | ban every identifier of a player, then remove them; needs `players.admin` |
+
+Rules live in server.conf; see [server-admin.md](server-admin.md).
+
+### Timers, threads and commands
+
+| Function | Notes |
+|---|---|
+| `prisonmp.setTimeout(ms, fn)`, `prisonmp.setInterval(ms, fn)` | return an id; intervals of at least 10 ms; 128 timers and threads |
+| `prisonmp.clearTimer(id)` | |
+| `prisonmp.thread(fn)`, `prisonmp.wait(ms)` | a coroutine; `wait` only inside one |
+| `prisonmp.now()` | milliseconds |
+| `prisonmp.registerCommand(name, handler, restricted)` | `handler(source, args, raw)`; source 0 is the console; 32 commands. A restricted command only runs for players allowed `command.<name>` |
+
+### World natives
+
+All need `world.edit` and take an *answer*. Objects are named by the game's
+unique id.
+
+| Function | Answer |
+|---|---|
+| `prisonmp.simulatorEval(source, answer)` | the chunk's results; source up to 8 KB |
+| `prisonmp.spawnObject(type, x, y, answer)` | the new object's id |
+| `prisonmp.deleteObject(id, answer)` | |
+| `prisonmp.getObject(id, answer)` | type, x, y |
+| `prisonmp.getObjectProperty(id, name, answer)`, `prisonmp.setObjectProperty(id, name, value, answer)` | |
+| `prisonmp.getObjectPosition(id, answer)` | x, y of any object |
+| `prisonmp.moveObject(id, x, y, answer)`, `prisonmp.navigateObject(id, x, y, answer)` | place it, or make it walk |
+| `prisonmp.findObjects(id, type, radius, answer)` | a list of ids near an object |
+| `prisonmp.getCell(x, y, answer)`, `prisonmp.setCellMaterial(x, y, material, answer)` | Mat, Con, Ind |
+| `prisonmp.getMoney(answer)`, `prisonmp.setMoney(amount, answer)` | the prison's balance |
+| `prisonmp.getGameTime(answer)` | game minutes |
+
+### Exports
+
+| Function | Notes |
+|---|---|
+| `prisonmp.export(name, fn)` | offer `fn` to other resources; 64 per resource |
+| `prisonmp.callExport(resource, name, ...)` | call one; also `exports.<resource>:<name>(...)` or `exports.<resource>.<name>(...)` |
+
+Arguments and results are copied. Errors come back as Lua errors prefixed
+with the resource name. Calls nest up to 8 deep, and a call into a resource
+that is already running a call is refused.
+
+### Storage
+
+| Function | Notes |
+|---|---|
+| `prisonmp.setKvp(key, value)` | nil deletes; keys of letters, digits, `_ - . : /` up to 128 bytes |
+| `prisonmp.getKvp(key)` | the value, or nil |
+| `prisonmp.deleteKvp(key)` | true when the key existed |
+| `prisonmp.getKvpKeys(prefix)` | sorted keys, all of them without a prefix |
+
+Per resource: 1024 keys and 1 MiB. Saved to `<world>.data/<resource>.kvp`
+(or `resource_data=`) on checkpoints, on stop and every 30 seconds.
+
+## Server events
+
+| Event | Arguments |
+|---|---|
+| `resource_start`, `resource_stop` | |
+| `player_ready`, `player_left` | actor |
+| `simulator_elected`, `simulator_left` | actor |
+| `checkpoint_saved` | trigger (`timer`, `console`, `script`, ...) |
+| `chat_message` | actor, text; return false to cancel the message |
+| `day_changed` | day |
+| `hour_changed` | day, hour |
+| `misconduct` | prisoner, type, quantity, x, y |
+| `deaths_changed` | total |
+| `lockdown_changed`, `weapons_free_changed`, `bangup_changed` | active |
+| `riot_changed` | active, prisoners |
+| `prisoner_died`, `staff_died`, `prisoner_released`, `prisoner_escaped` | id, x, y |
+| `<resource>:<event>` from a client | actor, then the client's values |
+
+## Client functions
+
+| Function | Notes |
+|---|---|
+| `prisonmp.log(message)`, `prisonmp.on(event, handler)` | as on the server |
+| `prisonmp.triggerServer(event, ...)` | to the server; 30 events a second per player |
+| `prisonmp.trigger(event, ...)` | to this game's resources |
+| `prisonmp.getGlobalState(key)`, `prisonmp.getPlayerState(actor, key)`, `prisonmp.getObjectState(object, key)` | read only |
+| `prisonmp.getLocalActor()` | this game's actor |
+| `prisonmp.gameEval(source, answer)` | run read-only Lua in the game's own scripting; an *answer* |
+| `prisonmp.setTimeout`, `prisonmp.setInterval`, `prisonmp.clearTimer`, `prisonmp.thread`, `prisonmp.wait`, `prisonmp.now` | as on the server |
+| `prisonmp.registerCommand(name, handler)` | `handler(args, raw)`; a `/name` chat line runs it here |
+| `prisonmp.getCamera()`, `prisonmp.getCursor()` | `{x, y, zoom}` and `{x, y}` in cells, nil without a world |
+| `prisonmp.setCamera(x, y)` | |
+| `prisonmp.bindKey(key, command)` | F1-F12, A-Z, 0-9; 16 per resource |
+| `prisonmp.uiPanel(id, spec)`, `prisonmp.uiRemove(id)` | a native panel: `title`, `lines`, `buttons` (`{id, label}`), `anchor`, `x`, `y`, `width`, `event` |
+| `prisonmp.notify(text, seconds)` | a notice, 5 s by default, 30 at most |
+| `prisonmp.sendNuiMessage(message)` | a table to the page as `window` `message` |
+| `prisonmp.setNuiFocus(focus, cursor)` | give the page the keyboard (and the mouse) |
+| `prisonmp.registerNuiCallback(name, handler)` | `handler(data, cb)` for `fetch('https://<resource>/<name>')` |
+| `prisonmp.export(name, fn)`, `prisonmp.callExport(resource, name, ...)` | exports between this game's resources |
+
+## Client events
+
+| Event | Arguments |
+|---|---|
+| `resource_start`, `resource_stop` | |
+| `state_changed` | bag (0 global, 1-8 a player), key, value |
+| `object_state_changed` | object, key, value |
+| `<resource>:<event>` from the server | the server's values |

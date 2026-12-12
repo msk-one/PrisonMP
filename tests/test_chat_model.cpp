@@ -1,0 +1,127 @@
+#include "chat_model.h"
+#include "game_session.h"
+
+#include "prisonmp/chat.h"
+
+#include <string>
+
+#include "test_support.h"
+
+namespace {
+
+using prisonmp::Chat;
+using prisonmp::ChatLineKind;
+using prisonmp::ChatModel;
+using prisonmp::Presence;
+using prisonmp::PresenceChange;
+using prisonmp::StockRole;
+
+Presence Make(PresenceChange change, uint16_t actor, std::vector<prisonmp::PresencePlayer> players) {
+    Presence presence;
+    presence.change = change;
+    presence.actorId = actor;
+    presence.players = std::move(players);
+    return presence;
+}
+
+} // namespace
+
+PRISONMP_TEST(chat_model_presence_notices_and_names) {
+    ChatModel model;
+    model.SetSelfActor(2);
+    model.OnPresence(Make(PresenceChange::Joined, 2, {{1, StockRole::Host, true, "Warden"}, {2, StockRole::Client, false, "Guard"}}), 1000);
+    auto lines = model.Visible(1000);
+    Check(lines.size() == 1 && lines[0].kind == ChatLineKind::Notice && lines[0].text == "Press Enter to chat");
+    Check(model.Players().size() == 2 && model.NameFor(1) == "Warden" && model.NameFor(0) == "Server");
+    Check(model.NameFor(5) == "Player 5");
+
+    model.OnPresence(Make(PresenceChange::Joined, 3, {{1, StockRole::Host, true, "Warden"}, {2, StockRole::Client, false, "Guard"}, {3, StockRole::Client, false, "Cook"}}), 2000);
+    model.OnPresence(Make(PresenceChange::Ready, 3, {{1, StockRole::Host, true, "Warden"}, {2, StockRole::Client, false, "Guard"}, {3, StockRole::Client, true, "Cook"}}), 3000);
+    Presence left = Make(PresenceChange::Left, 3, {{1, StockRole::Host, true, "Warden"}, {2, StockRole::Client, false, "Guard"}});
+    left.reason = prisonmp::DisconnectReason::Timeout;
+    model.OnPresence(left, 4000);
+    model.OnPresence(Make(PresenceChange::Ready, 2, {{1, StockRole::Host, true, "Warden"}, {2, StockRole::Client, true, "Guard"}}), 4500);
+    lines = model.Visible(4500);
+    Check(lines.size() == 4);
+    Check(lines[1].text == "Cook joined" && lines[2].text == "Cook is in the prison" && lines[3].text == "Cook lost connection");
+
+    Chat chat;
+    chat.actorId = 3;
+    chat.text = "late line";
+    model.OnChat(chat, 5000);
+    lines = model.Visible(5000);
+    Check(lines.back().kind == ChatLineKind::Chat && lines.back().speaker == "Cook");
+    chat.actorId = 0;
+    chat.text = "restart in 5";
+    model.OnChat(chat, 5100);
+    Check(model.Visible(5100).back().kind == ChatLineKind::Server);
+    chat.text = "bad\nline";
+    const uint64_t revision = model.Revision();
+    model.OnChat(chat, 5200);
+    Check(model.Revision() == revision);
+
+    model.OnSessionEnded(6000);
+    Check(model.Players().empty() && model.Visible(6000).back().text == "Disconnected from the server");
+    model.OnSessionEnded(6100);
+    Check(model.Visible(6100).back().atMs == 6000);
+}
+
+PRISONMP_TEST(chat_model_lines_fade_unless_input_is_open) {
+    ChatModel model;
+    Chat chat;
+    chat.actorId = 1;
+    for (int i = 0; i < 12; ++i) {
+        chat.text = "line " + std::to_string(i);
+        model.OnChat(chat, 1000 + static_cast<uint64_t>(i));
+    }
+    auto lines = model.Visible(1011);
+    Check(lines.size() == prisonmp::kChatVisibleLines && lines.front().text == "line 4" && lines.back().text == "line 11");
+    Check(model.Visible(1000 + prisonmp::kChatLineVisibleMs + 20).empty());
+    model.OpenInput();
+    Check(model.Visible(1000 + prisonmp::kChatLineVisibleMs + 20).size() == prisonmp::kChatVisibleLines);
+    for (int i = 0; i < 60; ++i) {
+        model.OnChat(chat, 2000);
+    }
+    Check(model.Visible(2000).size() == prisonmp::kChatVisibleLines);
+}
+
+PRISONMP_TEST(chat_model_input_editing) {
+    ChatModel model;
+    model.Type("ignored");
+    Check(model.Input().empty());
+    model.OpenInput();
+    model.Type("  hi\x07 caf\xC3\xA9\xE2\x80\xAE");
+    Check(model.Input() == "  hi caf\xC3\xA9");
+    model.Backspace();
+    Check(model.Input() == "  hi caf");
+    model.Type(" ");
+    const auto sent = model.Submit();
+    Check(sent && *sent == "hi caf");
+    Check(!model.InputOpen() && model.Input().empty());
+
+    model.OpenInput();
+    model.Type("   ");
+    Check(!model.Submit());
+    model.OpenInput();
+    model.Type(std::string(prisonmp::kMaxChatBytes + 20, 'z'));
+    Check(model.Input().size() == prisonmp::kMaxChatBytes);
+    model.Type("\xC3\xA9");
+    Check(model.Input().size() == prisonmp::kMaxChatBytes);
+    model.CancelInput();
+    Check(!model.InputOpen() && model.Input().empty());
+    model.Backspace();
+    Check(!model.Submit());
+}
+
+PRISONMP_TEST(proxy_player_name_option) {
+    prisonmp::StandaloneOptions options;
+    std::string error;
+    Check(prisonmp::ParseStandaloneOptions({"--prisonmp-connect=127.0.0.1:27150", "--prisonmp-name=  Big\nBoss  "}, options, error));
+    Check(options.playerName == "BigBoss");
+    Check(prisonmp::ParseStandaloneOptions({"--prisonmp-host"}, options, error) && options.playerName.empty());
+    Check(!prisonmp::ParseStandaloneOptions({"--prisonmp-host", "--prisonmp-name=a", "--prisonmp-name=b"}, options, error));
+    std::vector<std::string> args;
+    Check(prisonmp::ProxyIniArguments("mode=connect\nserver=10.0.0.2:27150\nname=Warden Alpha\n", args, error));
+    Check(args.size() == 2 && args[1] == "--prisonmp-name=Warden Alpha");
+    Check(prisonmp::ParseStandaloneOptions(args, options, error) && options.playerName == "Warden Alpha");
+}
