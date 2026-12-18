@@ -2,6 +2,7 @@
 #include "test_support.h"
 
 #include "prisonmp/crypto.h"
+#include "prisonmp/log_time.h"
 #include "prisonmp/resource_api.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -295,6 +296,31 @@ void ScenarioLogInjectionEscaped() {
     const std::string& log = server.output;
     Check(log.find("\nevent=session-assigned session=99") == std::string::npos);
     Check(log.find("name=forge\\x0aevent=session-assigned session=99 actor=7") != std::string::npos);
+    // Every line, in the log file and in the server's own output, starts with
+    // its UTC time and then the first key; the forged text never does.
+    for (const std::string& text : {log, prisonmp::test::ReadTextFile(server.outPath)}) {
+        size_t lines = 0;
+        for (size_t at = 0; at < text.size();) {
+            size_t end = text.find('\n', at);
+            end = end == std::string::npos ? text.size() : end;
+            std::string line = text.substr(at, end - at);
+            at = end + 1;
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            if (line.empty()) {
+                continue;
+            }
+            ++lines;
+            if (!prisonmp::HasLogLinePrefix(line)) {
+                Fail("log line without a time: " + line);
+            }
+            const std::string rest = line.substr(4 + prisonmp::kLogTimeBytes);
+            Check(rest.compare(0, 6, "event=") == 0 || rest.compare(0, 6, "error=") == 0);
+            Check(rest.compare(0, 33, "event=session-assigned session=99") != 0);
+        }
+        Check(lines >= 4);
+    }
 }
 
 // Scenario: with join_password and host_key configured, a host needs both and

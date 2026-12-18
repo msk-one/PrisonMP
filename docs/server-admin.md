@@ -9,7 +9,7 @@ allow or deny named objects to players and groups, and resources ask
 Every player has identifiers. The `players` console command lists them:
 
 ```
-event=player actor=2 role=client ready=1 name=Warden identifiers=license:3f9c...,steam:7656119...
+ts=2026-03-01T18:04:05.123Z event=player actor=2 role=client ready=1 name=Warden identifiers=license:3f9c...,steam:7656119...
 ```
 
 - `license:<40 hex>` is proven. Each player's PC keeps a random key

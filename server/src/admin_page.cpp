@@ -167,7 +167,7 @@ input:focus { outline: none; border-color: var(--accent); }
         std::string(R"page(tBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
       data.lines.forEach(function (entry) {
         var text = entry[1];
-        var cls = /^error=|console-error|failed/.test(text) ? 'error' : (/admin-web-command|player-removed|banned|unbanned|ace-changed/.test(text) ? 'admin' : '');
+        var cls = /^(ts=\S+ )?error=|console-error|failed/.test(text) ? 'error' : (/admin-web-command|player-removed|banned|unbanned|ace-changed/.test(text) ? 'admin' : '');
         box.appendChild(el('div', cls ? { 'class': cls, text: text } : { text: text }));
       });
       while (box.childNodes.length > 2000) { box.removeChild(box.firstChild); }

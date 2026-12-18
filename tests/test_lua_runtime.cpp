@@ -765,8 +765,8 @@ PRISONMP_TEST(lua_world_natives_send_fixed_chunks_and_decode_answers) {
     Check(runtime.Start(error));
     Check(runtime.Tick(error));
     Check(captured.evals.size() == 1);
-    Check(Contains(captured.evals[0].first, "return reg(Object.Spawn('Bed', 40, 41.5))"));
-    Check(Contains(captured.evals[0].first, "__pmp_objects"));
+    Check(Contains(captured.evals[0].first, "return uid(Object.Spawn('Bed', 40, 41.5))"));
+    Check(Contains(captured.evals[0].first, "PrisonMP.ObjectIndex"));
     Check(runtime.Call(captured.evals[0].second, {Bool(true), Int(15792671)}, error));
     Check(captured.logs.back() == "spawned true 15792671");
     Check(captured.evals.size() == 2);

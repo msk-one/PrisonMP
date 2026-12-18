@@ -35,6 +35,9 @@ uint8_t* WorldObject();
 // An object's position by its unique id (Id.u); index is its Id.i when
 // known (tried first), else -1 to search every slot. Game thread only.
 bool ObjectPosition(int64_t unique, int32_t index, float& x, float& y);
+// The slot (Id.i) of the object with that unique id in the world's object
+// list, or -1 when the world has none.
+int32_t ObjectIndex(int64_t unique);
 // Queues a camera centre for the next frame.
 bool RequestCamera(float x, float y);
 // Game thread (SwapBuffers): applies a queued camera centre.

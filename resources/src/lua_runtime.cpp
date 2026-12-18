@@ -823,14 +823,20 @@ int ApiSimulatorEval(lua_State* lua) {
 // World natives: typed calls that run a fixed chunk on the simulator, with
 // the same answers as simulatorEval (a result event, a callback, or the
 // results directly inside a thread). Objects are named by the game's unique
-// id; the simulator keeps each object a native spawned or found in a table
-// (__pmp_objects) so later natives can reach it.
+// id. Each chunk resolves an id against the world it runs in: the bridge's
+// PrisonMP.ObjectIndex gives the object's slot, and the game's Object
+// functions take any table that carries the slot and the id in the two
+// fields they read. Nothing is kept on the simulator between chunks, so an
+// id works on whichever game simulates, for any object in the world.
 enum NativeDecode : int { kDecodeNone = 0, kDecodeIdList = 1 };
 
 constexpr char kNativePrelude[] =
-    "local R = __pmp_objects if not R then R = {} __pmp_objects = R end "
-    "local function reg(o) local id = type(o) == 'table' and o.Id and o.Id.u if id then R[id] = o end return id end "
-    "local function get(id) local o = R[id] if not o then error('unknown object ' .. tostring(id), 0) end return o end ";
+    "local function uid(o) return type(o) == 'table' and o.Id and o.Id.u or nil end "
+    "local function find(id) local index = PrisonMP.ObjectIndex "
+    "if not index then error('the simulating game needs a newer PrisonMP', 0) end "
+    "local i = index(id) if i then return {['id-index'] = i, ['id-uniqueId'] = id} end end "
+    "local function get(id) local o = find(id) if not o then error('unknown object ' .. tostring(id), 0) end "
+    "return o end ";
 
 bool ValidWord(std::string_view text, bool dots) noexcept {
     if (text.empty() || text.size() > kMaxNativeWordBytes) {
@@ -914,7 +920,7 @@ int ApiSpawnObject(lua_State* lua) {
     const char* type = CheckWord(lua, 1, false, "spawnObject", "type");
     const double x = CheckCoordinate(lua, 2, "spawnObject");
     const double y = CheckCoordinate(lua, 3, "spawnObject");
-    if (!FormatNative(*state, "return reg(Object.Spawn('%s', %.17g, %.17g))", type, x, y)) {
+    if (!FormatNative(*state, "return uid(Object.Spawn('%s', %.17g, %.17g))", type, x, y)) {
         return luaL_error(lua, "spawnObject: out of memory");
     }
     return SendNative(lua, *state, 4, kDecodeNone, "spawnObject");
@@ -923,8 +929,7 @@ int ApiSpawnObject(lua_State* lua) {
 int ApiDeleteObject(lua_State* lua) {
     State* state = StateOf(lua);
     const long long id = CheckObjectId(lua, 1, "deleteObject");
-    if (!FormatNative(*state, "local o = R[%lld] if not o then return false end R[%lld] = nil Object.Delete(o) return true",
-                      id, id)) {
+    if (!FormatNative(*state, "local o = find(%lld) if not o then return false end Object.Delete(o) return true", id)) {
         return luaL_error(lua, "deleteObject: out of memory");
     }
     return SendNative(lua, *state, 2, kDecodeNone, "deleteObject");
@@ -1016,7 +1021,7 @@ int ApiFindObjects(lua_State* lua) {
     }
     if (!FormatNative(*state,
                       "local me = get(%lld) local out = {} for o in pairs(Object.GetNearbyObjects(me, '%s', %.17g) or "
-                      "{}) do local id = reg(o) if id and id ~= %lld and #out < %d then out[#out + 1] = id end end "
+                      "{}) do local id = uid(o) if id and id ~= %lld and #out < %d then out[#out + 1] = id end end "
                       "return table.concat(out, ',')",
                       id, type, static_cast<double>(radius), id, static_cast<int>(kMaxNativeFoundObjects))) {
         return luaL_error(lua, "findObjects: out of memory");

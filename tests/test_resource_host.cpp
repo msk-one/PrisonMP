@@ -311,6 +311,42 @@ PRISONMP_TEST(operator_line_buffer_is_bounded) {
     Check(inputs.size() == 5 && !inputs[4].overlong);
 }
 
+// A wrapper that pipes stdin may start the stream with a UTF-8 byte order
+// mark. It is dropped from the first line only.
+PRISONMP_TEST(operator_line_buffer_drops_a_leading_byte_order_mark) {
+    OperatorCommand command;
+    std::string error;
+    {
+        OperatorLineBuffer buffer;
+        std::vector<OperatorInput> inputs;
+        buffer.Feed("\xEF\xBB\xBFstatus\nplayers\n", inputs);
+        Check(inputs.size() == 2 && inputs[0].line == "status" && inputs[1].line == "players");
+        Check(prisonmp::ParseOperatorCommand(inputs[0].line, command, error) &&
+              command.kind == OperatorCommandKind::Status);
+    }
+    {
+        OperatorLineBuffer buffer;
+        std::vector<OperatorInput> inputs;
+        buffer.Feed("\xEF", inputs);
+        buffer.Feed("\xBB\xBF", inputs);
+        buffer.Feed("quit\r\n", inputs);
+        Check(inputs.size() == 1 && inputs[0].line == "quit\r");
+    }
+    {
+        OperatorLineBuffer buffer;
+        std::vector<OperatorInput> inputs;
+        buffer.Feed("\xEF\xBB\xBF\n\xEF\xBB\xBFstatus\n", inputs);
+        Check(inputs.size() == 2 && inputs[0].line.empty() && inputs[1].line == "\xEF\xBB\xBFstatus");
+        Check(!prisonmp::ParseOperatorCommand(inputs[1].line, command, error));
+    }
+    {
+        OperatorLineBuffer buffer;
+        std::vector<OperatorInput> inputs;
+        buffer.Feed("\xEF\xBBstatus\nsay \xEF\xBB\xBFhi\n", inputs);
+        Check(inputs.size() == 2 && inputs[0].line == "\xEF\xBBstatus" && inputs[1].line == "say \xEF\xBB\xBFhi");
+    }
+}
+
 PRISONMP_TEST(client_resource_host_runs_client_entries) {
     std::vector<std::string> logs;
     std::vector<int32_t> applied;

@@ -177,6 +177,7 @@ void OperatorLineBuffer::Feed(std::string_view bytes, std::vector<OperatorInput>
             if (!discarding_) {
                 input.line = std::move(pending_);
             }
+            firstLine_ = false;
             pending_.clear();
             discarding_ = false;
             out.push_back(std::move(input));
@@ -191,6 +192,10 @@ void OperatorLineBuffer::Feed(std::string_view bytes, std::vector<OperatorInput>
             continue;
         }
         pending_.push_back(c);
+        if (firstLine_ && pending_.size() == 3 && pending_ == "\xEF\xBB\xBF") {
+            pending_.clear();
+            firstLine_ = false;
+        }
     }
 }
 

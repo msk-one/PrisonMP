@@ -79,6 +79,7 @@ add_library(prisonmp_shared STATIC
     shared/src/mod_sync.cpp
     shared/src/workshop.cpp
     shared/src/simulator_eval.cpp
+    shared/src/log_time.cpp
     shared/src/script_json.cpp
 )
 target_include_directories(prisonmp_shared PUBLIC shared/include)
@@ -183,6 +184,7 @@ if(BUILD_TESTING)
         tests/test_support.cpp
         tests/test_crypto.cpp
         tests/test_config.cpp
+        tests/test_log_time.cpp
         tests/test_protocol.cpp
         tests/test_protocol_fuzz.cpp
         tests/test_netem.cpp
@@ -201,6 +203,7 @@ if(BUILD_TESTING)
         tests/test_snapshot_coordinator.cpp
         tests/test_resource_manifest.cpp
         tests/test_lua_runtime.cpp
+        tests/test_world_natives.cpp
         tests/test_resource_api.cpp
         tests/test_script_events.cpp
         tests/test_mod_sync.cpp
@@ -217,7 +220,7 @@ if(BUILD_TESTING)
         tests/test_admin_web.cpp
     )
     target_include_directories(prisonmp_tests PRIVATE tests server/src "${enet_SOURCE_DIR}/include")
-    target_link_libraries(prisonmp_tests PRIVATE prisonmp_shared prisonmp_client_options prisonmp_game_session prisonmp_resources prisonmp_netem_core prisonmp_launcher_core prisonmp_zlib enet)
+    target_link_libraries(prisonmp_tests PRIVATE prisonmp_shared prisonmp_client_options prisonmp_game_session prisonmp_resources prisonmp_netem_core prisonmp_launcher_core prisonmp_zlib prisonmp_lua enet)
     target_compile_definitions(prisonmp_tests PRIVATE PRISONMP_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
     if(MSVC)
         target_compile_options(prisonmp_tests PRIVATE /W4 /WX)

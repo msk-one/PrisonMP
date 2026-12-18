@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Resources (Lua):
+- An HTML page with focus is drawn in front of the native panels instead of behind them.
+- Object ids keep working when another game takes over the simulation and after a server restart. `getObject`, `getObjectProperty`, `setObjectProperty`, `moveObject`, `navigateObject`, `deleteObject` and `findObjects` reach any object in the world by its id, whoever spawned it. Server and games need this version together.
+
+Server owners:
+- Every line of the server log and of a game's log starts with `ts=` and the UTC time to the millisecond, so logs from the server and several PCs sort into one timeline.
+- The server console accepts piped input that starts with a UTF-8 byte order mark.
+
 ## 0.1.0 (first public test release)
 
 Multiplayer:

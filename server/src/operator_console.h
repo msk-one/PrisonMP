@@ -58,7 +58,9 @@ struct OperatorInput {
 };
 
 // Splits raw input on LF. A line longer than kMaxOperatorLineBytes is
-// discarded up to its LF and reported once as an overlong input.
+// discarded up to its LF and reported once as an overlong input. A UTF-8
+// byte order mark at the very start of the input is dropped (wrappers that
+// pipe stdin may write one).
 class OperatorLineBuffer {
 public:
     void Feed(std::string_view bytes, std::vector<OperatorInput>& out);
@@ -66,6 +68,7 @@ public:
 private:
     std::string pending_;
     bool discarding_ = false;
+    bool firstLine_ = true;
 };
 
 // Nonblocking local operator input for the server loop. An interactive console

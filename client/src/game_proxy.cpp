@@ -46,6 +46,7 @@
 #include "prisonmp/stock_rpc_policy.h"
 #include "required_signatures.h"
 #include "prisonmp/game_signatures.h"
+#include "prisonmp/log_time.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/script_json.h"
 #include "prisonmp/simulator_eval.h"
@@ -114,7 +115,7 @@ public:
         try {
             {
                 std::lock_guard lock(mutex_);
-                lines_.emplace(buffer);
+                lines_.emplace(prisonmp::LogLinePrefix() + buffer);
             }
             cv_.notify_one();
         } catch (...) {
@@ -1854,8 +1855,17 @@ BOOL WINAPI SwapBuffersHook(HDC deviceContext) {
     prisonmp::game_lua::OnFrame();
     prisonmp::game_view::OnFrame();
     prisonmp::game_watch::OnFrame(LocalIsAuthority() && prisonmp::game_mods::MapLoaded());
-    prisonmp::nui::DrawInFrame(deviceContext);
+    // Layers, back to front: HTML pages, native panels, chat. A page that
+    // has focus comes in front of the panels (they do not take the mouse
+    // while it has it), so an open page is never covered by them.
+    const bool pageInFront = prisonmp::nui::HasFocus();
+    if (!pageInFront) {
+        prisonmp::nui::DrawInFrame(deviceContext);
+    }
     prisonmp::UiOverlay::DrawInFrame(deviceContext);
+    if (pageInFront) {
+        prisonmp::nui::DrawInFrame(deviceContext);
+    }
     prisonmp::ChatOverlay::DrawInFrame(deviceContext);
     prisonmp::lab::OnFrame(deviceContext);
     return g_swapBuffers(deviceContext);

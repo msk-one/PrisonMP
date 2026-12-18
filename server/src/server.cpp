@@ -2,6 +2,7 @@
 
 #include "prisonmp/chat.h"
 #include "prisonmp/crypto.h"
+#include "prisonmp/log_time.h"
 #include "prisonmp/resource_api.h"
 #include "prisonmp/script_json.h"
 #include "prisonmp/stock_rpc_policy.h"
@@ -530,7 +531,7 @@ void Server::Logf(const char* format, ...) {
     va_start(args, format);
     vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
-    std::string line;
+    std::string line = LogLinePrefix();
     for (const char* p = buffer; *p != '\0'; ++p) {
         const auto c = static_cast<unsigned char>(*p);
         if (c < 0x20 || c == 0x7f || c == '\\') {
