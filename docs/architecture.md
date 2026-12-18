@@ -17,8 +17,9 @@ dedicated PrisonMP server, which owns the world, the players and the rules.
 | Resource runtime | `resources/src/` | The Lua 5.4 sandbox both sides run resources in. |
 | Tools | `tools/`, `client/src/main.cpp` | Packaging, signature check, RPC policy generator, `prisonmp_world` (inspect and pack worlds) and `prisonmp_connector` (a headless test client). |
 
-The server list at hub.prison.mp is a separate service; servers and the
-launcher reach it only through [the server query protocol](server-query-protocol.md).
+The server list at hub.prison.mp is a separate service. Servers list
+themselves there, and the launcher asks a server for its info before a
+join, through [the server query protocol](server-query-protocol.md).
 
 ## A session
 

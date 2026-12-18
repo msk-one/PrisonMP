@@ -15,12 +15,13 @@ foreach ($resource in 'hello', 'world_rules', 'quiet_shift', 'warden_duel', 'war
     Copy-Item -Recurse "$root\resources\$resource" "$stage\resources\"
 }
 New-Item -ItemType Directory -Force -Path "$stage\docs" | Out-Null
-foreach ($doc in 'resource-guide.md', 'resource-api.md', 'server-admin.md') {
+foreach ($doc in 'hosting.md', 'server-admin.md', 'mods.md', 'security.md', 'resource-guide.md', 'resource-api.md') {
     Copy-Item "$root\docs\$doc" "$stage\docs\"
 }
 Copy-Item -Recurse "$root\worlds" "$stage\"
 Copy-Item -Recurse "$root\package\windows\*" $stage
-foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'server.conf.example') {
+# SECURITY.md goes along because docs/security.md links to it.
+foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'server.conf.example') {
     Copy-Item (Join-Path $root $file) $stage
 }
 # The NUI host is its own download (about 175 MB zipped, 360 MB unpacked): a

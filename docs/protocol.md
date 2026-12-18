@@ -77,4 +77,5 @@ targets. `tools/gen_rpc_policy.py` turns the catalog into
 
 Queries, heartbeats to the list server and its behavior are described in
 [server-query-protocol.md](server-query-protocol.md). They share the game
-port as fixed-size connectionless datagrams.
+port as connectionless datagrams outside ENet: requests are always 128
+bytes and a reply is never longer.

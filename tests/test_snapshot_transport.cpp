@@ -1559,7 +1559,8 @@ void ScenarioAdminSpeedCommand() {
     RequireContains(joinerLog, "event=chat-received actor=0 text=You are not allowed to use /speed.", "joiner");
     RequireContains(joinerLog, "event=chat-received actor=0 text=Game speed set to 1x.", "joiner");
 
-    // T15: the log carries each peer's keyed ip: hash, the window alone the address.
+    // Player addresses stay out of the log: it carries each peer's keyed ip:
+    // hash, and only the server window shows the address.
     RequireContains(log, "event=transport-connect transport=2 ip=ip:", "server");
     const size_t player = log.find("event=player actor=2 ");
     Check(player != std::string::npos &&

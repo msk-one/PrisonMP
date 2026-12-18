@@ -69,6 +69,16 @@ In game
 - Host: type "players", "say TEXT", "speed 2" or "checkpoint" (save the
   prison now) in the server window.
 
+Docs (the docs folder)
+- hosting.md: worlds and checkpoints, console commands and every
+  server.conf setting.
+- server-admin.md: admins, permissions, kicks, bans and the admin panel.
+- mods.md: requiring game mods and Steam Workshop items.
+- security.md: what a server on a public address protects against and
+  what it does not. Read it before you open your server to the internet.
+  SECURITY.md says how to report a vulnerability.
+- resource-guide.md and resource-api.md: writing your own resources.
+
 Play stock again: run uninstall.bat. It restores the game files, removes
 prisonmp.ini and turns off prisonmp:// links.
 
