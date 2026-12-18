@@ -2052,61 +2052,6 @@ PRISONMP_TEST(game_proxy_joiner_ready_shares_the_gameplay_channel) {
     Check(send.find("prisonmp::Channel::Gameplay") != std::string::npos);
 }
 
-// The simulator left: the session ends with SimulatorChanged and the game
-// joins again in place through the managed join, with no stock failure
-// callback, no failure reset and no reconnect token; the new accept delivers the join callback
-// again (which makes the game send AuthoriseConnection and reload).
-PRISONMP_TEST(game_session_simulator_changed_rejoins_in_place) {
-    AdapterFixture fixture;
-    fixture.adapter->OnBeginManagedJoin();
-    SessionRequest first;
-    Check(fixture.adapter->PollSessionRequest(first));
-    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
-    Check(fixture.adapter->Phase() == SessionPhase::Joined);
-    Check(fixture.calls.roomResults.size() == 1);
-
-    ControlMessage ended;
-    ended.kind = ControlKind::SessionEnded;
-    ended.sessionId = fixture.runtime.Identity().sessionId;
-    ended.actorId = 2;
-    ended.reason = DisconnectReason::SimulatorChanged;
-    fixture.adapter->OnSessionEnded(ended);
-
-    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
-    Check(fixture.calls.roomResults.size() == 1);
-    Check(fixture.calls.resetCalls == 0);
-    Check(fixture.calls.managedJoinCalls == 2);
-    Check(fixture.runtime.Identity().reconnectToken == 0);
-    SessionRequest again;
-    Check(fixture.adapter->PollSessionRequest(again));
-    Check(again.role == StockRole::Client && again.reconnectToken == 0 && again.requestNonce == kNonce2);
-
-    ControlMessage accepted = AcceptedNotice(StockRole::Client, kNonce2, 1, kToken);
-    accepted.sessionId = kSession2;
-    fixture.adapter->OnSessionAccepted(accepted);
-    Check(fixture.adapter->Phase() == SessionPhase::Joined);
-    Check(fixture.runtime.Identity().actorId == 1);
-    Check(fixture.calls.roomResults.size() == 2);
-    Check(std::get<1>(fixture.calls.roomResults[1]) == 0);
-}
-
-// A host that gets SimulatorChanged (never sent today) still fails closed.
-PRISONMP_TEST(game_session_simulator_changed_on_host_fails_closed) {
-    AdapterFixture fixture;
-    fixture.adapter->OnUserHostingAction();
-    SessionRequest request;
-    Check(fixture.adapter->PollSessionRequest(request));
-    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Host, kNonce1, 1, kToken));
-    ControlMessage ended;
-    ended.kind = ControlKind::SessionEnded;
-    ended.sessionId = fixture.runtime.Identity().sessionId;
-    ended.actorId = 1;
-    ended.reason = DisconnectReason::SimulatorChanged;
-    fixture.adapter->OnSessionEnded(ended);
-    Check(fixture.adapter->Phase() == SessionPhase::Idle);
-    Check(fixture.calls.resetCalls == 1);
-}
-
 // The server sends every player a SessionEnded for every session that ends
 // (a leave, a kick, a timeout, a refused join). A game that aborted its own
 // snapshot load on any of them never finished joining while somebody else
@@ -2463,4 +2408,59 @@ PRISONMP_TEST(game_proxy_authority_ends_with_the_session) {
     JoinAndLoad(fixture, 1);
     fixture.adapter->OnTransportDropped();
     Check(fixture.calls.releaseCalls == 1);
+}
+
+// The simulator left: the session ends with SimulatorChanged and the game
+// joins again in place through the managed join, with no stock failure
+// callback, no failure reset and no reconnect token; the new accept delivers the join callback
+// again (which makes the game send AuthoriseConnection and reload).
+PRISONMP_TEST(game_session_simulator_changed_rejoins_in_place) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    SessionRequest first;
+    Check(fixture.adapter->PollSessionRequest(first));
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.calls.roomResults.size() == 1);
+
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = fixture.runtime.Identity().sessionId;
+    ended.actorId = 2;
+    ended.reason = DisconnectReason::SimulatorChanged;
+    fixture.adapter->OnSessionEnded(ended);
+
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.managedJoinCalls == 2);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    SessionRequest again;
+    Check(fixture.adapter->PollSessionRequest(again));
+    Check(again.role == StockRole::Client && again.reconnectToken == 0 && again.requestNonce == kNonce2);
+
+    ControlMessage accepted = AcceptedNotice(StockRole::Client, kNonce2, 1, kToken);
+    accepted.sessionId = kSession2;
+    fixture.adapter->OnSessionAccepted(accepted);
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.runtime.Identity().actorId == 1);
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(std::get<1>(fixture.calls.roomResults[1]) == 0);
+}
+
+// A host that gets SimulatorChanged (never sent today) still fails closed.
+PRISONMP_TEST(game_session_simulator_changed_on_host_fails_closed) {
+    AdapterFixture fixture;
+    fixture.adapter->OnUserHostingAction();
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Host, kNonce1, 1, kToken));
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = fixture.runtime.Identity().sessionId;
+    ended.actorId = 1;
+    ended.reason = DisconnectReason::SimulatorChanged;
+    fixture.adapter->OnSessionEnded(ended);
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.resetCalls == 1);
 }
