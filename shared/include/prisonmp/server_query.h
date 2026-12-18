@@ -23,8 +23,8 @@ enum class ServerQueryKind : uint8_t {
 };
 
 constexpr uint8_t kServerInfoPassword = 1;
-// Game speed is fixed by the server (1x unless a server resource changes
-// it); every protocol 7 server sets this.
+// Game speed is set by the server, never by a player's game; every server
+// sets this.
 constexpr uint8_t kServerInfoServerSpeed = 2;
 
 struct ServerInfo {

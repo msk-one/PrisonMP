@@ -128,8 +128,9 @@ share when asking for help. Games and the launcher log to
 
 ## Linux
 
-`prisonmp_server` builds on Linux (see the README); configuration and
-behavior are the same. Release packages are Windows only for now.
+`prisonmp_server` builds on Linux from source (the repository's README has
+the steps); configuration and behavior are the same. Release packages are
+Windows only for now.
 
 ## Security checklist
 

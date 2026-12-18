@@ -24,7 +24,10 @@ if (-not (Test-Path (Join-Path $root 'cmake\FindCEF.cmake'))) {
         Remove-Item $archive
         throw "CEF archive SHA-1 $actual does not match $sha1"
     }
-    tar -xJf $archive -C $Destination
+    # Windows' own tar. A GNU tar earlier on PATH reads the drive letter as a
+    # remote host and fails.
+    $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+    & $tar -xJf $archive -C $Destination
     if ($LASTEXITCODE -ne 0) { throw 'tar failed to unpack the CEF archive' }
 }
 # CEF's paths contain '+', which some tools mishandle; print a plain one.
