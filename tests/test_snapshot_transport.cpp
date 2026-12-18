@@ -411,9 +411,9 @@ void ScenarioHashMismatchAborts() {
     // Fresh full retry on a new transport completes normally.
     std::filesystem::path goodOut;
     prisonmp::test::ChildProcess good =
-        StartLongConnector(server.dir, "good", SimJoinerArgs(30, "joiner-good", "3"), goodOut);
-    ExpectServerLog(server, "event=session-ready session=3 actor=3", 25000);
-    ExpectServerLog(server, "event=snapshot-complete transfer=2 actor=3", 15000);
+        StartLongConnector(server.dir, "good", SimJoinerArgs(30, "joiner-good", "2"), goodOut);
+    ExpectServerLog(server, "event=session-ready session=3 actor=2", 25000);
+    ExpectServerLog(server, "event=snapshot-complete transfer=2 actor=2", 15000);
 
     ExpectProcessExit(bad, "bad", badOut, 60000);
     ExpectProcessExit(good, "good", goodOut, 60000);
@@ -464,10 +464,10 @@ void ScenarioPauseTimeoutAborts() {
     // only, so this second transfer completes end to end.
     std::filesystem::path retryOut;
     prisonmp::test::ChildProcess retry =
-        StartLongConnector(server.dir, "retry", SimJoinerArgs(25, "joiner-retry", "3"),
+        StartLongConnector(server.dir, "retry", SimJoinerArgs(25, "joiner-retry", "2"),
                            retryOut);
-    ExpectServerLog(server, "event=session-ready session=3 actor=3", 25000);
-    ExpectServerLog(server, "event=snapshot-complete transfer=2 actor=3", 15000);
+    ExpectServerLog(server, "event=session-ready session=3 actor=2", 25000);
+    ExpectServerLog(server, "event=snapshot-complete transfer=2 actor=2", 15000);
     ExpectProcessExit(retry, "retry", retryOut, 60000);
     ExpectProcessExit(host, "host", hostOut, 70000);
     StopServer(server);
@@ -593,10 +593,10 @@ void ScenarioStaleControlRejection() {
     // Fresh full retry on transfer 3 uses the real echo and completes.
     std::filesystem::path joiner3Out;
     prisonmp::test::ChildProcess joiner3 =
-        StartLongConnector(server.dir, "joiner3", SimJoinerArgs(30, "joiner-three", "4"),
+        StartLongConnector(server.dir, "joiner3", SimJoinerArgs(30, "joiner-three", "3"),
                            joiner3Out);
-    ExpectServerLog(server, "event=session-ready session=4 actor=4", 25000);
-    ExpectServerLog(server, "event=snapshot-complete transfer=3 actor=4", 15000);
+    ExpectServerLog(server, "event=session-ready session=4 actor=3", 25000);
+    ExpectServerLog(server, "event=snapshot-complete transfer=3 actor=3", 15000);
 
     ExpectProcessExit(joiner1, "joiner1", joiner1Out, 60000);
     ExpectProcessExit(joiner2, "joiner2", joiner2Out, 60000);
@@ -647,10 +647,10 @@ void ScenarioClientAbortAbortsTransfer() {
     // Fresh full retry on the same (now cooperative) host completes.
     std::filesystem::path joiner2Out;
     prisonmp::test::ChildProcess joiner2 =
-        StartLongConnector(server.dir, "joiner2", SimJoinerArgs(30, "joiner-two", "3"),
+        StartLongConnector(server.dir, "joiner2", SimJoinerArgs(30, "joiner-two", "2"),
                            joiner2Out);
-    ExpectServerLog(server, "event=session-ready session=3 actor=3", 25000);
-    ExpectServerLog(server, "event=snapshot-complete transfer=2 actor=3", 15000);
+    ExpectServerLog(server, "event=session-ready session=3 actor=2", 25000);
+    ExpectServerLog(server, "event=snapshot-complete transfer=2 actor=2", 15000);
 
     ExpectProcessExit(joiner1, "joiner1", joiner1Out, 60000);
     ExpectProcessExit(joiner2, "joiner2", joiner2Out, 60000);
@@ -2129,6 +2129,290 @@ void ScenarioSimulatorHandover() {
     }
 }
 
+// Waits until the server log holds at least count lines with needle.
+void ExpectServerLogCount(const ServerGuard& server, const std::string& needle, size_t count,
+                          uint32_t timeoutMs) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    size_t seen = 0;
+    while (std::chrono::steady_clock::now() < deadline) {
+        seen = prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(server.logPath), needle);
+        if (seen >= count) {
+            return;
+        }
+        ::Sleep(50);
+    }
+    Fail("server log has '" + needle + "' " + std::to_string(seen) + " times, expected " +
+         std::to_string(count) + "; log tail:\n" + Tail(prisonmp::test::ReadTextFile(server.logPath)));
+}
+
+std::filesystem::path WriteServedWorld(const std::string& name) {
+    const std::filesystem::path worldDir = prisonmp::test::MakeTestDir(name);
+    std::ofstream out(worldDir / "world.prison", std::ios::binary | std::ios::trunc);
+    out << ServedWorldText(3000);
+    Check(out.good());
+    return worldDir;
+}
+
+// Scenario: a full room loses its simulator. Eight players share a server
+// world, the simulator is removed, and the seven others join again in
+// place: the first back is elected and the other six wait in the snapshot
+// queue for its world. They already hold their sessions, so waiting never
+// counts against the free slots, and nobody is refused.
+void ScenarioFullRoomHandover() {
+    const std::filesystem::path worldDir = WriteServedWorld("full-room-source");
+    ServerGuard server;
+    StartRunningServer(server, "full-room", 8, {},
+                       "sync_check_seconds=0\nworld=" + (worldDir / "world.prison").string() +
+                           "\ncheckpoint_seconds=0\n");
+    ExpectServerLog(server, "event=world source=file", 5000);
+
+    std::vector<prisonmp::test::ChildProcess> players;
+    std::vector<std::filesystem::path> outs(8);
+    for (int player = 1; player <= 8; ++player) {
+        const std::string tag = "p" + std::to_string(player);
+        const std::filesystem::path block = worldDir / (tag + ".block");
+        WriteSimulatorBlock(block, 4000 + static_cast<uint32_t>(player) * 100);
+        std::vector<std::string> args = SimulatorArgs(180, tag, std::to_string(player), block);
+        if (player != 1) {
+            args.push_back("--handover-rejoin");
+        }
+        players.push_back(StartLongConnector(server.dir, tag, args, outs[static_cast<size_t>(player) - 1]));
+        ExpectServerLog(server,
+                        "event=session-ready session=" + std::to_string(player) + " actor=" + std::to_string(player),
+                        30000);
+    }
+    ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 5000);
+
+    SendConsoleLine(server, "kick 1 making room");
+    ExpectServerLog(server, "event=handover-begin players=7", 15000);
+    ExpectProcessExit(players[0], "p1", outs[0], 20000, 1);
+    // Seven new sessions, 9 to 15: one elected, six through the queue.
+    ExpectServerLog(server, "event=simulator-elected session=9 actor=1", 30000);
+    for (int session = 10; session <= 15; ++session) {
+        ExpectServerLog(server, "event=session-ready session=" + std::to_string(session) + " actor=", 60000);
+    }
+
+    SendConsoleLine(server, "quit");
+    for (size_t player = 1; player < players.size(); ++player) {
+        ExpectProcessExit(players[player], "p" + std::to_string(player + 1), outs[player], 30000);
+    }
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireAbsent(log, "message=snapshot queue full", "server");
+    RequireAbsent(log, "reason=9 message=", "server");
+    Check(prisonmp::test::CountOccurrences(log, "event=reject ") == 1); // the kick
+    RequireAbsent(log, "event=snapshot-abort", "server");
+    RequireAbsent(log, "event=join-failed", "server");
+    Check(prisonmp::test::CountOccurrences(log, "event=handover-rejoined") == 7);
+    for (size_t player = 1; player < players.size(); ++player) {
+        const std::string text = prisonmp::test::ReadTextFile(outs[player]);
+        RequireSequence(text, {"event=handover-rejoin", "event=session-accepted", "event=snapshot-resume"},
+                        "p" + std::to_string(player + 1));
+        RequireAbsent(text, "error=", "p" + std::to_string(player + 1));
+    }
+}
+
+// Scenario: the first player back fails its load. It holds actor 1 of a
+// world with no simulator while a second player waits for it. The room is
+// handed over again each time so the second player can take actor 1; the
+// failing game is refused after three failed loads, whichever actor it held.
+void ScenarioSimulatorCandidateLoadFails() {
+    const std::filesystem::path worldDir = WriteServedWorld("candidate-fails-source");
+    WriteSimulatorBlock(worldDir / "first.block", 4500);
+    WriteSimulatorBlock(worldDir / "second.block", 4600);
+    ServerGuard server;
+    StartRunningServer(server, "candidate-fails", 8, {},
+                       "sync_check_seconds=0\nworld=" + (worldDir / "world.prison").string() +
+                           "\ncheckpoint_seconds=0\n");
+    ExpectServerLog(server, "event=world source=file", 5000);
+
+    std::filesystem::path firstOut;
+    std::vector<std::string> firstArgs = SimulatorArgs(120, "first", "1", worldDir / "first.block");
+    firstArgs.insert(firstArgs.end(),
+                     {"--handover-rejoin", "--snapshot-corrupt-digest", "--snapshot-hold-loaded", "3000"});
+    prisonmp::test::ChildProcess first = StartLongConnector(server.dir, "first", firstArgs, firstOut);
+    ExpectServerLog(server, "event=snapshot-begin transfer=1 joiner-session=1 actor=1 source=world", 15000);
+
+    std::filesystem::path secondOut;
+    std::vector<std::string> secondArgs = SimulatorArgs(120, "second", "2", worldDir / "second.block");
+    secondArgs.push_back("--handover-rejoin");
+    prisonmp::test::ChildProcess second = StartLongConnector(server.dir, "second", secondArgs, secondOut);
+    ExpectServerLog(server, "event=snapshot-queued transport=", 15000);
+
+    ExpectServerLog(server, "event=join-failed session=1 actor=1 reason=12 attempt=1 candidate=1", 20000);
+    ExpectOutput(secondOut, " actor=1 role=1", 60000, "second");
+    ExpectProcessExit(first, "first", firstOut, 60000, 1);
+    ExpectServerLog(server, "message=world load failed", 5000);
+
+    SendConsoleLine(server, "quit");
+    ExpectProcessExit(second, "second", secondOut, 30000);
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireSequence(log,
+                    {"event=snapshot-queued transport=",
+                     "event=snapshot-load-mismatch transfer=1",
+                     "event=snapshot-abort transfer=1 reason=12",
+                     "event=join-failed session=1 actor=1 reason=12 attempt=1 candidate=1",
+                     "event=session-ended session=1 actor=1 reason=17",
+                     "event=handover-begin players=2"},
+                    "server");
+    Check(prisonmp::test::CountOccurrences(log, "event=join-failed ") == 3);
+    Check(prisonmp::test::CountOccurrences(log, "event=reject ") == 1);
+    RequireContains(log, "attempt=3", "server");
+    RequireContains(log, "reason=15 message=world load failed", "server");
+    Check(prisonmp::test::CountOccurrences(log, "event=simulator-elected ") == 1);
+    const std::string firstLog = prisonmp::test::ReadTextFile(firstOut);
+    RequireContains(firstLog, "event=server-reject", "first");
+    RequireAbsent(firstLog, "event=role-changed", "first");
+    RequireAbsent(prisonmp::test::ReadTextFile(secondOut), "error=", "second");
+}
+
+// Scenario: the first player back never asks for the world. Its session
+// holds actor 1 with no transfer while a second player waits behind it.
+// After kSimulatorCandidateIdleMs the room is handed over again and the
+// second player takes actor 1 and is elected.
+void ScenarioSimulatorCandidateStalls() {
+    const std::filesystem::path worldDir = WriteServedWorld("candidate-stalls-source");
+    WriteSimulatorBlock(worldDir / "second.block", 4600);
+    ServerGuard server;
+    StartRunningServer(server, "candidate-stalls", 8, {},
+                       "sync_check_seconds=0\nworld=" + (worldDir / "world.prison").string() +
+                           "\ncheckpoint_seconds=0\n");
+    ExpectServerLog(server, "event=world source=file", 5000);
+
+    std::filesystem::path firstOut;
+    std::vector<std::string> firstArgs = BaseConnectorArgs(90);
+    firstArgs.insert(firstArgs.end(), {"--name", "first", "--standalone-connect", "--expect-actor", "1"});
+    prisonmp::test::ChildProcess first = StartLongConnector(server.dir, "first", firstArgs, firstOut);
+    ExpectServerLog(server, "event=session-assigned session=1 actor=1", 15000);
+
+    std::filesystem::path secondOut;
+    std::vector<std::string> secondArgs = SimulatorArgs(90, "second", "2", worldDir / "second.block");
+    secondArgs.push_back("--handover-rejoin");
+    prisonmp::test::ChildProcess second = StartLongConnector(server.dir, "second", secondArgs, secondOut);
+    ExpectServerLog(server, "event=snapshot-queued transport=", 15000);
+
+    ExpectServerLog(server, "event=simulator-candidate-timeout session=1 actor=1", 30000);
+    ExpectServerLog(server, "event=simulator-elected session=3 actor=1", 30000);
+    ExpectProcessExit(first, "first", firstOut, 20000);
+    SendConsoleLine(server, "quit");
+    ExpectProcessExit(second, "second", secondOut, 30000);
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireSequence(log,
+                    {"event=session-assigned session=1 actor=1",
+                     "event=session-assigned session=2 actor=2",
+                     "event=snapshot-queued transport=",
+                     "event=simulator-candidate-timeout session=1 actor=1",
+                     "event=join-failed session=1 actor=1 reason=5 attempt=1 candidate=1",
+                     "event=session-ended session=1 actor=1 reason=17",
+                     "event=session-ended session=2 actor=2 reason=17",
+                     "event=handover-begin players=2",
+                     "event=session-assigned session=3 actor=1",
+                     "event=snapshot-begin transfer=1 joiner-session=3 actor=1 source=world",
+                     "event=simulator-elected session=3 actor=1"},
+                    "server");
+    RequireAbsent(log, "event=reject", "server");
+    RequireContains(prisonmp::test::ReadTextFile(firstOut), "event=join-again-declined session=1 actor=1", "first");
+    RequireAbsent(prisonmp::test::ReadTextFile(secondOut), "error=", "second");
+}
+
+// Scenario: a joiner's load fails once (the host never pauses for the first
+// transfer). The server ends that session with SimulatorChanged, the game
+// joins again on the same transport, gets its actor back at once and loads.
+void ScenarioFailedLoadJoinsAgain() {
+    ServerGuard server;
+    StartRunningServer(server, "snapshot-join-again", 8);
+
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = SimHostArgs(30, "host-sim");
+    hostArgs.insert(hostArgs.end(), {"--snapshot-never-pause"});
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    std::filesystem::path joinerOut;
+    std::vector<std::string> joinerArgs = SimJoinerArgs(20, "joiner-one", "2");
+    joinerArgs.push_back("--handover-rejoin");
+    prisonmp::test::ChildProcess joiner = StartLongConnector(server.dir, "joiner", joinerArgs, joinerOut);
+    ExpectServerLog(server, "event=snapshot-abort transfer=1 reason=5", 15000);
+    ExpectServerLog(server, "event=session-ready session=3 actor=2", 25000);
+
+    ExpectProcessExit(joiner, "joiner", joinerOut, 60000);
+    ExpectProcessExit(host, "host", hostOut, 80000);
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireSequence(log,
+                    {"event=snapshot-abort transfer=1 reason=5",
+                     "event=join-failed session=2 actor=2 reason=5 attempt=1 candidate=0",
+                     "event=session-ended session=2 actor=2 reason=17",
+                     "event=session-assigned session=3 actor=2",
+                     "event=snapshot-begin transfer=2 joiner-session=3 actor=2",
+                     "event=handover-rejoined transport=",
+                     "event=snapshot-complete transfer=2 actor=2"},
+                    "server");
+    RequireAbsent(log, "event=session-ready session=2", "the failed session must never be ready");
+    RequireAbsent(log, "event=reject", "server");
+    RequireAbsent(log, "event=handover-begin", "server");
+    const std::string joinerLog = prisonmp::test::ReadTextFile(joinerOut);
+    RequireSequence(joinerLog,
+                    {"event=snapshot-abort reason=5", "event=handover-rejoin session=2 actor=2",
+                     "event=session-accepted", "event=snapshot-resume"},
+                    "joiner");
+    RequireAbsent(joinerLog, "error=", "joiner");
+}
+
+// Scenario: a joiner whose load fails every time is refused after three
+// attempts, so it cannot pause the room over and over. A player who joins
+// after it loads normally.
+void ScenarioFailedLoadIsRefusedAfterThreeAttempts() {
+    ServerGuard server;
+    StartRunningServer(server, "snapshot-three-attempts", 8);
+
+    std::filesystem::path hostOut;
+    prisonmp::test::ChildProcess host =
+        StartLongConnector(server.dir, "host", SimHostArgs(25, "host-sim"), hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    std::filesystem::path badOut;
+    std::vector<std::string> badArgs = SimJoinerArgs(40, "joiner-bad", "2");
+    badArgs.insert(badArgs.end(), {"--snapshot-corrupt-digest", "--handover-rejoin"});
+    prisonmp::test::ChildProcess bad = StartLongConnector(server.dir, "bad", badArgs, badOut);
+    ExpectServerLog(server, "reason=15 message=world load failed", 30000);
+    ExpectProcessExit(bad, "bad", badOut, 20000, 1);
+
+    std::filesystem::path goodOut;
+    prisonmp::test::ChildProcess good =
+        StartLongConnector(server.dir, "good", SimJoinerArgs(10, "joiner-good", "3"), goodOut);
+    ExpectServerLog(server, "event=snapshot-complete transfer=4 actor=3", 25000);
+    ExpectProcessExit(good, "good", goodOut, 60000);
+    ExpectProcessExit(host, "host", hostOut, 80000);
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireSequence(log,
+                    {"event=join-failed session=2 actor=2 reason=12 attempt=1 candidate=0",
+                     "event=join-failed session=3 actor=2 reason=12 attempt=2 candidate=0",
+                     "event=join-failed session=4 actor=2 reason=12 attempt=3 candidate=0",
+                     "reason=15 message=world load failed",
+                     "event=session-ended session=4 actor=2 reason=12",
+                     "event=snapshot-complete transfer=4 actor=3"},
+                    "server");
+    Check(prisonmp::test::CountOccurrences(log, "event=snapshot-abort transfer=") == 3);
+    Check(prisonmp::test::CountOccurrences(log, "event=reject ") == 1);
+    for (const char* session : {"2", "3", "4"}) {
+        RequireAbsent(log, std::string("event=session-ready session=") + session + " ", "server");
+    }
+    const std::string badLog = prisonmp::test::ReadTextFile(badOut);
+    Check(prisonmp::test::CountOccurrences(badLog, "event=handover-rejoin ") == 2);
+    RequireContains(badLog, "event=server-reject", "bad joiner");
+    RequireAbsent(badLog, "event=session-ready-sent", "bad joiner");
+    Check(prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(hostOut), "event=snapshot-abort reason=12 prev-speed=1") == 3);
+}
+
 struct NamedScenario {
     const char* name;
     void (*run)();
@@ -2164,6 +2448,11 @@ const NamedScenario kSnapshotScenarios[] = {
     {"sync-probes-flag-divergence", ScenarioSyncProbesFlagDivergence},
     {"game-speed-is-server-only", ScenarioGameSpeedIsServerOnly},
     {"admin-speed-command", ScenarioAdminSpeedCommand},
+    {"full-room-handover", ScenarioFullRoomHandover},
+    {"simulator-candidate-load-fails", ScenarioSimulatorCandidateLoadFails},
+    {"simulator-candidate-stalls", ScenarioSimulatorCandidateStalls},
+    {"failed-load-joins-again", ScenarioFailedLoadJoinsAgain},
+    {"failed-load-refused-after-three-attempts", ScenarioFailedLoadIsRefusedAfterThreeAttempts},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so

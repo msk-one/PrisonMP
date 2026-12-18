@@ -109,6 +109,8 @@ const char* SessionFailureText(DisconnectReason reason) {
     switch (reason) {
     case DisconnectReason::Timeout:
         return "session failed: timeout";
+    case DisconnectReason::ServerShutdown:
+        return "session failed: server-shutdown";
     case DisconnectReason::InvalidSession:
         return "session failed: invalid-session";
     case DisconnectReason::ServerFull:
@@ -502,6 +504,15 @@ bool ValidateSessionAccept(StockRole pendingRole, uint32_t pendingNonce, const C
     return true;
 }
 
+bool SessionFailureRetries(DisconnectReason reason) {
+    return reason == DisconnectReason::Timeout || reason == DisconnectReason::ServerShutdown ||
+           reason == DisconnectReason::InvalidSession || reason == DisconnectReason::ServerFull;
+}
+
+bool EndsOwnSession(const AssignedIdentity& identity, uint64_t endedSessionId) {
+    return identity.sessionId != 0 && identity.sessionId == endedSessionId;
+}
+
 bool ValidateStandaloneHelloAccepted(const HelloAccepted& accepted) {
     if (accepted.protocolVersion != kProtocolVersion) {
         return false;
@@ -625,16 +636,17 @@ bool ReconnectTestSchedule::Fired() const {
     return fired_;
 }
 
-bool IdleReconnectBackoff::PollDue(uint64_t nowMs) {
+bool IdleReconnectBackoff::PollDue(uint64_t nowMs, uint64_t maxDelayMs) {
+    delayMs_ = std::min(delayMs_, maxDelayMs);
     if (!armed_) {
         armed_ = true;
         dueMs_ = nowMs + delayMs_;
         return false;
     }
-    if (nowMs < dueMs_) {
+    if (nowMs < dueMs_ && dueMs_ - nowMs <= maxDelayMs) {
         return false;
     }
-    delayMs_ = std::min(delayMs_ * 2, kIdleReconnectMaxDelayMs);
+    delayMs_ = std::min(delayMs_ * 2, maxDelayMs);
     dueMs_ = nowMs + delayMs_;
     return true;
 }
@@ -693,7 +705,45 @@ GameSessionAdapter::Action GameSessionAdapter::FailLocked(DisconnectReason reaso
     requestDue_ = false;
     hostReadyDue_ = false;
     awaitingDeadlineArmed_ = false;
+    inRoom_ = false;
+    ClearRejoinLocked();
     return action;
+}
+
+bool GameSessionAdapter::BeginRejoinLocked(DisconnectReason reason, Action& action) {
+    if (role_ != StockRole::Client || !inRoom_ || rejoinExpired_ || runtime_.ReconnectTestEnabled() ||
+        !SessionFailureRetries(reason)) {
+        return false;
+    }
+    // No failure callback and no stock reset: the game keeps its world, as
+    // after a handover, and the next attempt runs the managed join whose
+    // stock JoinRoom resets the manager's network state.
+    rejoining_ = true;
+    rejoinPending_ = true;
+    rejoinDueArmed_ = false;
+    rejoinReason_ = reason;
+    phase_ = SessionPhase::Idle;
+    requestDue_ = false;
+    hostReadyDue_ = false;
+    awaitingDeadlineArmed_ = false;
+    timeoutFired_ = false;
+    reconnectPending_ = false;
+    autoReconnectAttempts_ = 0;
+    autoReconnectDueArmed_ = false;
+    action = Action{};
+    action.clearIdentity = true;
+    action.releaseAuthority = true;
+    return true;
+}
+
+void GameSessionAdapter::ClearRejoinLocked() {
+    rejoining_ = false;
+    rejoinPending_ = false;
+    rejoinDueArmed_ = false;
+    rejoinAttempts_ = 0;
+    rejoinClockArmed_ = false;
+    rejoinExpired_ = false;
+    rejoinReason_ = DisconnectReason::None;
 }
 
 void GameSessionAdapter::Apply(const Action& action, DisconnectReason reason) {
@@ -713,6 +763,9 @@ void GameSessionAdapter::Apply(const Action& action, DisconnectReason reason) {
         } else {
             runtime_.ClearIdentity();
         }
+    }
+    if (action.releaseAuthority && deps_.releaseAuthority) {
+        deps_.releaseAuthority();
     }
 }
 
@@ -802,10 +855,18 @@ void GameSessionAdapter::OnSessionRejected(DisconnectReason reason) {
     Action action;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (phase_ != SessionPhase::AwaitingAccepted) {
+        if (phase_ == SessionPhase::AwaitingAccepted) {
+            if (!BeginRejoinLocked(reason, action)) {
+                action = FailLocked(reason, false);
+            }
+        } else if (phase_ == SessionPhase::Idle && rejoinPending_ && rejoinExpired_) {
+            // The rejoin ran out of its window: the player is told what
+            // ended the session, not that the last wait timed out.
+            reason = rejoinReason_;
+            action = FailLocked(reason, false);
+        } else {
             return;
         }
-        action = FailLocked(reason, false);
     }
     Apply(action, reason);
 }
@@ -829,7 +890,8 @@ void GameSessionAdapter::OnSessionEnded(const ControlMessage& notice) {
             runtime_.ClearIdentity();
             EnterAwaitingLocked(StockRole::Client);
             action.runManagedJoin = true;
-        } else {
+            action.releaseAuthority = true;
+        } else if (!BeginRejoinLocked(reason, action)) {
             action = FailLocked(reason, runtime_.ReconnectTestEnabled());
         }
     }
@@ -840,6 +902,8 @@ void GameSessionAdapter::OnJoinerWorldLoaded() {
     std::lock_guard<std::mutex> lock(mutex_);
     joinerWorldLoaded_ = true;
     autoReconnectAttempts_ = 0;
+    inRoom_ = true;
+    ClearRejoinLocked();
 }
 
 bool GameSessionAdapter::KeepsSessionOnMapClose() const {
@@ -874,6 +938,8 @@ bool GameSessionAdapter::OnUserLeave(StockLeaveSource source) {
         reconnectPending_ = false;
         autoReconnectAttempts_ = 0;
         autoReconnectDueArmed_ = false;
+        inRoom_ = false;
+        ClearRejoinLocked();
     }
     // Normal abandonment releases the identity, including the reconnect token.
     runtime_.ClearIdentity();
@@ -951,24 +1017,50 @@ void GameSessionAdapter::OnTransportDropped() {
         if (phase_ != SessionPhase::AwaitingAccepted && phase_ != SessionPhase::Joined) {
             return;
         }
+        bool reclaim = false;
         if (runtime_.Identity().reconnectToken != 0) {
             if (runtime_.ReconnectTestEnabled()) {
-                if (!reconnectUsed_) {
-                    reconnectPending_ = true;
-                    return;
-                }
+                reclaim = !reconnectUsed_;
             } else if (role_ == StockRole::Client &&
                        autoReconnectAttempts_ < kAutoReconnectMaxAttempts) {
                 // Ordinary joiners keep the token and reclaim; a host drop
                 // still ends the session.
-                reconnectPending_ = true;
+                reclaim = true;
                 autoReconnectDueArmed_ = false;
-                return;
             }
         }
-        action = FailLocked(reason, false);
+        if (reclaim) {
+            reconnectPending_ = true;
+            action.releaseAuthority = true;
+        } else if (!BeginRejoinLocked(reason, action)) {
+            action = FailLocked(reason, false);
+        }
     }
     Apply(action, reason);
+}
+
+bool GameSessionAdapter::PollRejoin(uint64_t nowMs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!rejoinPending_ || phase_ != SessionPhase::Idle) {
+        return false;
+    }
+    if (!rejoinDueArmed_) {
+        const size_t last = sizeof(kRejoinDelaysMs) / sizeof(kRejoinDelaysMs[0]) - 1;
+        rejoinDueArmed_ = true;
+        rejoinDueMs_ = nowMs + kRejoinDelaysMs[std::min<size_t>(rejoinAttempts_, last)];
+    }
+    if (nowMs < rejoinDueMs_) {
+        return false;
+    }
+    rejoinPending_ = false;
+    rejoinDueArmed_ = false;
+    ++rejoinAttempts_;
+    return true;
+}
+
+bool GameSessionAdapter::Rejoining() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return rejoining_;
 }
 
 bool GameSessionAdapter::WantsIdleTransport() const {
@@ -982,6 +1074,18 @@ bool GameSessionAdapter::WantsIdleTransport() const {
 
 bool GameSessionAdapter::Tick(uint64_t nowMs) {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (rejoining_) {
+        if (!rejoinClockArmed_) {
+            rejoinClockArmed_ = true;
+            rejoinSinceMs_ = nowMs;
+        } else if (nowMs - rejoinSinceMs_ > kRejoinWindowMs) {
+            rejoinExpired_ = true;
+        }
+        if (rejoinPending_ && rejoinExpired_ && phase_ == SessionPhase::Idle && !timeoutFired_) {
+            timeoutFired_ = true;
+            return true;
+        }
+    }
     if (phase_ != SessionPhase::AwaitingAccepted || timeoutFired_) {
         return false;
     }

@@ -778,7 +778,7 @@ public:
         }
         // Clean means we ran our own bounded window to completion, or the
         // server shut us down explicitly; a bare transport drop is not clean.
-        const bool cleanEnd = !stop_ || serverShutdown_;
+        const bool cleanEnd = !stop_ || serverShutdown_ || joinAgainDeclined_;
         bool ok;
         if (options_.standaloneHost) {
             ok = accepted_ && sessionAccepted_ && sessionReadySent_ && rttSeen_ &&
@@ -867,6 +867,9 @@ private:
             }
             lastRtt_ = prisonmp::CurrentTimeMs() - ack.sentAtMs;
             rttSeen_ = true;
+            if (joinAgainDeclined_) {
+                stop_ = true;
+            }
             Logf("event=heartbeat-ack sequence=%u rtt-ms=%llu", ack.sequence,
                  static_cast<unsigned long long>(lastRtt_));
             break;
@@ -2004,6 +2007,17 @@ private:
             SendSessionRequest();
             return;
         }
+        if (sessionAccepted_ && ended.sessionId == sessionId_ &&
+            ended.reason == prisonmp::DisconnectReason::SimulatorChanged) {
+            // The server asks this player to join again. A connector that
+            // was not told to rejoin stays out, cleanly.
+            Logf("event=join-again-declined session=%llu actor=%u",
+                 static_cast<unsigned long long>(ended.sessionId), ended.actorId);
+            joinAgainDeclined_ = true;
+            // Leaves once a heartbeat has been answered, which the verdict needs.
+            stop_ = rttSeen_;
+            return;
+        }
         if (sessionAccepted_ && ended.sessionId == sessionId_) {
             if (ended.reason == prisonmp::DisconnectReason::ServerShutdown) {
                 serverShutdown_ = true;
@@ -2434,6 +2448,7 @@ private:
     bool stop_ = false;
     bool rejected_ = false;
     bool serverShutdown_ = false;
+    bool joinAgainDeclined_ = false;
     bool actorMismatch_ = false;
     prisonmp::DisconnectReason disconnectReason_ = prisonmp::DisconnectReason::None;
     prisonmp::ResourceReceiver resources_;
