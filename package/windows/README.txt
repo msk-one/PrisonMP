@@ -50,10 +50,10 @@ Friends without the server list
 
 HTML pages (optional)
 Some servers show HTML pages (a tablet, menus). They need the separate
-PrisonMP NUI download (the -nui.zip, about 175 MB). Unpack it into this
-folder so its prisonmp_nui folder sits next to "PrisonMP Launcher.exe",
-then run the launcher or install.bat again. Both say whether HTML pages
-are on. While a page has the keyboard, the game ignores your keys; Esc or
+PrisonMP NUI download (the -nui.zip from the same release, about
+175 MB). Unpack it into this folder so its prisonmp_nui folder sits next
+to "PrisonMP Launcher.exe", then run the launcher or install.bat again.
+Both say whether HTML pages are on. While a page has the keyboard, the game ignores your keys; Esc or
 the page's own Close button gives them back.
 
 In game

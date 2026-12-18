@@ -1,10 +1,26 @@
-# Builds out/<name>.zip for Windows from a Release build. Run from the
-# repository root after cmake --build build --config Release.
-#   tools/package.ps1 [-Name PrisonMP-v0.1.0-windows-x64]
-param([string]$Name)
+# Builds out/<name>.zip for Windows from a Release build, and
+# out/<name>-nui.zip when build-nui has the NUI host. Run from the repository
+# root after cmake --build build --config Release.
+#   tools/package.ps1 [-Name PrisonMP-v0.1.0-windows-x64] [-RequireNui]
+# Both zips hold only listed files: tracked repository files and the build
+# outputs named below, never what a run left behind (logs, saved state).
+param([string]$Name, [switch]$RequireNui)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Name) { $Name = "PrisonMP-$((git -C $root rev-parse --short HEAD).Trim())" }
+
+# Copies the files git tracks under $path (relative to the root) into
+# $destination, keeping their layout below $path.
+function Copy-Tracked([string]$path, [string]$destination) {
+    $files = @(git -C $root -c core.quotepath=off ls-files -- $path)
+    if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { throw "git tracks no files under $path" }
+    foreach ($file in $files) {
+        $target = Join-Path $destination $file.Substring($path.Length).TrimStart('/')
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $root $file) $target
+    }
+}
+
 $stage = Join-Path $root "out\$Name"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force -Path "$stage\bin", "$stage\proxy", "$stage\resources" | Out-Null
@@ -12,14 +28,14 @@ Copy-Item "$root\build\bin\Release\prisonmp_server.exe" "$stage\bin\"
 Copy-Item "$root\build\bin\Release\pops_api.dll" "$stage\proxy\"
 Copy-Item "$root\build\bin\Release\prisonmp_launcher.exe" "$stage\PrisonMP Launcher.exe"
 foreach ($resource in 'hello', 'world_rules', 'quiet_shift', 'warden_duel', 'warden_tablet') {
-    Copy-Item -Recurse "$root\resources\$resource" "$stage\resources\"
+    Copy-Tracked "resources/$resource" "$stage\resources\$resource"
 }
 New-Item -ItemType Directory -Force -Path "$stage\docs" | Out-Null
 foreach ($doc in 'hosting.md', 'server-admin.md', 'mods.md', 'security.md', 'resource-guide.md', 'resource-api.md') {
     Copy-Item "$root\docs\$doc" "$stage\docs\"
 }
-Copy-Item -Recurse "$root\worlds" "$stage\"
-Copy-Item -Recurse "$root\package\windows\*" $stage
+Copy-Tracked 'worlds' "$stage\worlds"
+Copy-Tracked 'package/windows' $stage
 # SECURITY.md goes along because docs/security.md links to it.
 foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'server.conf.example') {
     Copy-Item (Join-Path $root $file) $stage
@@ -29,19 +45,28 @@ foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 
 # and the launcher copy it to %LOCALAPPDATA%\PrisonMP\nui for the proxy.
 $nui = "$root\build-nui\bin\Release\nui"
 if (Test-Path "$nui\prisonmp_nui.exe") {
+    $cefRoot = (Get-Content "$root\build-nui\CMakeCache.txt" | Where-Object { $_ -like 'PRISONMP_CEF_ROOT:*' }) -replace '^[^=]*=', ''
+    if (-not $cefRoot -or -not (Test-Path "$cefRoot\cmake\FindCEF.cmake")) { throw "build-nui names no CEF distribution (PRISONMP_CEF_ROOT)" }
     $nuiStage = Join-Path $root "out\$Name-nui\prisonmp_nui"
     if (Test-Path (Split-Path -Parent $nuiStage)) { Remove-Item -Recurse -Force (Split-Path -Parent $nuiStage) }
-    New-Item -ItemType Directory -Force -Path $nuiStage | Out-Null
-    Copy-Item -Recurse "$nui\*" $nuiStage
+    New-Item -ItemType Directory -Force -Path "$nuiStage\locales" | Out-Null
+    # The host and the CEF runtime files the build copied next to it: every
+    # file of the distribution's Release and Resources folders that is there.
+    $names = @('prisonmp_nui.exe') + @(Get-ChildItem "$cefRoot\Release", "$cefRoot\Resources" -File | ForEach-Object { $_.Name })
+    foreach ($file in $names) {
+        if (Test-Path -LiteralPath "$nui\$file") { Copy-Item -LiteralPath "$nui\$file" $nuiStage }
+    }
+    if (-not (Test-Path "$nuiStage\libcef.dll")) { throw "build-nui has no CEF runtime next to prisonmp_nui.exe" }
     # Chromium falls back to en-US for any other language; the rest is 50 MB.
-    Get-ChildItem "$nuiStage\locales" -File | Where-Object { $_.Name -notlike 'en-US*' } | Remove-Item -Force
-    $cefRoot = (Get-Content "$root\build-nui\CMakeCache.txt" | Where-Object { $_ -like 'PRISONMP_CEF_ROOT:*' }) -replace '^[^=]*=', ''
-    if ($cefRoot -and (Test-Path "$cefRoot\CREDITS.html")) { Copy-Item "$cefRoot\CREDITS.html" $nuiStage }
-    if ($cefRoot -and (Test-Path "$cefRoot\LICENSE.txt")) { Copy-Item "$cefRoot\LICENSE.txt" "$nuiStage\CEF_LICENSE.txt" }
+    Copy-Item "$nui\locales\en-US*.pak" "$nuiStage\locales"
+    Copy-Item "$cefRoot\CREDITS.html" $nuiStage
+    Copy-Item "$cefRoot\LICENSE.txt" "$nuiStage\CEF_LICENSE.txt"
     $nuiZip = Join-Path $root "out\$Name-nui.zip"
     if (Test-Path $nuiZip) { Remove-Item -Force $nuiZip }
     Compress-Archive -Path $nuiStage -DestinationPath $nuiZip
     Write-Host $nuiZip
+} elseif ($RequireNui) {
+    throw "no NUI host in build-nui (tools/fetch_cef.ps1, then build prisonmp_nui)"
 }
 $zip = Join-Path $root "out\$Name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }

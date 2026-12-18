@@ -30,8 +30,9 @@ Status: 0.1, the first public release. See [CHANGELOG.md](CHANGELOG.md).
 The launcher finds the game, checks it is the supported build, installs
 PrisonMP into it and starts the game straight into the session.
 `uninstall.bat` (or `--uninstall`) restores the stock files. Some servers
-show HTML pages; those need the separate `-nui.zip` download unpacked next
-to the launcher.
+show HTML pages; those need the separate `-nui.zip` from the same release
+unpacked next to the launcher. `SHA256SUMS` in the release has the
+checksums of both zips.
 
 ## Hosting
 
@@ -64,9 +65,12 @@ cmake --build build --config Release
 ctest --test-dir build -C Release -LE slow -j 6 --output-on-failure
 ```
 
-`tools/package.ps1 -Name NAME` builds the release zip in `out/`. The
-optional HTML page host needs CEF: `tools/fetch_cef.ps1`, then configure
-`build-nui` with `-DPRISONMP_CEF_ROOT=...` and build `prisonmp_nui`.
+`tools/package.ps1 -Name NAME` builds the release zip in `out/`, and
+`NAME-nui.zip` next to it when the optional HTML page host is built. That
+host needs CEF: `tools/fetch_cef.ps1`, then configure `build-nui` with
+`-DPRISONMP_CEF_ROOT=...` and build `prisonmp_nui`. CI builds both zips on
+every push and pull request, and a `v*` tag publishes them with
+`SHA256SUMS` as a release.
 
 Linux builds the server, launcher, test client and unit tests (the game
 proxy is Windows only):
