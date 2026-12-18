@@ -80,12 +80,12 @@ jobs:
           ls *-windows-x64.zip *-windows-x64-nui.zip
           sha256sum -c SHA256SUMS
       - name: Publish
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && !inputs.release_dry_run
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${{ github.ref_name }}" dist/* --repo "${{ github.repository }}" --title "PrisonMP ${{ github.ref_name }}" --generate-notes
       - name: Dry run
-        if: github.ref_type != 'tag'
+        if: github.ref_type != 'tag' || inputs.release_dry_run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
