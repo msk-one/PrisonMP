@@ -17,7 +17,14 @@ $root = Join-Path $Destination $name
 if (-not (Test-Path (Join-Path $root 'cmake\FindCEF.cmake'))) {
     if (-not (Test-Path $archive)) {
         Write-Host "Downloading $name"
-        Invoke-WebRequest -Uri $url -OutFile $archive
+        # Windows' own curl: Invoke-WebRequest can stall for many minutes on
+        # an archive this size. A transfer under 100 KB/s for a minute fails.
+        $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+        & $curl --fail --location --silent --show-error --retry 3 --speed-limit 102400 --speed-time 60 --output $archive $url
+        if ($LASTEXITCODE -ne 0) {
+            Remove-Item -ErrorAction SilentlyContinue $archive
+            throw "curl failed to download the CEF archive ($LASTEXITCODE)"
+        }
     }
     $actual = (Get-FileHash -Algorithm SHA1 $archive).Hash.ToLowerInvariant()
     if ($actual -ne $sha1) {

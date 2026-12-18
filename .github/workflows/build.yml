@@ -39,6 +39,7 @@ jobs:
           key: cef-${{ steps.cef.outputs.name }}
       - name: Fetch CEF
         id: fetch
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $root = ./tools/fetch_cef.ps1
