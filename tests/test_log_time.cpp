@@ -27,9 +27,9 @@ PRISONMP_TEST(log_time_is_utc_iso_8601_with_milliseconds) {
     Check(FormatLogTime(951782400000) == "2000-02-29T00:00:00.000Z");
     Check(FormatLogTime(1709251199999) == "2024-02-29T23:59:59.999Z");
     Check(FormatLogTime(1709251200000) == "2024-03-01T00:00:00.000Z");
-    Check(FormatLogTime(1797577262345) == "2026-12-18T07:01:02.345Z");
+    Check(FormatLogTime(1772388245345) == "2026-03-01T18:04:05.345Z");
     Check(FormatLogTime(4102444799999) == "2099-12-31T23:59:59.999Z");
-    Check(FormatLogTime(1797577262345).size() == prisonmp::kLogTimeBytes);
+    Check(FormatLogTime(1772388245345).size() == prisonmp::kLogTimeBytes);
 }
 
 PRISONMP_TEST(log_line_prefix_keeps_lines_key_value_and_sortable) {
@@ -40,9 +40,9 @@ PRISONMP_TEST(log_line_prefix_keeps_lines_key_value_and_sortable) {
     Check(HasLogLinePrefix(first + "event=server-listen host=127.0.0.1 port=27150"));
     Check(first <= second);
     Check(first.compare(0, 5, "ts=20") == 0);
-    for (const char* bad : {"", "event=server-listen", "ts=2026-12-18T07:01:02.345Z", "ts=2026-12-18 07:01:02.345Z x",
-                            "ts=2026-12-18T07:01:02Z event=x", " ts=2026-12-18T07:01:02.345Z event=x",
-                            "ts=2026-12-18T07:01:02.345+ event=x"}) {
+    for (const char* bad : {"", "event=server-listen", "ts=2026-03-01T18:04:05.345Z", "ts=2026-03-01 18:04:05.345Z x",
+                            "ts=2026-03-01T18:04:05Z event=x", " ts=2026-03-01T18:04:05.345Z event=x",
+                            "ts=2026-03-01T18:04:05.345+ event=x"}) {
         Check(!HasLogLinePrefix(bad));
     }
 }
