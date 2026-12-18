@@ -231,6 +231,11 @@ enum class StockLeaveSource : uint8_t {
     MapClose
 };
 
+// Chat needs a session on the server, which refuses a chat line from a
+// transport without one. Lines typed while the game has none (while it
+// rejoins, or before its first accept) wait in the outbox.
+bool MaySendChat(bool peerPresent, bool enetAccepted, SessionPhase phase, uint64_t sessionId);
+
 enum class ForwardingDecision : uint8_t {
     Forward,      // forward the stock event over PrisonMP and suppress stock
     StockFallback // call the original stock path

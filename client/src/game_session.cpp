@@ -561,6 +561,10 @@ bool MaySendSessionTraffic(bool peerPresent, bool enetAccepted) {
     return peerPresent && enetAccepted;
 }
 
+bool MaySendChat(bool peerPresent, bool enetAccepted, SessionPhase phase, uint64_t sessionId) {
+    return MaySendSessionTraffic(peerPresent, enetAccepted) && phase == SessionPhase::Joined && sessionId != 0;
+}
+
 bool IsQueueThreadPhotonSend(uint32_t expectedThreadId, uint32_t currentThreadId) {
     return expectedThreadId == currentThreadId;
 }

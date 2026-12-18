@@ -3155,7 +3155,10 @@ void RunEnetClient() {
             }
         }
         if (server && standalone && g_enetAccepted.load()) {
-            SendQueuedChat(server);
+            if (prisonmp::MaySendChat(true, true, g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle,
+                                      g_runtime.Identity().sessionId)) {
+                SendQueuedChat(server);
+            }
             SendQueuedUploads(server);
         }
         if (server && g_enetAccepted.load() && now >= nextHeartbeat) {

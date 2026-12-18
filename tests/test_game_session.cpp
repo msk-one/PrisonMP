@@ -2355,6 +2355,34 @@ PRISONMP_TEST(game_session_user_leave_drops_a_rejoin_join_in_flight) {
     Check(fixture.calls.managedJoinCalls == 2);
 }
 
+// The server refuses a chat line from a transport with no session, and a
+// refusal while the game waits for its new session would end the rejoin. A
+// line typed while the server is away, or between two sessions, stays in the
+// outbox until the game is joined again.
+PRISONMP_TEST(game_session_chat_waits_for_a_session) {
+    using prisonmp::MaySendChat;
+    Check(MaySendChat(true, true, SessionPhase::Joined, kSession1));
+    Check(!MaySendChat(true, true, SessionPhase::Idle, 0));
+    Check(!MaySendChat(true, true, SessionPhase::AwaitingAccepted, 0));
+    Check(!MaySendChat(true, true, SessionPhase::Joined, 0));
+    Check(!MaySendChat(true, false, SessionPhase::Joined, kSession1));
+    Check(!MaySendChat(false, true, SessionPhase::Joined, kSession1));
+
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t loopAt = source.find("void RunEnetClient() {");
+    Check(loopAt != std::string::npos);
+    const std::string loop = source.substr(loopAt, source.find("\n}\n", loopAt) - loopAt);
+    const size_t sendAt = loop.find("SendQueuedChat(server);");
+    Check(sendAt != std::string::npos);
+    Check(loop.find("SendQueuedChat(server);", sendAt + 1) == std::string::npos);
+    const size_t guardAt = loop.rfind("if (", sendAt);
+    Check(guardAt != std::string::npos);
+    const std::string guard = loop.substr(guardAt, sendAt - guardAt);
+    Check(guard.find("prisonmp::MaySendChat(") != std::string::npos);
+    Check(guard.find("g_adapter->Phase()") != std::string::npos);
+    Check(guard.find("g_runtime.Identity().sessionId") != std::string::npos);
+}
+
 // The reconnect test mode keeps its single token reconnect and never rejoins.
 PRISONMP_TEST(game_session_reconnect_test_mode_never_rejoins) {
     AdapterFixture fixture;
