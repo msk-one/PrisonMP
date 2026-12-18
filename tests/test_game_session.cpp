@@ -2333,6 +2333,28 @@ PRISONMP_TEST(game_session_user_leave_cancels_a_rejoin) {
     Check(fixture.calls.resetCalls == 1);
 }
 
+// The join a rejoin asked for is still on its way to the game thread when
+// the player loads another prison: it is dropped when it arrives, and a
+// later join of the player's own still works.
+PRISONMP_TEST(game_session_user_leave_drops_a_rejoin_join_in_flight) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(!fixture.adapter->PollRejoin(1000));
+    Check(fixture.adapter->PollRejoin(2000));
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+
+    fixture.adapter->OnBeginManagedJoin();
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.managedJoinCalls == 1);
+    SessionRequest none;
+    Check(!fixture.adapter->PollSessionRequest(none));
+
+    fixture.adapter->OnBeginManagedJoin();
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.calls.managedJoinCalls == 2);
+}
+
 // The reconnect test mode keeps its single token reconnect and never rejoins.
 PRISONMP_TEST(game_session_reconnect_test_mode_never_rejoins) {
     AdapterFixture fixture;

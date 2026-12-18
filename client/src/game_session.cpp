@@ -737,6 +737,10 @@ bool GameSessionAdapter::BeginRejoinLocked(DisconnectReason reason, Action& acti
 }
 
 void GameSessionAdapter::ClearRejoinLocked() {
+    if (rejoinBeginInFlight_) {
+        rejoinBeginInFlight_ = false;
+        dropNextBegin_ = true;
+    }
     rejoining_ = false;
     rejoinPending_ = false;
     rejoinDueArmed_ = false;
@@ -773,6 +777,13 @@ void GameSessionAdapter::OnBeginManagedJoin() {
     Action action;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        rejoinBeginInFlight_ = false;
+        if (dropNextBegin_) {
+            // The player left, or the session failed for good, after the
+            // rejoin asked for this join.
+            dropNextBegin_ = false;
+            return;
+        }
         if (phase_ != SessionPhase::Idle) {
             return;
         }
@@ -1054,6 +1065,7 @@ bool GameSessionAdapter::PollRejoin(uint64_t nowMs) {
     }
     rejoinPending_ = false;
     rejoinDueArmed_ = false;
+    rejoinBeginInFlight_ = true;
     ++rejoinAttempts_;
     return true;
 }

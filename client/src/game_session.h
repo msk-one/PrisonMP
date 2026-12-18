@@ -416,6 +416,10 @@ private:
     uint64_t rejoinSinceMs_ = 0;
     bool rejoinExpired_ = false;
     DisconnectReason rejoinReason_ = DisconnectReason::None;
+    // PollRejoin asked for a BeginManagedJoin that has not arrived on the
+    // game thread yet. A leave in between drops it when it arrives.
+    bool rejoinBeginInFlight_ = false;
+    bool dropNextBegin_ = false;
     std::function<uint32_t()> nonceGen_;
 };
 
