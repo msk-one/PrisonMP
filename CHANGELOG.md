@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Downloads:
+- Each release has the NUI download (the `-nui.zip`) next to the main zip, and `SHA256SUMS` covers both.
+- The zips hold only the files they list, never logs or other files left behind by a run.
+
 Resources (Lua):
 - An HTML page with focus is drawn in front of the native panels instead of behind them.
 - Object ids keep working when another game takes over the simulation and after a server restart. `getObject`, `getObjectProperty`, `setObjectProperty`, `moveObject`, `navigateObject`, `deleteObject` and `findObjects` reach any object in the world by its id, whoever spawned it. Server and games need this version together.

@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_dry_run:
+        description: Run the release job on this ref without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,16 +26,39 @@ jobs:
         run: cmake --build build --config Release
       - name: Unit tests
         run: ctest --test-dir build -C Release -R prisonmp_unit --output-on-failure
+      - name: CEF version
+        id: cef
+        shell: pwsh
+        run: |
+          $name = (Select-String -Path tools/fetch_cef.ps1 -Pattern '^\$name = ''(.+)''$').Matches[0].Groups[1].Value
+          if (-not $name) { throw 'no CEF version in tools/fetch_cef.ps1' }
+          "name=$name" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@v6
+        with:
+          path: third_party/cef/${{ steps.cef.outputs.name }}
+          key: cef-${{ steps.cef.outputs.name }}
+      - name: Fetch CEF
+        id: fetch
+        shell: pwsh
+        run: |
+          $root = ./tools/fetch_cef.ps1
+          "root=$root" >> $env:GITHUB_OUTPUT
+      - name: Configure NUI
+        run: cmake -S . -B build-nui -G "Visual Studio 17 2022" -A x64 "-DPRISONMP_CEF_ROOT=${{ steps.fetch.outputs.root }}"
+      - name: Build NUI
+        run: cmake --build build-nui --config Release --target prisonmp_nui --parallel
       - name: Package
         shell: pwsh
-        run: ./tools/package.ps1 -Name "PrisonMP-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}-windows-x64"
+        run: ./tools/package.ps1 -Name "PrisonMP-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}-windows-x64" -RequireNui
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: out/*.zip
+          compression-level: 0
+          retention-days: 14
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_dry_run)
     needs: [windows]
     runs-on: ubuntu-22.04
     permissions:
@@ -43,7 +71,23 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum *.zip > SHA256SUMS
+      - name: Check
+        run: |
+          cd dist
+          ls -l
+          test "$(ls *.zip | wc -l)" -eq 2
+          ls *-windows-x64.zip *-windows-x64-nui.zip
+          sha256sum -c SHA256SUMS
       - name: Publish
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${{ github.ref_name }}" dist/* --repo "${{ github.repository }}" --title "PrisonMP ${{ github.ref_name }}" --generate-notes
+      - name: Dry run
+        if: github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "${{ github.repository }}" --limit 1
+          echo "Dry run on ${{ github.ref_name }}: a v* tag publishes these files:"
+          ls dist
