@@ -2221,6 +2221,17 @@ void DriveStandaloneSession(ENetPeer* server) {
         }
     }
 
+    // A rejoin runs the first join again once the transport is accepted:
+    // the managed join on the game thread, then a fresh SessionRequest.
+    if (g_beginJoinSubmitted.load() && g_enetAccepted.load() && g_runtime.Manager() != nullptr &&
+        g_workerReady.load() && g_adapter->PollRejoin(prisonmp::CurrentTimeMs())) {
+        prisonmp::ControlMessage begin;
+        begin.kind = prisonmp::ControlKind::BeginManagedJoin;
+        if (SubmitControlMessage(begin)) {
+            Postf("event=rejoin-submitted tid=%lu", GetCurrentThreadId());
+        }
+    }
+
     // Wire order: never consume (and thus never lose) the adapter's pending
     // request/ready while the peer handshake is incomplete. This keeps a
     // reconnect-with-token request on the wire only after the fresh
@@ -2565,6 +2576,20 @@ void SendQueuedChat(ENetPeer* server) {
     }
 }
 
+// A line from the proxy itself in the chat area, also before any roster
+// arrived (the overlay starts with the first thing to show).
+void ShowChatNotice(const char* text) {
+    {
+        std::lock_guard<std::mutex> guard(g_chatLock);
+        g_chat.OnNotice(text, GetTickCount64());
+    }
+    if (!g_chatOverlay.Running()) {
+        const bool started = g_chatOverlay.Start(g_chat, g_chatLock, QueueChatLine);
+        Postf("event=chat-overlay-started ok=%d", started ? 1 : 0);
+    }
+    g_chatOverlay.Invalidate();
+}
+
 void HandleStandaloneReceive(const ENetEvent& event) {
     const auto type = static_cast<prisonmp::MessageType>(event.packet->data[0]);
     if (type == prisonmp::MessageType::HelloAccepted) {
@@ -2629,7 +2654,9 @@ void HandleStandaloneReceive(const ENetEvent& event) {
             control.actorId = ended.actorId;
             control.reason = ended.reason;
             SubmitControlMessage(control);
-            if (g_snapshotDriver) {
+            // The server tells every player about every session that ends.
+            // Only this game's own session ending stops its own load.
+            if (g_snapshotDriver && prisonmp::EndsOwnSession(g_runtime.Identity(), ended.sessionId)) {
                 g_snapshotDriver->AbortLocal(ended.reason);
             }
             Postf("event=session-ended-received session=%llu actor=%u reason=%u",
@@ -2959,6 +2986,9 @@ void RunEnetClient() {
     uint32_t heartbeatSequence = 0;
     uint64_t nextHeartbeat = prisonmp::CurrentTimeMs() + 1000;
     prisonmp::IdleReconnectBackoff idleReconnect;
+    constexpr uint64_t kRejoinNoticeEveryMs = 30000;
+    bool rejoinNoticed = false;
+    uint64_t nextRejoinNotice = 0;
     const bool standalone = g_runtime.StandaloneSessionEnabled();
     Postf("event=enet-connect-request host=%s port=%u mode=%u", g_options.host.c_str(), g_options.port,
           static_cast<unsigned>(g_options.mode));
@@ -3089,10 +3119,17 @@ void RunEnetClient() {
                 SubmitControlMessage(dropped);
             }
         }
+        const bool rejoining = standalone && g_adapter && g_adapter->Rejoining();
         if (!server && standalone && g_adapter && g_adapter->WantsIdleTransport() &&
-            idleReconnect.PollDue(now)) {
+            idleReconnect.PollDue(now, rejoining ? prisonmp::kRejoinReconnectMaxDelayMs
+                                                 : prisonmp::kIdleReconnectMaxDelayMs)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
             if (peer) {
+                // As for a reclaim: a server that is away fails the attempt
+                // in a few seconds, so the next one finds it soon after it
+                // is back.
+                enet_peer_timeout(peer, 0, prisonmp::kAutoReconnectConnectTimeoutMs,
+                                  prisonmp::kAutoReconnectConnectTimeoutMs);
                 server = peer;
                 g_serverPeer = peer;
                 Postf("event=idle-reconnect-attempt host=%s port=%u", g_options.host.c_str(), g_options.port);
@@ -3100,6 +3137,13 @@ void RunEnetClient() {
                 Postf("event=idle-reconnect-failed");
             }
         }
+        if (rejoining && (!rejoinNoticed || now >= nextRejoinNotice)) {
+            ShowChatNotice(rejoinNoticed ? "Still trying to rejoin the server..."
+                                         : "Lost the server. Trying to rejoin, this can take a few minutes.");
+            Postf("event=rejoin-notice repeat=%d", rejoinNoticed ? 1 : 0);
+            nextRejoinNotice = now + kRejoinNoticeEveryMs;
+        }
+        rejoinNoticed = rejoining;
         // The join timeout runs with or without a transport, so a request
         // that can never reach the server still ends in the failure dialog.
         if (standalone && g_adapter && g_adapter->Tick(now)) {
@@ -3111,7 +3155,10 @@ void RunEnetClient() {
             }
         }
         if (server && standalone && g_enetAccepted.load()) {
-            SendQueuedChat(server);
+            if (prisonmp::MaySendChat(true, true, g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle,
+                                      g_runtime.Identity().sessionId)) {
+                SendQueuedChat(server);
+            }
             SendQueuedUploads(server);
         }
         if (server && g_enetAccepted.load() && now >= nextHeartbeat) {
@@ -3334,6 +3381,11 @@ void WireAdapterDependencies() {
     };
     deps.reconnectTestPending = [] {
         return g_reconnectTestSchedule.Armed() && !g_reconnectTestSchedule.Fired();
+    };
+    deps.releaseAuthority = [] {
+        if (g_localAuthority.exchange(false)) {
+            Postf("event=authority-released tid=%lu", GetCurrentThreadId());
+        }
     };
     g_adapter = std::make_unique<prisonmp::GameSessionAdapter>(g_runtime, std::move(deps));
     g_adapter->SetNonceGenerator([] {

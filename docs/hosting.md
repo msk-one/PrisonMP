@@ -39,6 +39,11 @@ opens the web admin panel ([server-admin.md](server-admin.md)).
   `.prison` file you can open in single player.
 - If the simulator leaves, the other players rejoin automatically and the
   first one back simulates from the last checkpoint.
+- You can restart the server with players connected. `quit` writes a final
+  checkpoint; start the server again and the connected games join again on
+  their own and carry on from it. The same happens after a crash, from the
+  last checkpoint. A game keeps trying for five minutes, says so in the
+  chat area, and shows the game's failure dialog only when it gives up.
 
 ## Game speed
 

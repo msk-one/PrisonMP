@@ -85,8 +85,18 @@ PrisonMP keeps that model and moves ownership to the server:
   over `world=`.
 - **Handover.** When the simulator leaves, the other players' sessions end
   with `SimulatorChanged` and their games rejoin in place: the first one
-  back loads the last checkpoint and becomes the simulator. A clean exit
-  loses nothing; a crash loses play since the last checkpoint.
+  back loads the last checkpoint and becomes the simulator, and the rest
+  wait their turn for its world, a full room included. A clean exit loses
+  nothing; a crash loses play since the last checkpoint.
+- **Recovery.** A room is never left waiting on one game. If the first
+  player back fails its load, or holds actor 1 for 20 s without asking for
+  the world, the server hands the world over again and the next one back
+  takes over. A player whose load fails is told to join again the same
+  way; three failed loads in a row end with a refusal, so one game cannot
+  pause the room over and over. A game that was in the room and loses its
+  session to a server restart, a lost link or a refused reclaim keeps its
+  prison on screen and joins again on its own once the server answers,
+  for up to five minutes.
 - **Desync probes.** Every `sync_check_seconds` each game reports a digest
   of the stream it received, its game speed and object count; persistent
   differences are logged as `desync-suspect`.

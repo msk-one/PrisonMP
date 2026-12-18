@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Multiplayer:
+- A full room of 8 survives its simulator leaving. Before, a room of six or more could be left with no simulator: the server refused rejoining players with "snapshot queue full" once more than four waited.
+- A game no longer drops its own world load because another player left, was kicked or timed out at that moment.
+- When the first player back fails or stalls its load, the server hands the world over again and the next one takes over. A player whose load fails joins again on its own, up to three attempts in a row.
+- Restart the server with players connected and they come back on their own, after `quit` and after a crash. The game keeps its prison on screen, says in the chat area that it is rejoining, and tries for five minutes before it shows the failure dialog.
+- Chat typed while a game rejoins is sent once it is back in, and never ends that game's session.
+
 Downloads:
 - Each release has the NUI download (the `-nui.zip`) next to the main zip, and `SHA256SUMS` covers both.
 - The zips hold only the files they list, never logs or other files left behind by a run.
