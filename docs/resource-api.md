@@ -26,6 +26,12 @@ unit test, so a function missing here fails the build's tests. Start with
   `function(ok, ...)` as the last argument, or call them inside
   `prisonmp.thread` with no answer argument to get `ok, ...` back as
   results. Without a simulator they answer `false, "unavailable"`.
+  A call made while the server checkpoints or sends the world to a joining
+  player waits for that to finish (about a second on a large prison) and
+  then runs; after 60 seconds of waiting it answers
+  `false, "timed out waiting for a world transfer"`. An answer that takes
+  longer than 10 seconds once sent is `false, "timed out"`, and
+  `false, "simulator left"` when the simulating game left first.
 - **Permissions.** Some server functions need a `permissions=` entry in
   resource.conf, noted below.
 
@@ -165,6 +171,11 @@ Per resource: 1024 keys and 1 MiB. Saved to `<world>.data/<resource>.kvp`
 | `prisoner_died`, `staff_died`, `prisoner_released`, `prisoner_escaped` | id, x, y |
 | `<resource>:<event>` from a client | actor, then the client's values |
 
+Positions are in cells. A released or escaped prisoner has left the world
+by the time the event is sent, so x, y is the last place it was seen, at
+most about half a second earlier. Any position the game no longer has is
+-1, -1.
+
 ## Client functions
 
 | Function | Notes |
@@ -186,6 +197,14 @@ Per resource: 1024 keys and 1 MiB. Saved to `<world>.data/<resource>.kvp`
 | `prisonmp.setNuiFocus(focus, cursor)` | give the page the keyboard (and the mouse); a page with focus is drawn in front of the native panels |
 | `prisonmp.registerNuiCallback(name, handler)` | `handler(data, cb)` for `fetch('https://<resource>/<name>')` |
 | `prisonmp.export(name, fn)`, `prisonmp.callExport(resource, name, ...)` | exports between this game's resources |
+
+`gameEval` code reads the world through `World.GetCell`,
+`Object.GetProperty`, `Object.GetMaterial` and `Object.GetNearbyObjects`,
+each returning plain copies. `World.GetCell(x, y)` gives the cell's values, `x`, `y`, `Room`,
+`LinkedObj` and `ObjectIds`; its `StaffDir` and `PrisonDir` are read the
+first time the code uses them, since each costs tens of milliseconds on a
+large prison, and so they do not show in `pairs`. The code runs on the
+game's own thread: reading many cells in one call holds that game up.
 
 ## Client events
 

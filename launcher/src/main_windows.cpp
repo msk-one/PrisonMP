@@ -317,6 +317,13 @@ public:
         return base / "PrisonMP";
     }
 
+    fs::path GameModsDir() override {
+        wchar_t buffer[MAX_PATH];
+        const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH);
+        return size > 0 && size < MAX_PATH ? fs::path(buffer) / "Introversion" / "Prison Architect" / "mods"
+                                           : fs::path();
+    }
+
     fs::path BundledProxy() override {
         const fs::path dir = SelfPath().parent_path();
         std::error_code error;

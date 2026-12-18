@@ -128,6 +128,14 @@ time to the millisecond, then `event=...` and its values.
 ts=2026-03-01T18:04:05.123Z event=server-listen host=0.0.0.0 port=27150
 ```
 
+The file is never emptied: each start adds to the end, beginning with an
+`event=server-start` line (process id, protocol and game build), so the
+log of a run that crashed or was restarted is still there. Most of what
+it grows by is one line per game message the server relays: three
+players on a large prison in a riot wrote about 24 MB an hour. Move or
+delete the file while the server is stopped when you want a fresh one;
+the next start creates it again.
+
 The server window and the admin panel show the same lines. The log never
 contains secrets, tokens or players' addresses, so it is safe to share when
 asking for help. Games and the launcher log to

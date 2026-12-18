@@ -32,6 +32,8 @@ public:
     // Settings and logs live here.
     virtual std::filesystem::path DataDir() = 0;
     virtual std::filesystem::path BundledProxy() = 0;
+    // The game's mods folder in the player's profile; empty when unknown.
+    virtual std::filesystem::path GameModsDir() { return {}; }
 };
 
 // args are the command-line arguments after the program name, UTF-8.
@@ -43,6 +45,10 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args);
 std::string EnsureProxy(const std::filesystem::path& gameDir, const std::filesystem::path& bundled);
 // Puts the stock DLL back when a stock backup exists.
 std::string RestoreStock(const std::filesystem::path& gameDir);
+// Takes out a server's mods a game left in modsDir (a game killed while it ran
+// them) and moves the player's own same-named mods back. Returns an empty
+// string on success, else the message for the player.
+std::string RestorePlayerMods(const std::filesystem::path& modsDir);
 // Copies the NUI host (the prisonmp_nui folder from the -nui.zip, unpacked
 // beside the launcher) to target, where the proxy looks for it, when the copy
 // there differs. Returns "installed", "up-to-date", "earlier" (only target

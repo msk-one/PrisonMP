@@ -23,9 +23,12 @@ constexpr size_t kMaxSimulatorEvalSourceBytes = 8192;
 // What an answer's ok and values may add up to on the wire; longer strings
 // are cut and later values dropped to stay under the script payload limit.
 constexpr size_t kMaxSimulatorResultBytes = 10 * 1024;
-// Server: requests in flight, and how long one may wait for its answer.
+// Server: requests in flight or waiting, and how long one may wait for its
+// answer. A request made while a snapshot or checkpoint transfer runs waits
+// for the transfer to end, at most kSimulatorEvalTransferWaitMs.
 constexpr size_t kMaxPendingSimulatorEvals = 64;
 constexpr uint64_t kSimulatorEvalTimeoutMs = 10000;
+constexpr uint64_t kSimulatorEvalTransferWaitMs = 60000;
 
 // Game events the simulator reports on its own (prisonmp:simGameEvent with
 // the event name, then its values): only names IsSimulatorGameEvent knows,
@@ -50,7 +53,7 @@ constexpr size_t kMaxSimulatorGameEventsPerSecond = 20;
 // lockdown_changed, weapons_free_changed and bangup_changed(active),
 // riot_changed(active, prisoners), prisoner_died, staff_died,
 // prisoner_released and prisoner_escaped(id, x, y) from the world's event
-// log, and
+// log (a released or escaped prisoner at its last place seen), and
 // deaths_changed(total) from the world's death count.
 bool IsSimulatorGameEvent(const std::string& name);
 ScriptEvent MakeSimulatorGameEvent(const std::string& name, const std::vector<ScriptValue>& values);

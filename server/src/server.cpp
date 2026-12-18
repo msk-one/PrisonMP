@@ -20,6 +20,11 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace prisonmp {
 
@@ -514,9 +519,18 @@ Server::Server(ServerCommandLine command, std::vector<ResourcePackage> packages,
     }
     modIndex_ = IndexModFiles(command_.config.modRoot, mods_);
     checkpointPath_ = CheckpointPathFor(command_.config);
+    // The log grows across starts; each start begins with this line, so the
+    // run before a crash or restart is still there to read.
     if (!command_.config.logPath.empty()) {
-        logFile_.open(command_.config.logPath, std::ios::trunc);
+        logFile_.open(command_.config.logPath, std::ios::app);
     }
+#ifdef _WIN32
+    const long pid = static_cast<long>(_getpid());
+#else
+    const long pid = static_cast<long>(getpid());
+#endif
+    Logf("event=server-start pid=%ld protocol=%u build=%u", pid, static_cast<unsigned>(kProtocolVersion),
+         static_cast<unsigned>(kBuildId));
 }
 
 void Server::LogNotes(const std::vector<std::string>& notes) {
@@ -657,6 +671,7 @@ int Server::Run() {
         }
         PollOperatorConsole();
         adminWeb_.Poll(now);
+        SendWaitingSimulatorEvals(now);
         ExpireSimulatorEvals(now);
         resources_.Tick();
     }
@@ -4288,40 +4303,75 @@ bool Server::ApplyResourceSpeed(const std::string& resource, int32_t speed) {
     return true;
 }
 
+// A request made while a snapshot or checkpoint transfer runs waits for the
+// transfer to end (the simulator is paused and serializing), then goes out
+// in order; the answer then comes as for any other request.
 bool Server::RequestSimulatorEval(const std::string& resource, const std::string& source,
                                   const std::string& resultEvent) {
     const char* refusal = nullptr;
-    const auto hostIt = clients_.find(registry_.HostTransport());
+    ScriptEvent request;
     if (!world_.Loaded()) {
         refusal = "no-world";
-    } else if (!HasReadyHost() || hostIt == clients_.end()) {
+    } else if (!HasReadyHost() || clients_.find(registry_.HostTransport()) == clients_.end()) {
         refusal = "no-ready-simulator";
-    } else if (hasTransfer_) {
-        refusal = "transfer-active";
-    } else if (simulatorEvals_.size() >= kMaxPendingSimulatorEvals) {
+    } else if (simulatorEvals_.size() + waitingSimulatorEvals_.size() >= kMaxPendingSimulatorEvals) {
         refusal = "too-many-pending";
-    }
-    ScriptEvent request;
-    const uint32_t id = nextSimulatorEvalId_;
-    if (refusal == nullptr && !MakeSimulatorEval(id, source, request)) {
+    } else if (!MakeSimulatorEval(nextSimulatorEvalId_, source, request) || EncodeScriptEvent(request).empty()) {
         refusal = "invalid-source";
     }
     if (refusal != nullptr) {
         Logf("event=simulator-eval-refused resource=%s reason=%s", resource.c_str(), refusal);
         return false;
     }
-    const std::vector<uint8_t> encoded = EncodeScriptEvent(request);
-    if (encoded.empty()) {
-        Logf("event=simulator-eval-refused resource=%s reason=encode", resource.c_str());
-        return false;
+    if (hasTransfer_ || !waitingSimulatorEvals_.empty()) {
+        waitingSimulatorEvals_.push_back(
+            WaitingSimulatorEval{resource, source, resultEvent, CurrentTimeMs() + kSimulatorEvalTransferWaitMs});
+        Logf("event=simulator-eval-deferred resource=%s reason=transfer-active waiting=%zu", resource.c_str(),
+             waitingSimulatorEvals_.size());
+        return true;
     }
+    SendSimulatorEval(resource, source, resultEvent);
+    return true;
+}
+
+void Server::SendSimulatorEval(const std::string& resource, const std::string& source,
+                               const std::string& resultEvent) {
+    const auto hostIt = clients_.find(registry_.HostTransport());
+    const uint32_t id = nextSimulatorEvalId_;
+    ScriptEvent request;
+    MakeSimulatorEval(id, source, request);
     nextSimulatorEvalId_ = nextSimulatorEvalId_ == UINT32_MAX ? 1 : nextSimulatorEvalId_ + 1;
-    Send(hostIt->second, Channel::Control, encoded, true);
+    Send(hostIt->second, Channel::Control, EncodeScriptEvent(request), true);
     simulatorEvals_.push_back(
         PendingSimulatorEval{id, resource, resultEvent, hostIt->first, CurrentTimeMs() + kSimulatorEvalTimeoutMs});
     Logf("event=simulator-eval-sent resource=%s id=%u transport=%u bytes=%zu", resource.c_str(), id, hostIt->first,
          source.size());
-    return true;
+}
+
+// Sends the requests that waited for a transfer once none runs; a request
+// fails when its wait ran out or the simulator is gone.
+void Server::SendWaitingSimulatorEvals(uint64_t now) {
+    while (!waitingSimulatorEvals_.empty()) {
+        const WaitingSimulatorEval waiting = waitingSimulatorEvals_.front();
+        const char* reason = nullptr;
+        if (now >= waiting.deadlineMs) {
+            reason = "timed out waiting for a world transfer";
+        } else if (hasTransfer_) {
+            return;
+        } else if (!world_.Loaded() || !HasReadyHost() || clients_.find(registry_.HostTransport()) == clients_.end()) {
+            reason = "simulator left";
+        }
+        waitingSimulatorEvals_.pop_front();
+        if (reason == nullptr) {
+            SendSimulatorEval(waiting.resource, waiting.source, waiting.resultEvent);
+            continue;
+        }
+        Logf("event=simulator-eval-failed resource=%s id=0 reason=%s", waiting.resource.c_str(), reason);
+        ScriptValue ok;
+        ok.type = ScriptValueType::Bool;
+        ok.boolValue = false;
+        resources_.OnSimulatorResult(waiting.resultEvent, {ok, ScriptString(reason)});
+    }
 }
 
 void Server::OnSimulatorGameEvent(ClientState& client, const ScriptEvent& event) {

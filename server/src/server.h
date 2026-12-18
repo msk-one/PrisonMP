@@ -388,6 +388,8 @@ private:
     // prisonmp.simulatorEval: sends the chunk to the ready simulator and
     // waits for its answer (OnSimulatorResult) or a failure (ExpireSimulatorEvals).
     bool RequestSimulatorEval(const std::string& resource, const std::string& source, const std::string& resultEvent);
+    void SendSimulatorEval(const std::string& resource, const std::string& source, const std::string& resultEvent);
+    void SendWaitingSimulatorEvals(uint64_t now);
     void OnSimulatorResult(ClientState& client, const ScriptEvent& event);
     void OnSimulatorGameEvent(ClientState& client, const ScriptEvent& event);
     void ExpireSimulatorEvals(uint64_t now);
@@ -428,6 +430,13 @@ private:
         uint64_t deadlineMs = 0;
     };
     std::vector<PendingSimulatorEval> simulatorEvals_;
+    struct WaitingSimulatorEval {
+        std::string resource;
+        std::string source;
+        std::string resultEvent;
+        uint64_t deadlineMs = 0;
+    };
+    std::deque<WaitingSimulatorEval> waitingSimulatorEvals_;
     uint32_t nextSimulatorEvalId_ = 1;
     SnapshotCoordinator coordinator_;
     ActiveTransfer transfer_;

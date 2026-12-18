@@ -79,8 +79,9 @@ Docs (the docs folder)
   SECURITY.md says how to report a vulnerability.
 - resource-guide.md and resource-api.md: writing your own resources.
 
-Play stock again: run uninstall.bat. It restores the game files, removes
-prisonmp.ini and turns off prisonmp:// links.
+Play stock again: close the game and run uninstall.bat. It restores the
+game files, removes prisonmp.ini, turns off prisonmp:// links and puts
+back any of your own mods a crashed session left set aside.
 
 Notes
 - The host key in server.conf only belongs on the host's PC. Never share it.
