@@ -348,6 +348,26 @@ int __cdecl LuaObjectPosition(void* lua) {
     return 2;
 }
 
+// PrisonMP.ObjectIndex(id): the slot of the object with that unique id in
+// the world's object list; nil when there is none. With the id it is all the
+// game's Object functions need to find the object.
+int __cdecl LuaObjectIndex(void* lua) {
+    if (GetTop(lua) < 1 || Arg(lua, 1)->type != kTypeNumber) {
+        return 0;
+    }
+    double id = 0;
+    std::memcpy(&id, &Arg(lua, 1)->value, sizeof(id));
+    if (!std::isfinite(id) || id < 1 || id > 2147483647.0 || std::floor(id) != id) {
+        return 0;
+    }
+    const int32_t index = game_view::ObjectIndex(static_cast<int64_t>(id));
+    if (index < 0) {
+        return 0;
+    }
+    g_pushNumber(lua, static_cast<double>(index));
+    return 1;
+}
+
 constexpr LuaReg kPrisonMpFunctions[] = {
     {"Trigger", &LuaTrigger},
     {"LocalActor", &LuaLocalActor},
@@ -355,6 +375,7 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"TimeIndex", &LuaTimeIndex},
     {"SetBalance", &LuaSetBalance},
     {"ObjectPosition", &LuaObjectPosition},
+    {"ObjectIndex", &LuaObjectIndex},
     {nullptr, nullptr},
 };
 
@@ -520,7 +541,7 @@ local out
 if simulator then
   out = {Game = {Time = raw.Time}, Object = g.Object, World = g.World,
     PrisonMP = {Balance = g.PrisonMP.Balance, SetBalance = g.PrisonMP.SetBalance, TimeIndex = g.PrisonMP.TimeIndex,
-      ObjectPosition = g.PrisonMP.ObjectPosition}}
+      ObjectPosition = g.PrisonMP.ObjectPosition, ObjectIndex = g.PrisonMP.ObjectIndex}}
 else
   out = {
     Game = {Time = raw.Time},

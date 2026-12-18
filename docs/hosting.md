@@ -121,10 +121,20 @@ data folder, `server.identity` (players' `license:` ids depend on it),
 
 ## Logs
 
-The server log (`log_path`) has one `event=...` line per happening and
-never contains secrets, tokens or players' addresses, so it is safe to
-share when asking for help. Games and the launcher log to
-`%LOCALAPPDATA%\PrisonMP\logs`.
+The server log (`log_path`) has one line per happening: `ts=` with the UTC
+time to the millisecond, then `event=...` and its values.
+
+```
+ts=2026-03-01T18:04:05.123Z event=server-listen host=0.0.0.0 port=27150
+```
+
+The server window and the admin panel show the same lines. The log never
+contains secrets, tokens or players' addresses, so it is safe to share when
+asking for help. Games and the launcher log to
+`%LOCALAPPDATA%\PrisonMP\logs`; a game's log (`prisonmp-<pid>.log`) starts
+every line with the same `ts=`, so the server's and the players' lines sort
+into one timeline. To find things, search for the key, for example
+`event=checkpoint-saved`.
 
 ## Linux
 

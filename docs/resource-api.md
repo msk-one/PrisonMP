@@ -103,18 +103,23 @@ Rules live in server.conf; see [server-admin.md](server-admin.md).
 ### World natives
 
 All need `world.edit` and take an *answer*. Objects are named by the game's
-unique id.
+unique id, which an object keeps for its whole life and which is saved with
+the world. An id works for any object in the world, whoever spawned it and
+whichever game simulates: it stays good when another game takes over the
+simulation and after a server restart from a checkpoint, so a resource may
+keep ids in state or storage. A native given an id the world does not have
+answers `false, "unknown object <id>"`.
 
 | Function | Answer |
 |---|---|
 | `prisonmp.simulatorEval(source, answer)` | the chunk's results; source up to 8 KB |
 | `prisonmp.spawnObject(type, x, y, answer)` | the new object's id |
-| `prisonmp.deleteObject(id, answer)` | |
+| `prisonmp.deleteObject(id, answer)` | true, or false when the world has no such object |
 | `prisonmp.getObject(id, answer)` | type, x, y |
 | `prisonmp.getObjectProperty(id, name, answer)`, `prisonmp.setObjectProperty(id, name, value, answer)` | |
 | `prisonmp.getObjectPosition(id, answer)` | x, y of any object |
 | `prisonmp.moveObject(id, x, y, answer)`, `prisonmp.navigateObject(id, x, y, answer)` | place it, or make it walk |
-| `prisonmp.findObjects(id, type, radius, answer)` | a list of ids near an object |
+| `prisonmp.findObjects(id, type, radius, answer)` | a list of ids near an object, usable with every function above |
 | `prisonmp.getCell(x, y, answer)`, `prisonmp.setCellMaterial(x, y, material, answer)` | Mat, Con, Ind |
 | `prisonmp.getMoney(answer)`, `prisonmp.setMoney(amount, answer)` | the prison's balance |
 | `prisonmp.getGameTime(answer)` | game minutes |
@@ -178,7 +183,7 @@ Per resource: 1024 keys and 1 MiB. Saved to `<world>.data/<resource>.kvp`
 | `prisonmp.uiPanel(id, spec)`, `prisonmp.uiRemove(id)` | a native panel: `title`, `lines`, `buttons` (`{id, label}`), `anchor`, `x`, `y`, `width`, `event` |
 | `prisonmp.notify(text, seconds)` | a notice, 5 s by default, 30 at most |
 | `prisonmp.sendNuiMessage(message)` | a table to the page as `window` `message` |
-| `prisonmp.setNuiFocus(focus, cursor)` | give the page the keyboard (and the mouse) |
+| `prisonmp.setNuiFocus(focus, cursor)` | give the page the keyboard (and the mouse); a page with focus is drawn in front of the native panels |
 | `prisonmp.registerNuiCallback(name, handler)` | `handler(data, cb)` for `fetch('https://<resource>/<name>')` |
 | `prisonmp.export(name, fn)`, `prisonmp.callExport(resource, name, ...)` | exports between this game's resources |
 

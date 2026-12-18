@@ -589,6 +589,25 @@ PRISONMP_TEST(game_proxy_game_lua_wiring) {
     Check(source.find("game_lua::QueueEval(source, resultEvent)") != std::string::npos);
 }
 
+// Layers in the frame: pages, native panels, chat; a page with focus moves in
+// front of the panels, and chat stays on top.
+PRISONMP_TEST(game_proxy_draws_a_focused_page_in_front_of_native_panels) {
+    std::ifstream in(fs::path(PRISONMP_SOURCE_ROOT) / "client" / "src" / "game_proxy.cpp", std::ios::binary);
+    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const size_t swap = source.find("BOOL WINAPI SwapBuffersHook(");
+    const size_t present = source.find("g_swapBuffers(deviceContext)", swap);
+    Check(swap != std::string::npos && present != std::string::npos);
+    const std::string hook = source.substr(swap, present - swap);
+    const size_t focus = hook.find("const bool pageInFront = prisonmp::nui::HasFocus();");
+    const size_t behind = hook.find("if (!pageInFront) {\n        prisonmp::nui::DrawInFrame(deviceContext);");
+    const size_t panels = hook.find("prisonmp::UiOverlay::DrawInFrame(deviceContext);");
+    const size_t front = hook.find("if (pageInFront) {\n        prisonmp::nui::DrawInFrame(deviceContext);");
+    const size_t chat = hook.find("prisonmp::ChatOverlay::DrawInFrame(deviceContext);");
+    Check(focus != std::string::npos && behind != std::string::npos && panels != std::string::npos &&
+          front != std::string::npos && chat != std::string::npos);
+    Check(focus < behind && behind < panels && panels < front && front < chat);
+}
+
 PRISONMP_TEST(game_lua_sandbox_exposes_reads_only) {
     std::ifstream in(fs::path(PRISONMP_SOURCE_ROOT) / "client" / "src" / "game_lua.cpp", std::ios::binary);
     const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());

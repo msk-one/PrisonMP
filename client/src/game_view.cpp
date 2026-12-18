@@ -42,11 +42,15 @@ constexpr size_t kWorldBalance = 0x7F0;
 // 0x7D3220): a slot array with its size at +4, items at +8 and used flags at
 // +0x10, indexed by Id.i. An object keeps Id.u at +0x38, Id.i at +0x3C and
 // Pos.x, Pos.y as floats at +0x48, +0x4C (read live against GetProperty).
+// The game's Object functions (GetProperty 0x467CD0 and the rest) take a
+// table, read its "id-index" and "id-uniqueId" fields (0x467A80) and use the
+// object in that slot when both of its ids match.
 constexpr size_t kWorldObjects = 0x44B0;
 constexpr size_t kSlotSize = 4;
 constexpr size_t kSlotItems = 8;
 constexpr size_t kSlotUsed = 0x10;
 constexpr size_t kObjectUnique = 0x38;
+constexpr size_t kObjectIndex = 0x3C;
 constexpr size_t kObjectPosX = 0x48;
 constexpr size_t kObjectPosY = 0x4C;
 constexpr int32_t kMaxObjectSlots = 1 << 22;
@@ -181,11 +185,39 @@ bool FindObject(const uint8_t* world, int64_t unique, int32_t index, float& x, f
     }
 }
 
+// The game's Object functions accept a slot only when the object in it
+// carries that slot and the unique id, so the same is required here.
+int32_t FindIndex(const uint8_t* world, int64_t unique) {
+    __try {
+        const uint8_t* objects = world + kWorldObjects;
+        const int32_t size = Field<int32_t>(objects, kSlotSize);
+        const auto* items = Field<const uint8_t* const*>(objects, kSlotItems);
+        const auto* used = Field<const uint8_t*>(objects, kSlotUsed);
+        if (size <= 0 || size > kMaxObjectSlots || items == nullptr || used == nullptr) {
+            return -1;
+        }
+        for (int32_t i = 0; i < size; ++i) {
+            if (used[i] != 0 && items[i] != nullptr && Field<int32_t>(items[i], kObjectUnique) == unique &&
+                Field<int32_t>(items[i], kObjectIndex) == i) {
+                return i;
+            }
+        }
+        return -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 } // namespace
 
 bool ObjectPosition(int64_t unique, int32_t index, float& x, float& y) {
     const uint8_t* world = World();
     return world != nullptr && unique > 0 && unique <= 0x7FFFFFFF && FindObject(world, unique, index, x, y);
+}
+
+int32_t ObjectIndex(int64_t unique) {
+    const uint8_t* world = World();
+    return world != nullptr && unique > 0 && unique <= 0x7FFFFFFF ? FindIndex(world, unique) : -1;
 }
 
 bool SetBalance(float balance) {
