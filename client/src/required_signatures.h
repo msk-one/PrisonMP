@@ -96,6 +96,8 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "ModScan",
     "ModPlayNow",
     "NetworkMapLoad",
+    // No autosave over the player's own saves while a server world is loaded.
+    "CanAutosave",
 };
 
 constexpr bool RequiredSignaturesPresent() {

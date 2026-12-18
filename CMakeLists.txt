@@ -204,6 +204,9 @@ if(BUILD_TESTING)
         tests/test_resource_manifest.cpp
         tests/test_lua_runtime.cpp
         tests/test_world_natives.cpp
+        tests/test_world_events.cpp
+        tests/test_game_lua_sandbox.cpp
+        tests/test_launcher_uninstall.cpp
         tests/test_resource_api.cpp
         tests/test_script_events.cpp
         tests/test_mod_sync.cpp
@@ -220,7 +223,7 @@ if(BUILD_TESTING)
         tests/test_admin_web.cpp
     )
     target_include_directories(prisonmp_tests PRIVATE tests server/src "${enet_SOURCE_DIR}/include")
-    target_link_libraries(prisonmp_tests PRIVATE prisonmp_shared prisonmp_client_options prisonmp_game_session prisonmp_resources prisonmp_netem_core prisonmp_launcher_core prisonmp_zlib prisonmp_lua enet)
+    target_link_libraries(prisonmp_tests PRIVATE prisonmp_shared prisonmp_client_options prisonmp_game_session prisonmp_resources prisonmp_netem_core prisonmp_launcher_core prisonmp_launcher_app prisonmp_zlib prisonmp_lua enet)
     target_compile_definitions(prisonmp_tests PRIVATE PRISONMP_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
     if(MSVC)
         target_compile_options(prisonmp_tests PRIVATE /W4 /WX)

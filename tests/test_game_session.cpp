@@ -2090,3 +2090,35 @@ PRISONMP_TEST(game_session_simulator_changed_on_host_fails_closed) {
     Check(fixture.adapter->Phase() == SessionPhase::Idle);
     Check(fixture.calls.resetCalls == 1);
 }
+
+// A game in a server world never runs its autosave timer, so the player's
+// own saves\autosave.prison and continue_game.json keep their own prison.
+// The timer (0x184D2D) and its caption ask CanAutosave first; the hook says
+// no from the moment a server world finished loading until the next map
+// close (loading or creating the player's own prison).
+PRISONMP_TEST(game_proxy_holds_autosave_in_a_server_world) {
+    const std::string signatures = ReadSourceFile("shared/include/prisonmp/game_signatures.h");
+    Check(signatures.find("{\"CanAutosave\", 0x18CDE0u, \"40 53 48 83 EC 20 48 8B D9 48 8B 89 98 01 00 00") !=
+          std::string::npos);
+    bool required = false;
+    for (const std::string_view name : prisonmp::kRequiredSignatureNames) {
+        required = required || name == "CanAutosave";
+    }
+    Check(required);
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(source.find("ok &= CreateNamedHook(\"CanAutosave\", &CanAutosaveHook, &g_canAutosave);") !=
+          std::string::npos);
+    const size_t hook = source.find("bool __fastcall CanAutosaveHook(void* app) {");
+    Check(hook != std::string::npos);
+    const std::string body = source.substr(hook, source.find("\n}\n", hook) - hook);
+    Check(body.find("if (g_serverWorldLoaded.load()) {") != std::string::npos);
+    Check(body.find("return false;") < body.find("return g_canAutosave(app);"));
+    const size_t load = source.find("uint8_t __fastcall SaveWorldLoadHook(");
+    const std::string loadBody = source.substr(load, source.find("\n}\n", load) - load);
+    const size_t succeeded = loadBody.find("if (result != 0) {");
+    Check(succeeded != std::string::npos &&
+          loadBody.find("HoldAutosave(true);", succeeded) < loadBody.find("} else {", succeeded));
+    const size_t close = source.find("void __fastcall CloseMapHook(void* app, bool leaveNetwork) {");
+    const std::string closeBody = source.substr(close, source.find("\n}\n", close) - close);
+    Check(closeBody.find("HoldAutosave(false);") < closeBody.find("g_closeMap(app, leaveNetwork);"));
+}

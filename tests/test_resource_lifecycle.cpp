@@ -356,9 +356,47 @@ void ScenarioWorldRulesWithSnapshotJoiners() {
                  "host");
 }
 
+// Scenario: the log of a run is still there after the next start. Each start
+// appends to log_path behind a start marker line instead of emptying it.
+void ScenarioLogAppendsAcrossStarts() {
+    const fs::path dir = prisonmp::test::MakeTestDir("log-append");
+    const fs::path configPath = dir / "server.conf";
+    const fs::path log = dir / "server.log";
+    WriteText(log, "ts=2026-03-01T18:04:05.123Z event=server-stopped earlier=1\n");
+    {
+        std::ofstream out(configPath, std::ios::trunc);
+        out << "config_version=1\nserver_name=PrisonMP-Log\n";
+        out << "listen_host=" << kListenHost << "\nlisten_port=" << kListenPort << "\n";
+        out << "max_players=8\nmode=standalone\nlog_path=" << log.string() << "\n";
+        Check(out.good());
+    }
+    for (int run = 1; run <= 2; ++run) {
+        const fs::path serverOut = dir / ("server-stdout-" + std::to_string(run) + ".log");
+        prisonmp::test::ChildProcess server;
+        std::string error;
+        Check(server.Start(prisonmp::test::ServerExecutable(), {"--config", configPath.string()}, serverOut, true,
+                           error));
+        WaitForCount(log, "event=server-listen", static_cast<size_t>(run), "listen");
+        SendLine(server, "quit");
+        uint32_t exitCode = 1;
+        if (!server.WaitExit(kWaitMs, exitCode)) {
+            Fail("server did not quit:\n" + Tail(prisonmp::test::ReadTextFile(log)));
+        }
+        Check(exitCode == 0);
+    }
+    const std::string text = prisonmp::test::ReadTextFile(log);
+    Check(text.rfind("ts=2026-03-01T18:04:05.123Z event=server-stopped earlier=1\n", 0) == 0);
+    Check(prisonmp::test::CountOccurrences(text, "event=server-start ") == 2);
+    RequireOrder(text,
+                 {"earlier=1", "event=server-start pid=", "event=server-listen", "event=server-stopped",
+                  "event=server-start pid=", "event=server-listen", "event=server-stopped"},
+                 "log");
+}
+
 } // namespace
 
 PRISONMP_TEST(resource_lifecycle_suite) {
+    ScenarioLogAppendsAcrossStarts();
     ScenarioConsoleLifecycle();
     ScenarioWorldRulesWithSnapshotJoiners();
 }

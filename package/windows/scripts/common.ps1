@@ -115,3 +115,26 @@ function Write-ProxyIni([string]$Path, [string[]]$Lines) {
 function Get-Sha256([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
+
+# What the game proxy does when a game leaves a server's world: removes the
+# mod folders it placed (they hold a .prisonmp-mod file) and moves the
+# player's own folders back from <mods>.prisonmp-own.
+function Restore-PlayerMods([string]$ModsDir) {
+    if (-not (Test-Path -LiteralPath $ModsDir -PathType Container)) { return }
+    Get-ChildItem -LiteralPath $ModsDir -Directory |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName '.prisonmp-mod') -PathType Leaf } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+    $aside = "$ModsDir.prisonmp-own"
+    if (-not (Test-Path -LiteralPath $aside -PathType Container)) { return }
+    foreach ($folder in Get-ChildItem -LiteralPath $aside) {
+        $original = Join-Path $ModsDir $folder.Name
+        if (Test-Path -LiteralPath $original) {
+            Write-Warning "Your mod $($folder.Name) is still in $aside, because $original exists."
+            continue
+        }
+        Move-Item -LiteralPath $folder.FullName -Destination $original
+    }
+    if (-not (Get-ChildItem -LiteralPath $aside -Force)) {
+        Remove-Item -LiteralPath $aside
+    }
+}

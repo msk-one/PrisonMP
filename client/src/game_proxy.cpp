@@ -856,6 +856,28 @@ void __fastcall ClockWindowCreateHook(void* window) {
     Postf("event=speed-buttons-removed count=%d", removed);
 }
 
+// The game's autosave timer writes the loaded prison over the player's own
+// saves\autosave.prison and points continue_game.json at it. A server's
+// world is not the player's: from the moment one finished loading until the
+// next map close (the player loading or creating a prison of their own) the
+// timer is told no, and it starts over as it does after a save.
+using CanAutosaveFn = bool(__fastcall*)(void*);
+CanAutosaveFn g_canAutosave = nullptr;
+std::atomic<bool> g_serverWorldLoaded{false};
+
+void HoldAutosave(bool hold) {
+    if (g_serverWorldLoaded.exchange(hold) != hold) {
+        Postf("event=autosave-%s", hold ? "held reason=server-world" : "resumed");
+    }
+}
+
+bool __fastcall CanAutosaveHook(void* app) {
+    if (g_serverWorldLoaded.load()) {
+        return false;
+    }
+    return g_canAutosave(app);
+}
+
 // The main menu (Escape overlays it on the running prison) offers the stock
 // Photon online modes. A PrisonMP game joins servers through the launcher
 // and prisonmp:// links; the stock join from this menu crashes in the Photon
@@ -1420,6 +1442,7 @@ uint8_t __fastcall SaveWorldLoadHook(void* world, void* block, void* aux) {
         Postf("event=save-world-load result=%u tid=%lu", result, GetCurrentThreadId());
         if (g_snapshotDriver) {
             if (result != 0) {
+                HoldAutosave(true);
                 g_snapshotDriver->OnWorldLoadSucceeded();
             } else {
                 g_snapshotDriver->OnWorldLoadFailed();
@@ -1742,6 +1765,7 @@ void UploadFinalCheckpoint(void* app) {
 }
 
 void __fastcall CloseMapHook(void* app, bool leaveNetwork) {
+    HoldAutosave(false);
     if (g_finalSaveResolved && g_runtime.StandaloneSessionEnabled() &&
         g_options.mode == prisonmp::StandaloneMode::Connect && g_localAuthority.load() &&
         g_standaloneForwardingReady.load() && g_enetAccepted.load() && g_serverPeer.load()) {
@@ -1950,6 +1974,7 @@ bool InstallHooks() {
     ok &= CreateNamedHook("WorldSimulate", &WorldSimulateHook, &g_worldSimulate);
     ok &= CreateNamedHook("ClientContrabandUpdate", &ClientContrabandUpdateHook, &g_clientContrabandUpdate);
     ok &= CreateNamedHook("CloseMap", &CloseMapHook, &g_closeMap);
+    ok &= CreateNamedHook("CanAutosave", &CanAutosaveHook, &g_canAutosave);
     if (ok) {
         for (size_t site = 0; site < kSpeedControlSites.size(); ++site) {
             uintptr_t address = 0;
