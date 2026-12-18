@@ -2413,6 +2413,34 @@ void ScenarioFailedLoadIsRefusedAfterThreeAttempts() {
     Check(prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(hostOut), "event=snapshot-abort reason=12 prev-speed=1") == 3);
 }
 
+// Scenario: a game joins a restarted server from inside its old world. Its
+// game sends events from that world before its AuthoriseConnection. The
+// server drops them and the join goes on; it used to refuse the game for a
+// stock event without a ready session.
+void ScenarioEventsBeforeAuthorizationDropped() {
+    const std::filesystem::path worldDir = WriteServedWorld("early-events-source");
+    WriteSimulatorBlock(worldDir / "first.block", 4500);
+    ServerGuard server;
+    StartRunningServer(server, "early-events", 8, {},
+                       "sync_check_seconds=0\nworld=" + (worldDir / "world.prison").string() +
+                           "\ncheckpoint_seconds=0\n");
+    ExpectServerLog(server, "event=world source=file", 5000);
+
+    std::filesystem::path firstOut;
+    std::vector<std::string> firstArgs = SimulatorArgs(15, "first", "1", worldDir / "first.block");
+    firstArgs.insert(firstArgs.end(), {"--pre-auth-events", "3"});
+    prisonmp::test::ChildProcess first = StartLongConnector(server.dir, "first", firstArgs, firstOut);
+    ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 30000);
+    ExpectProcessExit(first, "first", firstOut, 40000);
+    StopServer(server);
+
+    const std::string& log = server.output;
+    Check(prisonmp::test::CountOccurrences(log, "event=pre-join-event-dropped transport=") == 3);
+    RequireOrder(log, "event=pre-join-event-dropped transport=", "event=snapshot-begin transfer=1", "server");
+    RequireAbsent(log, "event=reject", "server");
+    RequireAbsent(log, "event=stock-event transport=", "nothing from before the join is relayed");
+}
+
 struct NamedScenario {
     const char* name;
     void (*run)();
@@ -2453,6 +2481,7 @@ const NamedScenario kSnapshotScenarios[] = {
     {"simulator-candidate-stalls", ScenarioSimulatorCandidateStalls},
     {"failed-load-joins-again", ScenarioFailedLoadJoinsAgain},
     {"failed-load-refused-after-three-attempts", ScenarioFailedLoadIsRefusedAfterThreeAttempts},
+    {"events-before-authorization-dropped", ScenarioEventsBeforeAuthorizationDropped},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so

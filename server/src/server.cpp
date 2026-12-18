@@ -1025,6 +1025,18 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
             ++client.handoverEventsDropped;
             return;
         }
+        // A game that joins again from inside its old world (after a server
+        // restart, or while it waits in the snapshot queue after a handover)
+        // can send events from that world around its AuthoriseConnection.
+        // They belong to no session either.
+        StockEvent early;
+        if (record && world_.Loaded() && record->role == StockRole::Client &&
+            record->state == SessionState::Assigned &&
+            DecodeStockEvent(packet->data, packet->dataLength, early) &&
+            early.rpcId != kAuthoriseConnectionRpcId) {
+            Logf("event=pre-join-event-dropped transport=%u rpc=%u", id, early.rpcId);
+            return;
+        }
         // The bound joiner stays Loading for the whole transfer, so its
         // per-chunk acknowledgements must be routed before the Ready gate.
         StockEvent loading;
