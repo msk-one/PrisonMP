@@ -37,6 +37,9 @@ int32_t DropFailureCalls(Directory& root) {
         return incoming != nullptr && incoming->type == DirectoryType::Bool && incoming->boolValue &&
                (caption == nullptr || caption->stringValue.empty());
     };
+    if (std::none_of(speeches->subdirs.begin(), speeches->subdirs.end(), failureCall)) {
+        return 0;
+    }
     std::vector<Directory> kept;
     int32_t dropped = 0;
     for (size_t i = 0; i < speeches->subdirs.size(); ++i) {
@@ -46,9 +49,6 @@ int32_t DropFailureCalls(Directory& root) {
         } else if (!(ring(speech) && i + 1 < speeches->subdirs.size() && failureCall(speeches->subdirs[i + 1]))) {
             kept.push_back(std::move(speech));
         }
-    }
-    if (dropped == 0) {
-        return 0;
     }
     for (size_t i = 0; i < kept.size(); ++i) {
         kept[i].name = "[i " + std::to_string(i) + "]";

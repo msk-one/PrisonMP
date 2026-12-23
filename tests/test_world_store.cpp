@@ -322,6 +322,27 @@ PRISONMP_TEST(world_store_drops_the_failure_calls_the_game_queued) {
     std::filesystem::remove(prisonmp::CheckpointPathFor(config));
     Check(prisonmp::LoadServerWorld(config, world, error));
     Check(world.clearedCalls == 0 && QueuedSpeeches(world.root, consistent) == "none");
+
+    // Other speeches only: the world is served as saved.
+    const std::string calmText = std::string(kTinySave) +
+        "BEGIN AdviserSystem \r\n"
+        "    BEGIN Speeches   \r\n"
+        "        Size                 2  \r\n"
+        "        BEGIN \"[i 0]\"      AdvisorId 1  CaptionId (empty)  IsIncoming true  IsSurvey false  END\r\n"
+        "        BEGIN \"[i 1]\"      AdvisorId 2  CaptionId grant_intro  IsIncoming false  IsSurvey false  END\r\n"
+        "    END\r\n"
+        "END\r\n";
+    const std::filesystem::path calm = TempWorld("prisonmp_test_calm_world_calls.prison", calmText);
+    config.worldPath = calm.string();
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    prisonmp::Directory calmRoot;
+    prisonmp::WorldSnapshot calmSnapshot;
+    Check(prisonmp::ParsePlainTextDirectory(calmText, calmRoot, error));
+    Check(prisonmp::BuildWorldSnapshot(calmRoot, calmSnapshot, error));
+    Check(world.clearedCalls == 0 && world.snapshot.sha256 == calmSnapshot.sha256);
+    Check(QueuedSpeeches(SnapshotRoot(world), consistent) == "/in grant_intro/out" && consistent);
+    std::filesystem::remove(calm);
     std::filesystem::remove(tiny);
     std::filesystem::remove(path);
 }
