@@ -286,6 +286,12 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.contentMask = mask;
+        } else if (key == "failure_conditions") {
+            if (value != "0" && value != "1") {
+                error = LinePrefix(lineNumber) + "failure_conditions must be 0 or 1";
+                return false;
+            }
+            config.failureConditions = value == "1";
         } else if (key == "resource_root") {
             config.resourceRoot = std::string(value);
         } else if (key == "resource_data") {

@@ -65,7 +65,10 @@ function Initialize-ServerConfig {
         '# The prison this server runs. Every game joins it, none hosts. The server saves the live prison',
         '# every checkpoint_seconds (default 300) and when it stops, next to the world as .checkpoint;',
         '# a restart continues from that file. Delete it to start over from world=.',
-        "world=$(Join-Path $PackageRoot 'worlds\default.prison')"
+        "world=$(Join-Path $PackageRoot 'worlds\default.prison')",
+        '# The game''s failure conditions are off in this prison: a riot or bankruptcy cannot end it, and a',
+        '# prison that had already failed starts playable again. Set to 1 to keep the prison''s own setting.',
+        'failure_conditions=0'
     )
     Set-Content -LiteralPath $ServerConfigPath -Value $lines -Encoding ASCII
 }

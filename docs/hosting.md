@@ -35,6 +35,13 @@ opens the web admin panel ([server-admin.md](server-admin.md)).
   otherwise; the previous one is kept as `.prev`.
 - At start a readable checkpoint wins over `world=`. To start over from
   the world file, delete the checkpoint.
+- The game's failure conditions are off in the prison the server serves,
+  whatever the save says, so a riot, deaths or bankruptcy cannot end it.
+  A world or checkpoint that has already failed starts playable again: the
+  server drops the failure the game recorded (the log says
+  `event=world-failure-cleared`). The prison's own warnings, riots and
+  debts stay as they were. Set `failure_conditions=1` to keep the save's
+  own setting, failed prisons included.
 - `world save PATH` on the console writes the current world as a normal
   `.prison` file you can open in single player.
 - If the simulator leaves, the other players rejoin automatically and the
@@ -95,6 +102,7 @@ so a typo stops the server instead of being ignored.
 | `master_server` | `hub.prison.mp:27160` | the list server |
 | `world` | none | the `.prison` the server owns |
 | `content_mask` | `0` | DLC content a joiner must enable, a 15-bit mask |
+| `failure_conditions` | `0` | `1` keeps the world's own failure conditions; `0` switches them off and brings a failed prison back |
 | `checkpoint_seconds` | `300` | 0-86400, 0 keeps only console and shutdown checkpoints |
 | `checkpoint_path` | world path plus `.checkpoint` | where checkpoints go |
 | `log_path` | none | server log file |

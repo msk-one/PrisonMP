@@ -166,3 +166,140 @@ PRISONMP_TEST(world_store_checkpoint_round_trip_and_boot_preference) {
     std::filesystem::remove(previous);
     std::filesystem::remove(path);
 }
+
+namespace {
+
+const char kFailedSave[] =
+    "Version              The_Jailhouse_1.02  \r\n"
+    "ObjectId.next        3  \r\n"
+    "FailureConditions    true  \r\n"
+    "BEGIN Cells      \r\n"
+    "    BEGIN \"0 0\"        Mat Sand  Con 0.0000000  END\r\n"
+    "END\r\n"
+    "BEGIN Objects    \r\n"
+    "    BEGIN \"[i 1]\"      Id.i 1  Type Prisoner  END\r\n"
+    "END\r\n"
+    "BEGIN Victory    \r\n"
+    "    FailureCondition     14  \r\n"
+    "    RecentDeath.x        37.63750  \r\n"
+    "    BEGIN Conditions \r\n"
+    "        BEGIN Riot       END\r\n"
+    "        BEGIN TooManyDeaths Value 1  State Warning  END\r\n"
+    "    END\r\n"
+    "END\r\n";
+
+prisonmp::Directory SnapshotRoot(const prisonmp::ServerWorld& world) {
+    std::vector<uint8_t> raw;
+    prisonmp::Directory root;
+    std::string error;
+    Check(prisonmp::DecompressStockBlock(world.snapshot.block, raw, error));
+    Check(prisonmp::DeserializeDirectoryBinary(raw.data(), raw.size(), root, error));
+    return root;
+}
+
+bool FailureConditionsOff(const prisonmp::Directory& root) {
+    const prisonmp::DirectoryData* flag = root.FindData("FailureConditions");
+    const prisonmp::Directory* victory = root.FindSubdir("Victory");
+    return (flag == nullptr || (flag->type == prisonmp::DirectoryType::Bool && !flag->boolValue)) &&
+           (victory == nullptr || victory->FindData("FailureCondition") == nullptr);
+}
+
+bool FailedAsSaved(const prisonmp::Directory& root) {
+    const prisonmp::DirectoryData* flag = root.FindData("FailureConditions");
+    const prisonmp::Directory* victory = root.FindSubdir("Victory");
+    const prisonmp::DirectoryData* failure = victory ? victory->FindData("FailureCondition") : nullptr;
+    return flag != nullptr && flag->type == prisonmp::DirectoryType::Bool && flag->boolValue &&
+           failure != nullptr && failure->type == prisonmp::DirectoryType::Int && failure->intValue == 14;
+}
+
+} // namespace
+
+PRISONMP_TEST(world_store_switches_failure_conditions_off_by_default) {
+    const std::filesystem::path path = TempWorld("prisonmp_test_failed_world.prison", kFailedSave);
+    prisonmp::ServerConfig config;
+    config.worldPath = path.string();
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    prisonmp::ServerWorld world;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    Check(world.clearedFailure == 14);
+    Check(world.root.FindData("FailureConditions") != nullptr);
+    Check(FailureConditionsOff(world.root) && FailureConditionsOff(SnapshotRoot(world)));
+    // Only the failure itself goes: the rest of Victory stays as saved.
+    const prisonmp::Directory served = SnapshotRoot(world);
+    const prisonmp::Directory* victory = served.FindSubdir("Victory");
+    Check(victory != nullptr && victory->FindData("RecentDeath.x") != nullptr);
+    Check(victory != nullptr && victory->FindSubdir("Conditions") != nullptr);
+
+    // A save without the key already has them off (the game's default) and
+    // is served unchanged.
+    const std::filesystem::path tiny = TempWorld("prisonmp_test_tiny_world.prison", kTinySave);
+    config.worldPath = tiny.string();
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    prisonmp::Directory tinyRoot;
+    prisonmp::WorldSnapshot tinySnapshot;
+    Check(prisonmp::ParsePlainTextDirectory(kTinySave, tinyRoot, error));
+    Check(prisonmp::BuildWorldSnapshot(tinyRoot, tinySnapshot, error));
+    Check(world.clearedFailure == -1 && world.snapshot.sha256 == tinySnapshot.sha256);
+    Check(SnapshotRoot(world).FindData("FailureConditions") == nullptr);
+    std::filesystem::remove(tiny);
+    std::filesystem::remove(path);
+}
+
+PRISONMP_TEST(world_store_keeps_the_worlds_failure_conditions_when_asked) {
+    const std::filesystem::path path = TempWorld("prisonmp_test_failed_world_kept.prison", kFailedSave);
+    prisonmp::ServerConfig config;
+    config.worldPath = path.string();
+    config.failureConditions = true;
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    prisonmp::ServerWorld world;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    Check(world.clearedFailure == -1);
+    Check(FailedAsSaved(world.root) && FailedAsSaved(SnapshotRoot(world)));
+    std::filesystem::remove(path);
+}
+
+// A checkpoint the simulator saved after the prison failed boots playable.
+PRISONMP_TEST(world_store_brings_a_failed_checkpoint_back) {
+    const std::filesystem::path path = TempWorld("prisonmp_test_failed_checkpoint.prison", kFailedSave);
+    prisonmp::ServerConfig config;
+    config.worldPath = path.string();
+    config.failureConditions = true;
+    const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
+    std::filesystem::path previous = checkpoint;
+    previous += ".prev";
+    std::filesystem::remove(checkpoint);
+    std::filesystem::remove(previous);
+    prisonmp::ServerWorld failed;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, failed, error));
+    prisonmp::ServerWorld streamed;
+    Check(prisonmp::WorldFromStockBlock(failed.snapshot.block, 0x0102, streamed, error));
+    Check(prisonmp::SaveCheckpoint(streamed, checkpoint, error));
+
+    prisonmp::ServerWorld kept;
+    Check(prisonmp::LoadServerWorld(config, kept, error) && kept.source == "checkpoint");
+    Check(kept.snapshot.sha256 == failed.snapshot.sha256 && FailedAsSaved(SnapshotRoot(kept)));
+
+    config.failureConditions = false;
+    prisonmp::ServerWorld booted;
+    Check(prisonmp::LoadServerWorld(config, booted, error));
+    Check(booted.source == "checkpoint" && booted.contentMask == 0x0102 && booted.note.empty());
+    Check(booted.clearedFailure == 14 && booted.snapshot.sha256 != failed.snapshot.sha256);
+    Check(FailureConditionsOff(booted.root) && FailureConditionsOff(SnapshotRoot(booted)));
+    Check(!booted.snapshot.chunks.empty() && booted.snapshot.chunks.front().size() == booted.snapshot.block.size());
+    Check(booted.stats.directories == failed.stats.directories);
+
+    // Once off, the checkpoint the simulator saves back is served as is.
+    prisonmp::ServerWorld again;
+    Check(prisonmp::WorldFromStockBlock(booted.snapshot.block, 0x0102, again, error));
+    Check(prisonmp::SaveCheckpoint(again, checkpoint, error));
+    prisonmp::ServerWorld rebooted;
+    Check(prisonmp::LoadServerWorld(config, rebooted, error));
+    Check(rebooted.clearedFailure == -1 && rebooted.snapshot.sha256 == booted.snapshot.sha256);
+    std::filesystem::remove(checkpoint);
+    std::filesystem::remove(previous);
+    std::filesystem::remove(path);
+}

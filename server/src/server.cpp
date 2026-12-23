@@ -3580,12 +3580,15 @@ void Server::LogWorld() {
     if (!world_.note.empty()) {
         Logf("event=checkpoint-ignored reason=%s", world_.note.c_str());
     }
+    if (world_.clearedFailure != -1) {
+        Logf("event=world-failure-cleared condition=%d", world_.clearedFailure);
+    }
     Logf("event=world source=%s path=%s bytes=%llu directories=%zu data=%zu binary=%zu compressed=%zu "
-         "chunks=%zu sha256=%s content-mask=0x%04x",
+         "chunks=%zu sha256=%s content-mask=0x%04x failure-conditions=%s",
          world_.source.c_str(), world_.path.string().c_str(), static_cast<unsigned long long>(world_.sourceBytes),
          world_.stats.directories, world_.stats.data, world_.snapshot.uncompressedBytes,
          world_.snapshot.block.size(), world_.snapshot.chunks.size(), world_.snapshot.sha256.c_str(),
-         world_.contentMask);
+         world_.contentMask, command_.config.failureConditions ? "world" : "off");
 }
 
 void Server::SaveWorld(const std::string& path) {

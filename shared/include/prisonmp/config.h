@@ -48,6 +48,10 @@ struct ServerConfig {
     std::string worldPath;
     // 15-bit content (DLC) mask a joiner enables for the world (stock RPC 1).
     uint32_t contentMask = 0;
+    // The game's failure conditions in the world the server serves. Off
+    // (false) switches them off and brings a failed prison back; on keeps
+    // the world's own setting.
+    bool failureConditions = false;
     // Checkpoints of the simulator's live world: seconds between them (0
     // keeps only the console and shutdown checkpoints) and the file they go
     // to (empty: the world path plus ".checkpoint"). A checkpoint file that

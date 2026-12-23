@@ -25,7 +25,9 @@ Host (runs the server and the world)
    a clean Medium prison (worlds\default.prison), saves it every 5 minutes
    and when it stops, and continues from that save on the next start.
    To play another prison, set world= in server.conf to its .prison file
-   and delete worlds\default.prison.checkpoint.
+   and delete worlds\default.prison.checkpoint. The prison cannot fail:
+   the server switches the game's failure conditions off
+   (failure_conditions=1 in server.conf keeps the prison's own setting).
 6. Game modes and tools are resources. The resources folder has samples:
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
    warden_tablet (a tablet page on F6; players need the NUI download),
