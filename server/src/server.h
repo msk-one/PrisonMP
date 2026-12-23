@@ -129,6 +129,8 @@ private:
         // its stock events are dropped until its new AuthoriseConnection.
         bool handoverPending = false;
         uint32_t handoverEventsDropped = 0;
+        // World loads that failed on this connection since it was last ready.
+        uint32_t loadFailures = 0;
         // The Hello name as sent (may be empty), and the name shown to other
         // players: cleaned and made unique when the session is assigned.
         std::string requestedName;
@@ -281,6 +283,14 @@ private:
     void CompleteTransfer();
     void StartNextQueued();
     void AbortTransfer(DisconnectReason reason, uint16_t skipTransportId = 0);
+    // A player whose world load failed, or the first player back who never
+    // asked for the world: its session ends with SimulatorChanged so its game
+    // joins again, as after a handover. When it held actor 1 of a world with
+    // no simulator the whole room is handed over again, so the next player
+    // back can take over. kMaxLoadAttempts failures in a row refuse it.
+    void RetryFailedJoin(ClientState& client, DisconnectReason reason);
+    // Bounds the wait for the player who holds actor 1 before it simulates.
+    void CheckSimulatorCandidate(uint64_t now);
     void ProcessScheduledSends(uint64_t now);
     bool HoldGameplayFor(uint16_t transportId, const std::vector<uint8_t>& encoded);
     void ReleaseHeldGameplay(uint16_t transportId);
@@ -455,6 +465,10 @@ private:
     // has not been applied yet: the next queued transfer must not start
     // before that ready (or the joiner's transport end) resolves it.
     uint64_t awaitingReadyTransfer_ = 0;
+    // The session holding actor 1 before it simulates, and since when it
+    // has had no transfer of its own.
+    uint64_t candidateSession_ = 0;
+    uint64_t candidateIdleSinceMs_ = 0;
     OperatorConsole console_;
     bool quitRequested_ = false;
     // The admin web panel and the recent log lines it shows.

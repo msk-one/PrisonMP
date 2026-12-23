@@ -46,6 +46,13 @@ Server* g_interceptServer = nullptr;
 constexpr size_t kMaxHeldGameplayPerClient = 1024;
 constexpr size_t kMaxHeldGameplayBytesPerClient = 8u * 1024u * 1024u;
 constexpr size_t kMaxPendingJoiners = 7; // actors 2..8 minus the active joiner
+// World loads one connection may fail in a row before it is refused. Each
+// failed load of a live world pauses the room until it is aborted.
+constexpr uint32_t kMaxLoadAttempts = 3;
+// How long the player holding actor 1 may sit without a transfer of its own
+// (before its AuthoriseConnection, or between its resume and its ready)
+// while the world has no simulator.
+constexpr uint64_t kSimulatorCandidateIdleMs = 20000;
 // Standalone stock event budgets per client, far above the peaks of a
 // large populated prison (host about 180 events/s and 170 KB/s; joiners about 45 events/s after
 // ready and 245/s during their world load). The save-path RPCs are paced by
@@ -1012,11 +1019,17 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
     }
     const SessionRecord* record = SessionFor(client);
     if (!record || record->state != SessionState::Ready) {
+        const uint16_t actorId = record ? record->actorId : uint16_t{0};
         if (record && HandleJoinAuthorization(client, *record, packet)) {
+            // A transfer that failed as it began has already ended this
+            // session and asked the game to join again.
+            if (SessionFor(client) == nullptr) {
+                return;
+            }
             client.awaitingFreshSnapshot = false;
             if (client.handoverPending) {
                 client.handoverPending = false;
-                Logf("event=handover-rejoined transport=%u actor=%u dropped=%u", id, record->actorId,
+                Logf("event=handover-rejoined transport=%u actor=%u dropped=%u", id, actorId,
                      client.handoverEventsDropped);
             }
             return;
@@ -1025,6 +1038,18 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
         // world before its new AuthoriseConnection, belong to no session.
         if (client.handoverPending) {
             ++client.handoverEventsDropped;
+            return;
+        }
+        // A game that joins again from inside its old world (after a server
+        // restart, or while it waits in the snapshot queue after a handover)
+        // can send events from that world around its AuthoriseConnection.
+        // They belong to no session either.
+        StockEvent early;
+        if (record && world_.Loaded() && record->role == StockRole::Client &&
+            record->state == SessionState::Assigned &&
+            DecodeStockEvent(packet->data, packet->dataLength, early) &&
+            early.rpcId != kAuthoriseConnectionRpcId) {
+            Logf("event=pre-join-event-dropped transport=%u rpc=%u", id, early.rpcId);
             return;
         }
         // The bound joiner stays Loading for the whole transfer, so its
@@ -1341,14 +1366,10 @@ bool Server::SimulatorJoining() const {
 void Server::QueueOrReject(ClientState& client, const SessionRecord& record,
                            const StockEvent& authorization) {
     const uint16_t id = IdFor(client);
-    // Bounded by the remaining actor slots: disconnected reservations still
-    // occupy actors, so probe the same window the registry assigns from.
-    const size_t active = registry_.ActivePlayerCount();
-    const size_t available = active < static_cast<size_t>(command_.config.maxPlayers)
-        ? static_cast<size_t>(command_.config.maxPlayers) - active
-        : 0;
-    if (available == 0 || pendingJoiners_.size() >= available ||
-        pendingJoiners_.size() >= kMaxPendingJoiners) {
+    // Everyone who waits here already holds a session, and sessions are
+    // capped by max_players when they are assigned, so a whole room can wait
+    // (after a handover every player but the first does).
+    if (pendingJoiners_.size() >= kMaxPendingJoiners) {
         Reject(client, DisconnectReason::ServerFull, "snapshot queue full");
         return;
     }
@@ -2211,6 +2232,10 @@ void Server::AbortTransfer(DisconnectReason reason, uint16_t skipTransportId) {
         return;
     }
     const uint64_t transferId = transfer_.transferId;
+    // A transfer that ends because its joiner or its host left needs no
+    // retry: the joiner is gone, or the handover that follows covers it.
+    const uint16_t retryTransport =
+        transfer_.checkpoint || skipTransportId != 0 ? uint16_t{0} : transfer_.joinerTransport;
     if (transfer_.checkpoint) {
         // A failed checkpoint waits for the next trigger: retrying at once
         // would pause the simulator again before it has resumed.
@@ -2251,8 +2276,8 @@ void Server::AbortTransfer(DisconnectReason reason, uint16_t skipTransportId) {
         }
     }
     // Clear pending sends and the joiner's held gameplay; the failed client
-    // keeps its session (and token) but loses the transfer binding, so it can
-    // never become ready through this transfer.
+    // loses the transfer binding, so it can never become ready through this
+    // transfer.
     scheduledSends_.erase(
         std::remove_if(scheduledSends_.begin(), scheduledSends_.end(),
                        [transferId](const ScheduledSend& send) {
@@ -2274,7 +2299,80 @@ void Server::AbortTransfer(DisconnectReason reason, uint16_t skipTransportId) {
     transfer_ = ActiveTransfer{};
     awaitingReadyTransfer_ = 0;
     ReleaseDeferredNonHost();
-    StartNextQueued();
+    if (const auto failed = clients_.find(retryTransport); failed != clients_.end()) {
+        RetryFailedJoin(failed->second, reason);
+    }
+    // Refusing the failed joiner can already have started the next one.
+    if (!hasTransfer_) {
+        StartNextQueued();
+    }
+}
+
+void Server::RetryFailedJoin(ClientState& client, DisconnectReason reason) {
+    const uint16_t transportId = IdFor(client);
+    const SessionRecord* record = SessionFor(client);
+    if (!record || record->state == SessionState::Disconnected || client.rejected) {
+        return;
+    }
+    const SessionRecord ended = *record;
+    const bool candidate = world_.Loaded() && !HasReadyHost() && ended.actorId == 1;
+    ++client.loadFailures;
+    Logf("event=join-failed session=%llu actor=%u reason=%u attempt=%u candidate=%d",
+         static_cast<unsigned long long>(ended.sessionId), ended.actorId, static_cast<uint16_t>(reason),
+         client.loadFailures, candidate ? 1 : 0);
+    if (client.loadFailures >= kMaxLoadAttempts) {
+        // Ending the session here frees actor 1 at once when it held it.
+        Reject(client, DisconnectReason::Aborted, "world load failed");
+        EndClientSession(client, reason);
+        return;
+    }
+    if (candidate) {
+        HandOverWorld(0);
+        return;
+    }
+    SessionEnded notice;
+    notice.sessionId = ended.sessionId;
+    notice.actorId = ended.actorId;
+    notice.reason = DisconnectReason::SimulatorChanged;
+    Send(client, Channel::Control, EncodeSessionEnded(notice), true);
+    Logf("event=session-ended session=%llu actor=%u reason=%u",
+         static_cast<unsigned long long>(ended.sessionId), ended.actorId,
+         static_cast<uint16_t>(DisconnectReason::SimulatorChanged));
+    // No reservation: the game asks for a new session at once and must find
+    // its slot free in a full room.
+    registry_.Abandon(transportId);
+    sync_.Forget(ended.actorId);
+    client.sessionId = 0;
+    client.awaitingFreshSnapshot = false;
+    client.authorizationPayload.clear();
+    client.handoverPending = true;
+    client.handoverEventsDropped = 0;
+    BroadcastSessionEnded(ended, reason, transportId);
+    BroadcastPresence(PresenceChange::Left, ended.actorId, reason);
+}
+
+void Server::CheckSimulatorCandidate(uint64_t now) {
+    const SessionRecord* first = world_.Loaded() && !HasReadyHost() ? registry_.FindActor(1) : nullptr;
+    const bool idle = first && first->state != SessionState::Disconnected &&
+                      !(hasTransfer_ && transfer_.joinerSession == first->sessionId);
+    if (!idle) {
+        candidateSession_ = 0;
+        return;
+    }
+    if (candidateSession_ != first->sessionId) {
+        candidateSession_ = first->sessionId;
+        candidateIdleSinceMs_ = now;
+        return;
+    }
+    if (now - candidateIdleSinceMs_ <= kSimulatorCandidateIdleMs) {
+        return;
+    }
+    candidateSession_ = 0;
+    Logf("event=simulator-candidate-timeout session=%llu actor=1",
+         static_cast<unsigned long long>(first->sessionId));
+    if (const auto it = clients_.find(first->transportId); it != clients_.end()) {
+        RetryFailedJoin(it->second, DisconnectReason::Timeout);
+    }
 }
 
 void Server::ProcessScheduledSends(uint64_t now) {
@@ -3135,6 +3233,7 @@ void Server::EndWorldForHostLoss(uint16_t hostTransportId) {
 // SimulatorChanged on a transport that stays open: each game asks for a new
 // session in place, the first one back becomes actor 1 and loads the
 // server's world, is elected the simulator, and the rest load its world.
+// With no transport to skip (0) it starts the election over for everyone.
 void Server::HandOverWorld(uint16_t hostTransportId) {
     size_t players = 0;
     std::vector<uint16_t> readyLeft;
@@ -3212,6 +3311,7 @@ void Server::CheckTimeouts(uint64_t now) {
     if (hasTransfer_ && coordinator_.Progress()->state == SnapshotState::Aborted) {
         AbortTransfer(coordinator_.Progress()->abortReason);
     }
+    CheckSimulatorCandidate(now);
     // Grace expiry releases reserved actors. Tokens inside the returned
     // records are never logged.
     for (const SessionRecord& record : registry_.Expire(now)) {
@@ -3626,6 +3726,7 @@ void Server::OnSessionBecameReady(uint16_t transportId, uint16_t actorId) {
     if (it == clients_.end()) {
         return;
     }
+    it->second.loadFailures = 0;
     ElectSimulator(it->second);
     const SessionRecord* readyRecord = SessionFor(it->second);
     if (readyRecord && readyRecord->role == StockRole::Host) {
@@ -3728,6 +3829,11 @@ void Server::OnChat(ClientState& client, const ENetPacket* packet) {
         return;
     }
     const SessionRecord* record = SessionFor(client);
+    if (!record && client.handoverPending) {
+        // Typed while its game joins again after a handover.
+        Logf("event=chat-dropped transport=%u reason=rejoining", IdFor(client));
+        return;
+    }
     if (!record || record->state == SessionState::Disconnected) {
         Reject(client, DisconnectReason::Malformed, "chat requires a session");
         return;

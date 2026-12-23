@@ -80,6 +80,27 @@ constexpr uint32_t kAutoReconnectConnectTimeoutMs = 4000;
 constexpr uint64_t kIdleReconnectFirstDelayMs = 1000;
 constexpr uint64_t kIdleReconnectMaxDelayMs = 15000;
 
+// A game that was in the room and lost its session to something that clears
+// on its own (the server restarted, the link dropped for longer than a
+// reclaim lasts, the reclaim was refused, the room was full for a moment)
+// joins again without the player, the way it does after a handover. Each
+// attempt starts its delay after the transport is back; the game gives up
+// kRejoinWindowMs after the first failure and only then shows the failure.
+// While it tries, a lost transport is retried at most every
+// kRejoinReconnectMaxDelayMs.
+constexpr uint64_t kRejoinDelaysMs[] = {1000, 2000, 4000, 8000, 15000};
+constexpr uint64_t kRejoinWindowMs = 5 * 60 * 1000;
+constexpr uint64_t kRejoinReconnectMaxDelayMs = 4000;
+
+// True for the session failures a game retries on its own. Anything that
+// needs the player or the operator (password, ban, kick, a version, mod or
+// resource mismatch, a world that will not load) fails at once.
+bool SessionFailureRetries(DisconnectReason reason);
+
+// A SessionEnded notice goes to every player for every session that ends.
+// Only the one for this game's own session ends anything here.
+bool EndsOwnSession(const AssignedIdentity& identity, uint64_t endedSessionId);
+
 struct ControlMessage {
     ControlKind kind = ControlKind::BeginManagedJoin;
     uint64_t sessionId = 0;
@@ -210,6 +231,11 @@ enum class StockLeaveSource : uint8_t {
     MapClose
 };
 
+// Chat needs a session on the server, which refuses a chat line from a
+// transport without one. Lines typed while the game has none (while it
+// rejoins, or before its first accept) wait in the outbox.
+bool MaySendChat(bool peerPresent, bool enetAccepted, SessionPhase phase, uint64_t sessionId);
+
 enum class ForwardingDecision : uint8_t {
     Forward,      // forward the stock event over PrisonMP and suppress stock
     StockFallback // call the original stock path
@@ -245,10 +271,11 @@ private:
 };
 
 // ENet worker only. PollDue arms on its first call and returns true once per
-// due attempt; Reset (on connect) restores the first delay.
+// due attempt, doubling the delay up to maxDelayMs; Reset (on connect)
+// restores the first delay.
 class IdleReconnectBackoff {
 public:
-    bool PollDue(uint64_t nowMs);
+    bool PollDue(uint64_t nowMs, uint64_t maxDelayMs = kIdleReconnectMaxDelayMs);
     void Reset();
 
 private:
@@ -286,6 +313,11 @@ public:
         // pending test state/token across a stock Leave so the timer-driven
         // disconnect can still drive the token reconnect exactly once.
         std::function<bool()> reconnectTestPending;
+        // The game keeps its world but its session is gone or its transport
+        // dropped: a simulator stops being the authority at once. The server
+        // has handed the world over or is away, and the next session may
+        // give this game any actor.
+        std::function<void()> releaseAuthority;
     };
 
     GameSessionAdapter(GameRuntime& runtime, Dependencies dependencies);
@@ -318,11 +350,20 @@ public:
     // reconnect, or an ordinary joiner's next backed-off attempt.
     bool PollReconnectTransport(uint64_t nowMs);
     void OnTransportDropped();
+    // Returns true once when the next join attempt of a rejoin is due. Call
+    // it only while the transport is accepted: the delay runs from there.
+    // The caller then submits BeginManagedJoin, as for the first join.
+    bool PollRejoin(uint64_t nowMs);
+    // True from the failure that started a rejoin until the world is loaded
+    // again, the player leaves, or the game gives up.
+    bool Rejoining() const;
     // True while no session or reclaim owns the transport: idle, or a first
     // host/join request (no token) still waiting to reach the server.
     bool WantsIdleTransport() const;
     // Arms the awaiting deadline on first observation; returns true exactly
-    // once when the deadline expires while still awaiting acceptance.
+    // once when the deadline expires while still awaiting acceptance, and
+    // once when a waiting rejoin runs out of its window. The caller submits
+    // a Timeout rejection for either.
     bool Tick(uint64_t nowMs);
 
     SessionPhase Phase() const;
@@ -339,10 +380,15 @@ private:
         bool reset = false;
         bool clearIdentity = false;
         bool keepToken = false;
+        bool releaseAuthority = false;
     };
 
     Action EnterAwaitingLocked(StockRole role);
     Action FailLocked(DisconnectReason reason, bool keepToken);
+    // Turns a failure into a waiting rejoin when the game was in the room
+    // and the reason retries; false when it has to fail.
+    bool BeginRejoinLocked(DisconnectReason reason, Action& action);
+    void ClearRejoinLocked();
     void Apply(const Action& action, DisconnectReason reason);
 
     GameRuntime& runtime_;
@@ -363,6 +409,22 @@ private:
     bool autoReconnectDueArmed_ = false;
     uint64_t autoReconnectDueMs_ = 0;
     bool joinerWorldLoaded_ = false;
+    // The world of this server was loaded at least once and the player has
+    // not left since.
+    bool inRoom_ = false;
+    bool rejoining_ = false;
+    bool rejoinPending_ = false;
+    bool rejoinDueArmed_ = false;
+    uint64_t rejoinDueMs_ = 0;
+    uint32_t rejoinAttempts_ = 0;
+    bool rejoinClockArmed_ = false;
+    uint64_t rejoinSinceMs_ = 0;
+    bool rejoinExpired_ = false;
+    DisconnectReason rejoinReason_ = DisconnectReason::None;
+    // PollRejoin asked for a BeginManagedJoin that has not arrived on the
+    // game thread yet. A leave in between drops it when it arrives.
+    bool rejoinBeginInFlight_ = false;
+    bool dropNextBegin_ = false;
     std::function<uint32_t()> nonceGen_;
 };
 

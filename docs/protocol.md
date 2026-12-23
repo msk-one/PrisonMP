@@ -59,6 +59,25 @@ page is the map.
 `Kicked` 19, `Banned` 20. Kicks and bans carry the reason text, which
 the game shows.
 
+A SessionEnded for a player's own session with `SimulatorChanged` asks the
+game to join again on the same transport: SessionRequest with no token,
+resources, AuthoriseConnection, a fresh load. The server sends it to
+everyone when the simulator leaves, to everyone again when the player
+holding actor 1 fails its load or does not ask for the world within 20 s,
+and to a single player whose load failed. After three failed loads in a row
+on one connection the server refuses that game with `Aborted`.
+
+A game that had the world loaded treats `Timeout`, `ServerShutdown`,
+`InvalidSession` (a refused reclaim) and `ServerFull` as temporary: it
+reconnects when it has to and sends a fresh SessionRequest, with delays of
+1, 2, 4, 8 and then 15 s between attempts, for five minutes. Every other
+reason, and any failure of a first join, ends the session at once.
+
+SessionEnded notices about other players' sessions are information only.
+Stock events a game sends between SessionAccepted and the start of its
+snapshot, other than its AuthoriseConnection, are dropped by a server that
+runs its own world: they come from the world the game is about to replace.
+
 ## Versioning
 
 `kProtocolVersion` (currently 13) must match exactly, as must the game

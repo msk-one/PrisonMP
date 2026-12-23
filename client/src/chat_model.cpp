@@ -81,6 +81,10 @@ void ChatModel::OnSessionEnded(uint64_t nowMs) {
     Add(ChatLineKind::Notice, 0, {}, "Disconnected from the server", nowMs);
 }
 
+void ChatModel::OnNotice(std::string text, uint64_t nowMs) {
+    Add(ChatLineKind::Notice, 0, {}, std::move(text), nowMs);
+}
+
 void ChatModel::OpenInput() {
     if (!inputOpen_) {
         inputOpen_ = true;

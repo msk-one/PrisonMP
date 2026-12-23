@@ -42,6 +42,8 @@ public:
     void OnChat(const Chat& chat, uint64_t nowMs);
     // The session is gone: the roster empties and one notice says so.
     void OnSessionEnded(uint64_t nowMs);
+    // A line from the game client itself, shown like a join or leave notice.
+    void OnNotice(std::string text, uint64_t nowMs);
 
     bool InputOpen() const { return inputOpen_; }
     const std::string& Input() const { return input_; }

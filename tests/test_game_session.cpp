@@ -562,6 +562,7 @@ PRISONMP_TEST(game_runtime_mode_flags) {
 struct FakeGameCalls {
     int managedJoinCalls = 0;
     int resetCalls = 0;
+    int releaseCalls = 0;
     std::vector<std::tuple<bool, int32_t, std::string>> roomResults;
 };
 
@@ -580,6 +581,7 @@ struct AdapterFixture {
             calls.roomResults.emplace_back(isHost, status, message);
         };
         deps.resetSessionState = [&] { ++calls.resetCalls; };
+        deps.releaseAuthority = [&] { ++calls.releaseCalls; };
         adapter = new GameSessionAdapter(runtime, std::move(deps));
         adapter->SetNonceGenerator([&] {
             return nonces[nonceIndex < nonces.size() ? nonceIndex++ : nonces.size() - 1];
@@ -996,7 +998,9 @@ PRISONMP_TEST(game_session_adapter_joiner_auto_reconnects_without_test_flag) {
 }
 
 // Failed reclaim attempts back off 0, 1, 2 and 4 s from when the drop is
-// first polled; a drop after the last attempt ends the session normally.
+// first polled. A drop after the last attempt turns into a rejoin with no
+// token, and the session fails with the dialog only when that runs out of
+// its window.
 PRISONMP_TEST(game_session_adapter_auto_reconnect_backs_off_then_fails) {
     AdapterFixture fixture;
     fixture.adapter->OnBeginManagedJoin();
@@ -1022,10 +1026,20 @@ PRISONMP_TEST(game_session_adapter_auto_reconnect_backs_off_then_fails) {
     fixture.adapter->OnTransportDropped();
     Check(fixture.adapter->Phase() == SessionPhase::Idle);
     Check(fixture.runtime.Identity().reconnectToken == 0);
+    Check(fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(!fixture.adapter->PollReconnectTransport(60000));
+
+    Check(!fixture.adapter->Tick(11000));
+    Check(!fixture.adapter->Tick(11000 + prisonmp::kRejoinWindowMs));
+    Check(fixture.adapter->Tick(11001 + prisonmp::kRejoinWindowMs));
+    fixture.adapter->OnSessionRejected(DisconnectReason::Timeout);
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(!fixture.adapter->Rejoining());
     Check(fixture.calls.resetCalls == 1);
     Check(fixture.calls.roomResults.size() == 2);
     Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(DisconnectReason::Timeout));
-    Check(!fixture.adapter->PollReconnectTransport(60000));
 }
 
 // Reaching Ready again restores the full attempt budget, so a long session
@@ -1057,9 +1071,11 @@ PRISONMP_TEST(game_session_adapter_auto_reconnect_rearms_after_ready) {
         fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce2, 2, kToken));
         Check(fixture.adapter->Phase() == SessionPhase::Joined);
     }
+    // The reclaim budget is spent: the token goes and a rejoin takes over.
     fixture.adapter->OnTransportDropped();
     Check(fixture.adapter->Phase() == SessionPhase::Idle);
-    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 0);
     Check(fixture.runtime.Identity().reconnectToken == 0);
 }
 
@@ -2034,6 +2050,414 @@ PRISONMP_TEST(game_proxy_joiner_ready_shares_the_gameplay_channel) {
     Check(sendAt != std::string::npos);
     const std::string send = source.substr(sendAt, source.find(';', sendAt) - sendAt);
     Check(send.find("prisonmp::Channel::Gameplay") != std::string::npos);
+}
+
+// The server sends every player a SessionEnded for every session that ends
+// (a leave, a kick, a timeout, a refused join). A game that aborted its own
+// snapshot load on any of them never finished joining while somebody else
+// left.
+PRISONMP_TEST(game_session_ended_notice_is_own_only_for_this_session) {
+    using prisonmp::EndsOwnSession;
+    const AssignedIdentity identity{3, kSession1, kToken};
+    Check(EndsOwnSession(identity, kSession1));
+    Check(!EndsOwnSession(identity, kSession2));
+    Check(!EndsOwnSession(identity, 0));
+    Check(!EndsOwnSession(AssignedIdentity{}, 0));
+    Check(!EndsOwnSession(AssignedIdentity{}, kSession1));
+}
+
+PRISONMP_TEST(game_proxy_other_session_end_never_aborts_the_local_load) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t branchAt = source.find("} else if (type == prisonmp::MessageType::SessionEnded) {");
+    Check(branchAt != std::string::npos);
+    const std::string branch =
+        source.substr(branchAt, source.find("} else if (type == prisonmp::MessageType::StockEvent) {", branchAt) - branchAt);
+    const size_t abortAt = branch.find("g_snapshotDriver->AbortLocal(");
+    Check(abortAt != std::string::npos);
+    Check(branch.find("g_snapshotDriver->AbortLocal(", abortAt + 1) == std::string::npos);
+    const size_t guardAt = branch.rfind("if (", abortAt);
+    Check(guardAt != std::string::npos);
+    const std::string guard = branch.substr(guardAt, abortAt - guardAt);
+    Check(guard.find("prisonmp::EndsOwnSession(g_runtime.Identity(), ended.sessionId)") != std::string::npos);
+}
+
+PRISONMP_TEST(game_session_failure_retry_reasons) {
+    using prisonmp::SessionFailureRetries;
+    for (const DisconnectReason reason : {DisconnectReason::Timeout, DisconnectReason::ServerShutdown,
+                                          DisconnectReason::InvalidSession, DisconnectReason::ServerFull}) {
+        Check(SessionFailureRetries(reason));
+    }
+    for (uint16_t value = 0; value <= static_cast<uint16_t>(DisconnectReason::Banned); ++value) {
+        const auto reason = static_cast<DisconnectReason>(value);
+        const bool retries = reason == DisconnectReason::Timeout || reason == DisconnectReason::ServerShutdown ||
+                             reason == DisconnectReason::InvalidSession || reason == DisconnectReason::ServerFull;
+        Check(SessionFailureRetries(reason) == retries);
+    }
+}
+
+namespace {
+
+ControlMessage OwnSessionEnded(const AdapterFixture& fixture, DisconnectReason reason) {
+    ControlMessage ended;
+    ended.kind = ControlKind::SessionEnded;
+    ended.sessionId = fixture.runtime.Identity().sessionId;
+    ended.actorId = fixture.runtime.Identity().actorId;
+    ended.reason = reason;
+    return ended;
+}
+
+// A game in the room: joined, world loaded, ready.
+void JoinAndLoad(AdapterFixture& fixture, uint16_t actor = 2) {
+    fixture.adapter->OnBeginManagedJoin();
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, actor, kToken));
+    fixture.adapter->OnJoinerWorldLoaded();
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+}
+
+} // namespace
+
+// The server was stopped with games connected: each gets SessionEnded with
+// ServerShutdown. The game keeps its world, shows no failure and runs no
+// stock reset, drops authority and its token, and asks for a new session
+// through the managed join once a transport is accepted again.
+PRISONMP_TEST(game_session_server_shutdown_rejoins_when_the_server_is_back) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture, 1);
+
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.adapter->Rejoining());
+    Check(fixture.adapter->WantsIdleTransport());
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.releaseCalls == 1);
+    Check(fixture.calls.managedJoinCalls == 1);
+    Check(fixture.runtime.Identity().sessionId == 0);
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    SessionRequest none;
+    Check(!fixture.adapter->PollSessionRequest(none));
+    // The transport drop that follows the notice changes nothing.
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.adapter->Rejoining());
+    Check(!fixture.adapter->PollReconnectTransport(500));
+
+    // The transport is accepted again at 40 s: the first attempt is due 1 s
+    // later, once.
+    Check(!fixture.adapter->PollRejoin(40000));
+    Check(!fixture.adapter->PollRejoin(40999));
+    Check(fixture.adapter->PollRejoin(41000));
+    Check(!fixture.adapter->PollRejoin(41001));
+    fixture.adapter->OnBeginManagedJoin();
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.calls.managedJoinCalls == 2);
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    Check(request.role == StockRole::Client && request.reconnectToken == 0 && request.requestNonce == kNonce2);
+
+    ControlMessage accepted = AcceptedNotice(StockRole::Client, kNonce2, 3, kToken);
+    accepted.sessionId = kSession2;
+    fixture.adapter->OnSessionAccepted(accepted);
+    Check(fixture.adapter->Phase() == SessionPhase::Joined);
+    Check(fixture.adapter->Rejoining());
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(std::get<1>(fixture.calls.roomResults[1]) == 0);
+    fixture.adapter->OnJoinerWorldLoaded();
+    Check(!fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 0);
+}
+
+// A game that never had the world of this server is not in the room: its
+// join fails with the dialog, as before.
+PRISONMP_TEST(game_session_server_shutdown_before_the_world_loaded_fails) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(!fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(DisconnectReason::ServerShutdown));
+    Check(std::get<2>(fixture.calls.roomResults[1]) == "session failed: server-shutdown");
+    Check(!fixture.adapter->PollRejoin(60000));
+}
+
+// The server was killed and is back before the reclaim attempts ran out: it
+// no longer knows the token and refuses the reclaim. The game joins fresh.
+PRISONMP_TEST(game_session_refused_reclaim_rejoins_without_the_token) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.calls.releaseCalls == 1);
+    Check(fixture.adapter->PollReconnectTransport(1000));
+    SessionRequest reclaim;
+    Check(fixture.adapter->PollSessionRequest(reclaim));
+    Check(reclaim.reconnectToken == kToken);
+    fixture.adapter->OnSessionRejected(DisconnectReason::InvalidSession);
+
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.adapter->Rejoining());
+    Check(fixture.runtime.Identity().reconnectToken == 0);
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(!fixture.adapter->PollReconnectTransport(2000));
+    Check(!fixture.adapter->PollRejoin(3000));
+    Check(fixture.adapter->PollRejoin(4000));
+    fixture.adapter->OnBeginManagedJoin();
+    SessionRequest fresh;
+    Check(fixture.adapter->PollSessionRequest(fresh));
+    Check(fresh.reconnectToken == 0);
+}
+
+// After a handover a rejoining game can be refused for a moment (a full
+// room). It keeps asking with growing delays instead of sitting at the menu.
+PRISONMP_TEST(game_session_refused_rejoin_retries_with_backoff) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::SimulatorChanged));
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.calls.releaseCalls == 1);
+    Check(!fixture.adapter->Rejoining());
+
+    uint64_t now = 100000;
+    const uint64_t delays[] = {1000, 2000, 4000, 8000, 15000, 15000, 15000};
+    int joins = fixture.calls.managedJoinCalls;
+    for (const uint64_t delay : delays) {
+        fixture.adapter->OnSessionRejected(DisconnectReason::ServerFull);
+        Check(fixture.adapter->Phase() == SessionPhase::Idle);
+        Check(fixture.adapter->Rejoining());
+        Check(fixture.calls.roomResults.size() == 1);
+        Check(fixture.calls.resetCalls == 0);
+        Check(!fixture.adapter->PollRejoin(now));
+        Check(!fixture.adapter->PollRejoin(now + delay - 1));
+        Check(fixture.adapter->PollRejoin(now + delay));
+        fixture.adapter->OnBeginManagedJoin();
+        Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+        Check(fixture.calls.managedJoinCalls == ++joins);
+        now += delay + 500;
+    }
+}
+
+// Reasons that need the player or the operator fail at once, in the room or
+// not.
+PRISONMP_TEST(game_session_final_reasons_never_rejoin) {
+    for (const DisconnectReason reason :
+         {DisconnectReason::Kicked, DisconnectReason::Banned, DisconnectReason::AuthFailed,
+          DisconnectReason::ModMismatch, DisconnectReason::ResourceMismatch, DisconnectReason::Aborted,
+          DisconnectReason::Malformed, DisconnectReason::RateLimited, DisconnectReason::HostUnavailable}) {
+        AdapterFixture fixture;
+        JoinAndLoad(fixture);
+        fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, reason));
+        Check(fixture.adapter->Phase() == SessionPhase::Idle);
+        Check(!fixture.adapter->Rejoining());
+        Check(fixture.calls.resetCalls == 1);
+        Check(fixture.calls.roomResults.size() == 2);
+        Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(reason));
+        Check(!fixture.adapter->PollRejoin(60000));
+    }
+}
+
+// The server stays away: the game gives up five minutes after the session
+// ended and only then shows the failure, with the reason that ended it.
+PRISONMP_TEST(game_session_rejoin_gives_up_after_its_window) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+
+    Check(!fixture.adapter->Tick(1000));
+    Check(!fixture.adapter->Tick(1000 + prisonmp::kRejoinWindowMs));
+    Check(fixture.adapter->Rejoining());
+    Check(fixture.adapter->Tick(1001 + prisonmp::kRejoinWindowMs));
+    Check(!fixture.adapter->Tick(2000 + prisonmp::kRejoinWindowMs));
+    fixture.adapter->OnSessionRejected(DisconnectReason::Timeout);
+
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(!fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 1);
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(DisconnectReason::ServerShutdown));
+    Check(!fixture.adapter->PollRejoin(10000 + prisonmp::kRejoinWindowMs));
+}
+
+// An attempt that is in flight when the window runs out may still succeed;
+// its failure is final.
+PRISONMP_TEST(game_session_rejoin_attempt_past_the_window_is_the_last) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(!fixture.adapter->Tick(1000));
+    Check(!fixture.adapter->PollRejoin(2000));
+    Check(fixture.adapter->PollRejoin(3000));
+    fixture.adapter->OnBeginManagedJoin();
+    Check(!fixture.adapter->Tick(2000 + prisonmp::kRejoinWindowMs));
+
+    fixture.adapter->OnSessionRejected(DisconnectReason::ServerFull);
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(!fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 1);
+    Check(std::get<1>(fixture.calls.roomResults.back()) == static_cast<int32_t>(DisconnectReason::ServerFull));
+}
+
+// A timeout control that was queued for an awaiting request must not end a
+// rejoin that started in between.
+PRISONMP_TEST(game_session_stale_timeout_does_not_end_a_waiting_rejoin) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    fixture.adapter->OnSessionRejected(DisconnectReason::Timeout);
+    Check(fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.roomResults.size() == 1);
+}
+
+// Loading or creating another prison while the game waits to rejoin is the
+// player leaving: nothing pulls the game back into the server.
+PRISONMP_TEST(game_session_user_leave_cancels_a_rejoin) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(!fixture.adapter->KeepsSessionOnMapClose());
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+    Check(!fixture.adapter->Rejoining());
+    Check(!fixture.adapter->PollRejoin(60000));
+    Check(!fixture.adapter->Tick(10000 + prisonmp::kRejoinWindowMs));
+
+    // A later failure of a new first join is a plain failure again.
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionRejected(DisconnectReason::ServerFull);
+    Check(!fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 1);
+}
+
+// The join a rejoin asked for is still on its way to the game thread when
+// the player loads another prison: it is dropped when it arrives, and a
+// later join of the player's own still works.
+PRISONMP_TEST(game_session_user_leave_drops_a_rejoin_join_in_flight) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(!fixture.adapter->PollRejoin(1000));
+    Check(fixture.adapter->PollRejoin(2000));
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+
+    fixture.adapter->OnBeginManagedJoin();
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.managedJoinCalls == 1);
+    SessionRequest none;
+    Check(!fixture.adapter->PollSessionRequest(none));
+
+    fixture.adapter->OnBeginManagedJoin();
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+    Check(fixture.calls.managedJoinCalls == 2);
+}
+
+// The server refuses a chat line from a transport with no session, and a
+// refusal while the game waits for its new session would end the rejoin. A
+// line typed while the server is away, or between two sessions, stays in the
+// outbox until the game is joined again.
+PRISONMP_TEST(game_session_chat_waits_for_a_session) {
+    using prisonmp::MaySendChat;
+    Check(MaySendChat(true, true, SessionPhase::Joined, kSession1));
+    Check(!MaySendChat(true, true, SessionPhase::Idle, 0));
+    Check(!MaySendChat(true, true, SessionPhase::AwaitingAccepted, 0));
+    Check(!MaySendChat(true, true, SessionPhase::Joined, 0));
+    Check(!MaySendChat(true, false, SessionPhase::Joined, kSession1));
+    Check(!MaySendChat(false, true, SessionPhase::Joined, kSession1));
+
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t loopAt = source.find("void RunEnetClient() {");
+    Check(loopAt != std::string::npos);
+    const std::string loop = source.substr(loopAt, source.find("\n}\n", loopAt) - loopAt);
+    const size_t sendAt = loop.find("SendQueuedChat(server);");
+    Check(sendAt != std::string::npos);
+    Check(loop.find("SendQueuedChat(server);", sendAt + 1) == std::string::npos);
+    const size_t guardAt = loop.rfind("if (", sendAt);
+    Check(guardAt != std::string::npos);
+    const std::string guard = loop.substr(guardAt, sendAt - guardAt);
+    Check(guard.find("prisonmp::MaySendChat(") != std::string::npos);
+    Check(guard.find("g_adapter->Phase()") != std::string::npos);
+    Check(guard.find("g_runtime.Identity().sessionId") != std::string::npos);
+}
+
+// The reconnect test mode keeps its single token reconnect and never rejoins.
+PRISONMP_TEST(game_session_reconnect_test_mode_never_rejoins) {
+    AdapterFixture fixture;
+    fixture.runtime.Configure(StandaloneMode::Connect, true, {});
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(!fixture.adapter->Rejoining());
+    Check(fixture.calls.resetCalls == 1);
+}
+
+// While a game rejoins, a lost transport is retried every few seconds; the
+// idle menu keeps its slower doubling.
+PRISONMP_TEST(game_session_idle_reconnect_backoff_takes_a_lower_cap) {
+    prisonmp::IdleReconnectBackoff backoff;
+    const uint64_t cap = prisonmp::kRejoinReconnectMaxDelayMs;
+    Check(!backoff.PollDue(0, cap));
+    Check(backoff.PollDue(1000, cap));
+    Check(backoff.PollDue(3000, cap));
+    Check(!backoff.PollDue(6999, cap));
+    Check(backoff.PollDue(7000, cap));
+    Check(!backoff.PollDue(10999, cap));
+    Check(backoff.PollDue(11000, cap));
+
+    // A wait that was scheduled under the idle cap does not hold a rejoin.
+    prisonmp::IdleReconnectBackoff slow;
+    Check(!slow.PollDue(0));
+    Check(slow.PollDue(1000));
+    Check(slow.PollDue(3000));
+    Check(slow.PollDue(7000));
+    Check(slow.PollDue(15000));
+    Check(!slow.PollDue(16000));
+    Check(slow.PollDue(16000, cap));
+    Check(!slow.PollDue(19999, cap));
+    Check(slow.PollDue(20000, cap));
+}
+
+PRISONMP_TEST(game_proxy_rejoin_runs_the_first_join_again_on_an_accepted_transport) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t driveAt = source.find("void DriveStandaloneSession(ENetPeer* server) {");
+    Check(driveAt != std::string::npos);
+    const std::string drive = source.substr(driveAt, source.find("\n}\n", driveAt) - driveAt);
+    const size_t pollAt = drive.find("g_adapter->PollRejoin(");
+    Check(pollAt != std::string::npos);
+    const size_t guardAt = drive.rfind("if (", pollAt);
+    const std::string guard = drive.substr(guardAt, pollAt - guardAt);
+    Check(guard.find("g_enetAccepted.load()") != std::string::npos);
+    Check(guard.find("g_workerReady.load()") != std::string::npos);
+    const size_t submitAt = drive.find("ControlKind::BeginManagedJoin", pollAt);
+    Check(submitAt != std::string::npos);
+    Check(submitAt < drive.find("PollSessionRequest(", pollAt));
+
+    const size_t loopAt = source.find("void RunEnetClient() {");
+    Check(loopAt != std::string::npos);
+    const std::string loop = source.substr(loopAt, source.find("\n}\n", loopAt) - loopAt);
+    const size_t idleAt = loop.find("idleReconnect.PollDue(");
+    Check(idleAt != std::string::npos);
+    const std::string idle = loop.substr(idleAt, loop.find("event=idle-reconnect-attempt", idleAt) - idleAt);
+    Check(idle.find("kRejoinReconnectMaxDelayMs") != std::string::npos);
+    Check(idle.find("enet_peer_timeout(peer, 0, prisonmp::kAutoReconnectConnectTimeoutMs") != std::string::npos);
+}
+
+// A simulator whose session ended, or whose transport dropped, must not
+// keep the authority: the next session can give it any actor, and a game
+// that still held it would upload its stale world when the new one loads.
+PRISONMP_TEST(game_proxy_authority_ends_with_the_session) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t releaseAt = source.find("deps.releaseAuthority = [] {");
+    Check(releaseAt != std::string::npos);
+    const std::string release = source.substr(releaseAt, source.find("\n    };", releaseAt) - releaseAt);
+    Check(release.find("g_localAuthority.exchange(false)") != std::string::npos);
+
+    AdapterFixture fixture;
+    JoinAndLoad(fixture, 1);
+    fixture.adapter->OnTransportDropped();
+    Check(fixture.calls.releaseCalls == 1);
 }
 
 // The simulator left: the session ends with SimulatorChanged and the game
