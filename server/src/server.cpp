@@ -3680,8 +3680,8 @@ void Server::LogWorld() {
     if (!world_.note.empty()) {
         Logf("event=checkpoint-ignored reason=%s", world_.note.c_str());
     }
-    if (world_.clearedFailure != -1) {
-        Logf("event=world-failure-cleared condition=%d", world_.clearedFailure);
+    if (world_.clearedFailure != -1 || world_.clearedCalls != 0) {
+        Logf("event=world-failure-cleared condition=%d ceo-calls=%d", world_.clearedFailure, world_.clearedCalls);
     }
     Logf("event=world source=%s path=%s bytes=%llu directories=%zu data=%zu binary=%zu compressed=%zu "
          "chunks=%zu sha256=%s content-mask=0x%04x failure-conditions=%s",
