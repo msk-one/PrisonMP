@@ -23,6 +23,9 @@ struct ServerWorld {
     DirectoryStats stats;
     uint32_t contentMask = 0;
     uint64_t sourceBytes = 0;
+    // The failure (Victory.FailureCondition) the world had reached when the
+    // server switched failure conditions off at boot; -1 for none.
+    int32_t clearedFailure = -1;
 
     bool Loaded() const { return !snapshot.block.empty(); }
 };

@@ -2,6 +2,7 @@
 
 #include "launcher_core.h"
 #include "prisonmp/crypto.h"
+#include "prisonmp/mod_sync.h"
 #include "prisonmp/protocol.h"
 #include "server_query_client.h"
 
@@ -284,6 +285,14 @@ std::string RestoreStock(const fs::path& gameDir) {
     return {};
 }
 
+std::string RestorePlayerMods(const fs::path& modsDir) {
+    std::string error;
+    if (!modsDir.empty() && !RestoreModFolders(modsDir, error)) {
+        return "Could not put your own mods back in " + modsDir.u8string() + ": " + error;
+    }
+    return {};
+}
+
 int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
     Session session{platform, Log(platform.DataDir())};
     for (const auto& arg : args) {
@@ -326,6 +335,14 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
                 return session.Fail(problem);
             }
             session.log("event=stock-restored path=%s", dir.u8string().c_str());
+        }
+        if (platform.GameRunning()) {
+            session.log("event=mods-restore-skipped reason=game-running");
+        } else {
+            if (const std::string problem = RestorePlayerMods(platform.GameModsDir()); !problem.empty()) {
+                return session.Fail(problem);
+            }
+            session.log("event=mods-restored path=%s", platform.GameModsDir().u8string().c_str());
         }
         for (const char* folder : {"nui", "nui-cache", "nui-files"}) {
             std::error_code error;

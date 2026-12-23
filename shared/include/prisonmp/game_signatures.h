@@ -148,6 +148,12 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     {"ClientContrabandUpdate", 0x4F76E0u, "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 80 BB 8C 00 00 00 00 75 0F 48 8B CB E8 ? ? ? ? C6 83 8C 00 00 00 01 80 7B 60 00 74 66 8B 43 70 39 43 68 7D 21"},
     {"WorldSimulate", 0x7BB360u, "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC B0 00 00 00 48 C7 45 97 FE FF FF FF 48 89 58 10 0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98 44 0F 29 48 88 44 0F 29 54 24 60 44 0F 28 C9 48 8B F9 F2 0F 10 99 80 00 00 00"},
     {"WorldUpdateDispatch", 0x184C93u, "48 8B 8F 78 0F 00 00 48 8B 01 FF 50 38 0F 28 CE 48 8B 8F 98 01 00 00 84 C0 74 07 E8 ? ? ? ? EB 05 E8 ? ? ? ?"},
+    // CanAutosave(app): false without a map, in a campaign or a few other
+    // states, else what the network manager's slot 0x38 says. The frame
+    // update's autosave timer (0x184D2D) writes saves/autosave.prison (and
+    // continue_game.json) only when it says yes, and restarts the timer
+    // either way; the "autosaving" caption (0x1879AF) asks it too.
+    {"CanAutosave", 0x18CDE0u, "40 53 48 83 EC 20 48 8B D9 48 8B 89 98 01 00 00 48 85 C9 75 08 32 C0 48 83 C4 20 5B C3 48 81 C1 08 42 00 00 48 8B 01 FF 50 40 84 C0 75 E7 48 8B 83 90 01 00 00 48 85 C0 74 09 83 B8 D0 00 00 00 00 75 D2 E8 ? ? ? ? 83 F8 FF 75 C8"},
     {"InterfaceWorkerInit", 0x125CD0u, "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B DA 48 8B F9 B9 A8 01 00 00 E8 ? ? ? ? 48 89 44 24 40 48 8D 57 08 33 F6 48 85 FF 48 0F 44 D6 48 8B C8 E8 ? ? ? ? 90 48 89 87 18 01 00 00 4C 8B 00 48 8B D3 48 8B C8 41 FF 50 08 48 8B 97 58 01 00 00 48 89 B7 58 01 00 00 48 8B 8F 18 01 00 00 48 8B 01 48 8B 5C 24 48 48 8B 74 24 50 48 83 C4 30 5F 48 FF 60 58"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,

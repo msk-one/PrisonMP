@@ -29,9 +29,9 @@ Status: 0.1, the first public release. See [CHANGELOG.md](CHANGELOG.md).
 
 The launcher finds the game, checks it is the supported build, installs
 PrisonMP into it and starts the game straight into the session.
-`uninstall.bat` (or `--uninstall`) restores the stock files. Some servers
-show HTML pages; those need the separate `-nui.zip` from the same release
-unpacked next to the launcher. `SHA256SUMS` in the release has the
+`uninstall.bat` (or `--uninstall`) restores the stock files and your own
+mods. Some servers show HTML pages; those need the separate `-nui.zip` from
+the same release unpacked next to the launcher. `SHA256SUMS` in the release has the
 checksums of both zips.
 
 ## Hosting

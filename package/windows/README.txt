@@ -25,7 +25,9 @@ Host (runs the server and the world)
    a clean Medium prison (worlds\default.prison), saves it every 5 minutes
    and when it stops, and continues from that save on the next start.
    To play another prison, set world= in server.conf to its .prison file
-   and delete worlds\default.prison.checkpoint.
+   and delete worlds\default.prison.checkpoint. The prison cannot fail:
+   the server switches the game's failure conditions off
+   (failure_conditions=1 in server.conf keeps the prison's own setting).
 6. Game modes and tools are resources. The resources folder has samples:
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
    warden_tablet (a tablet page on F6; players need the NUI download),
@@ -79,8 +81,9 @@ Docs (the docs folder)
   SECURITY.md says how to report a vulnerability.
 - resource-guide.md and resource-api.md: writing your own resources.
 
-Play stock again: run uninstall.bat. It restores the game files, removes
-prisonmp.ini and turns off prisonmp:// links.
+Play stock again: close the game and run uninstall.bat. It restores the
+game files, removes prisonmp.ini, turns off prisonmp:// links and puts
+back any of your own mods a crashed session left set aside.
 
 Notes
 - The host key in server.conf only belongs on the host's PC. Never share it.

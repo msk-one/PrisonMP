@@ -13,6 +13,51 @@ namespace {
 // A checkpoint holds the compressed block, which the snapshot coordinator
 // already caps.
 constexpr uintmax_t kSnapshotFileMaxBytes = 64ull * 1024 * 1024 + 64;
+
+// FailureConditions (World+0x4615, false when absent: 0x7B404D) gates every
+// failure trigger (0x751EC0, 0x752220 and the riot tick at 0x7538D8).
+// Victory.FailureCondition (Victory+0x45C, -1 when absent) is the failure
+// already reached; the failure screen (0x756A2F) shows whenever it is set,
+// whatever the switch says, so a failed world needs both. Returns whether
+// anything changed.
+bool SwitchFailureConditionsOff(Directory& root, int32_t& cleared) {
+    bool changed = false;
+    const auto flag = std::find_if(root.data.begin(), root.data.end(),
+                                   [](const DirectoryData& item) { return item.name == "FailureConditions"; });
+    if (flag != root.data.end() && (flag->type != DirectoryType::Bool || flag->boolValue)) {
+        DirectoryData off;
+        off.name = flag->name;
+        off.type = DirectoryType::Bool;
+        off.boolValue = false;
+        *flag = off;
+        changed = true;
+    }
+    cleared = -1;
+    if (Directory* victory = root.FindSubdir("Victory")) {
+        const auto failure = std::find_if(victory->data.begin(), victory->data.end(),
+                                          [](const DirectoryData& item) { return item.name == "FailureCondition"; });
+        if (failure != victory->data.end()) {
+            if (failure->type == DirectoryType::Int) {
+                cleared = failure->intValue;
+            }
+            victory->data.erase(failure);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+// A checkpoint is re-encoded only when the switch changed it.
+bool ApplyFailureConditions(const ServerConfig& config, ServerWorld& world, std::string& error) {
+    if (config.failureConditions || !SwitchFailureConditionsOff(world.root, world.clearedFailure)) {
+        return true;
+    }
+    world.stats = CountDirectory(world.root);
+    if (!world.Loaded()) {
+        return true;
+    }
+    return BuildWorldSnapshot(world.root, world.snapshot, error);
+}
 } // namespace
 
 bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& error) {
@@ -27,7 +72,8 @@ bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& 
     if (std::filesystem::exists(checkpoint, exists)) {
         ServerWorld restored;
         std::string checkpointError;
-        if (LoadCheckpoint(checkpoint, restored, checkpointError)) {
+        if (LoadCheckpoint(checkpoint, restored, checkpointError) &&
+            ApplyFailureConditions(config, restored, checkpointError)) {
             out = std::move(restored);
             return true;
         }
@@ -62,6 +108,7 @@ bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& 
         error = "world " + path.string() + " is not a Prison Architect save (no Cells or Objects)";
         return false;
     }
+    ApplyFailureConditions(config, world, error);
     world.stats = CountDirectory(world.root);
     if (!BuildWorldSnapshot(world.root, world.snapshot, error)) {
         error = "cannot build snapshot of " + path.string() + ": " + error;

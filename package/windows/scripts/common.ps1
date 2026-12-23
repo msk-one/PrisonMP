@@ -65,7 +65,10 @@ function Initialize-ServerConfig {
         '# The prison this server runs. Every game joins it, none hosts. The server saves the live prison',
         '# every checkpoint_seconds (default 300) and when it stops, next to the world as .checkpoint;',
         '# a restart continues from that file. Delete it to start over from world=.',
-        "world=$(Join-Path $PackageRoot 'worlds\default.prison')"
+        "world=$(Join-Path $PackageRoot 'worlds\default.prison')",
+        '# The game''s failure conditions are off in this prison: a riot or bankruptcy cannot end it, and a',
+        '# prison that had already failed starts playable again. Set to 1 to keep the prison''s own setting.',
+        'failure_conditions=0'
     )
     Set-Content -LiteralPath $ServerConfigPath -Value $lines -Encoding ASCII
 }
@@ -114,4 +117,27 @@ function Write-ProxyIni([string]$Path, [string[]]$Lines) {
 
 function Get-Sha256([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+# What the game proxy does when a game leaves a server's world: removes the
+# mod folders it placed (they hold a .prisonmp-mod file) and moves the
+# player's own folders back from <mods>.prisonmp-own.
+function Restore-PlayerMods([string]$ModsDir) {
+    if (-not (Test-Path -LiteralPath $ModsDir -PathType Container)) { return }
+    Get-ChildItem -LiteralPath $ModsDir -Directory |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName '.prisonmp-mod') -PathType Leaf } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+    $aside = "$ModsDir.prisonmp-own"
+    if (-not (Test-Path -LiteralPath $aside -PathType Container)) { return }
+    foreach ($folder in Get-ChildItem -LiteralPath $aside) {
+        $original = Join-Path $ModsDir $folder.Name
+        if (Test-Path -LiteralPath $original) {
+            Write-Warning "Your mod $($folder.Name) is still in $aside, because $original exists."
+            continue
+        }
+        Move-Item -LiteralPath $folder.FullName -Destination $original
+    }
+    if (-not (Get-ChildItem -LiteralPath $aside -Force)) {
+        Remove-Item -LiteralPath $aside
+    }
 }

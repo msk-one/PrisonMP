@@ -1934,6 +1934,9 @@ void ScenarioScriptingRoundTrip() {
           "prisonmp.on('script_probe:sim', function(ok, who, bytes)\n"
           "  prisonmp.log('probe sim ok=' .. tostring(ok) .. ' who=' .. tostring(who) .. ' bytes=' .. tostring(bytes))\n"
           "end)\n"
+          "prisonmp.on('script_probe:during', function(ok, who, bytes)\n"
+          "  prisonmp.log('probe during ok=' .. tostring(ok) .. ' who=' .. tostring(who) .. ' bytes=' .. tostring(bytes))\n"
+          "end)\n"
           "prisonmp.on('simulator_elected', function(actor)\n"
           "  prisonmp.log('probe elected=' .. actor .. ' objects=' .. tostring(prisonmp.worldCount('Objects')) ..\n"
           "    ' next=' .. tostring(prisonmp.worldValue('ObjectId.next')) ..\n"
@@ -1956,6 +1959,7 @@ void ScenarioScriptingRoundTrip() {
           "  prisonmp.log('probe local actor=' .. actor)\n"
           "  if actor == 2 then\n"
           "    prisonmp.log('probe checkpoint-requested=' .. tostring(prisonmp.checkpoint()))\n"
+          "    prisonmp.log('probe during-sent=' .. tostring(prisonmp.simulatorEval('return 3 + 3 + 3', 'script_probe:during')))\n"
           "  end\n"
           "end)\n"
           "prisonmp.on('checkpoint_saved', function(trigger)\n"
@@ -2000,6 +2004,7 @@ void ScenarioScriptingRoundTrip() {
     ExpectServerLog(server, "message=probe local actor=2", 5000);
     ExpectServerLog(server, "message=probe checkpoint-requested=true", 5000);
     ExpectServerLog(server, "message=probe checkpoint=script objects=4500 saved=1", 20000);
+    ExpectServerLog(server, "message=probe during ok=true who=connector bytes=16", 15000);
     ExpectProcessExit(b, "b", bOut, 30000);
     ExpectServerLog(server, "message=probe left=2", 15000);
     ExpectProcessExit(a, "a", aOut, 40000);
@@ -2028,6 +2033,16 @@ void ScenarioScriptingRoundTrip() {
                      "event=simulator-result resource=script_probe id=1 ok=1 values=2",
                      "message=probe sim ok=true who=connector bytes=12"},
                     "server");
+    // A world native asked for during the checkpoint waits for its end and
+    // then runs, instead of being refused.
+    RequireSequence(log,
+                    {"event=checkpoint-begin", "event=simulator-eval-deferred resource=script_probe reason=transfer-active",
+                     "message=probe during-sent=true", "event=checkpoint-saved transfer=",
+                     "event=simulator-eval-sent resource=script_probe id=2",
+                     "event=simulator-result resource=script_probe id=2 ok=1 values=2",
+                     "message=probe during ok=true who=connector bytes=16"},
+                    "server");
+    RequireAbsent(log, "event=simulator-eval-refused resource=script_probe reason=transfer-active", "server");
     RequireAbsent(log, "event=reject", "server");
     RequireAbsent(log, "event=resource-failed", "server");
     RequireAbsent(log, "event=script-event-dropped", "server");

@@ -286,6 +286,18 @@ PRISONMP_TEST(config_public_listing_and_master_server) {
     Check(FailsWith("config_version=1\nmaster_server=hub.prison.mp:0\n", "master_server must be HOST:PORT"));
 }
 
+PRISONMP_TEST(config_failure_conditions_default_off) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error));
+    Check(!config.failureConditions);
+    Check(ParseServerConfig("config_version=1\nfailure_conditions=1\n", config, error));
+    Check(config.failureConditions);
+    Check(ParseServerConfig("config_version=1\nfailure_conditions=0\n", config, error));
+    Check(!config.failureConditions);
+    Check(FailsWith("config_version=1\nfailure_conditions=on\n", "failure_conditions must be 0 or 1"));
+}
+
 PRISONMP_TEST(config_rejects_bad_join_secrets) {
     Check(FailsWith("config_version=1\njoin_password=has space\n", "join_password must be 1-64"));
     Check(FailsWith("config_version=1\nhost_key=\n", "host_key must be 1-64"));

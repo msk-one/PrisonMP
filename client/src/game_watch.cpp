@@ -1,6 +1,7 @@
 #include "game_watch.h"
 
 #include "game_view.h"
+#include "world_events.h"
 
 #include <windows.h>
 
@@ -34,17 +35,11 @@ constexpr size_t kEntryType = 0;
 constexpr size_t kEntryQuantity = 4;
 // Prison state flags: lockdown at World+0x4612 (saved as DoorsLockedDown,
 // recomputed each update by 0x7BC6F9 from the emergency table at
-// World+0x44C8 that 0x1F7230 sets), weapons free at World+0x4614 (0x7C7B90).
-// The emergency table is 14-byte rows by emergency type; 0x1F6D90 reports a
-// type active when any of its row's bytes 2-13 is set. Bang up is row 5
-// (Bang Up sets row 5 and nothing at World+0x5DC). The riot banner (0x73EEE0) draws from
+// World+0x44C8 that 0x1F7230 sets); weapons free and bang up from the
+// emergency table itself (world_events.h). The riot banner (0x73EEE0) draws from
 // World+0x2028: +0xBC set while a riot is underway, +0x54 the rioting
 // prisoners as a float.
 constexpr size_t kWorldLockdown = 0x4612;
-constexpr size_t kWorldWeaponsFree = 0x4614;
-constexpr size_t kWorldEmergencies = 0x44C8;
-constexpr size_t kEmergencyRowBytes = 14;
-constexpr size_t kEmergencyBangup = 5;
 constexpr size_t kWorldRiot = 0x2028;
 constexpr size_t kRiotActive = 0xBC;
 constexpr size_t kRiotPrisoners = 0x54;
@@ -127,6 +122,7 @@ size_t g_logAtTime = 0;
 int g_frames = 0;
 std::mutex g_lock;
 std::vector<GameEvent> g_queue;
+world_events::LastPositions g_lastPositions;
 
 template <typename T>
 T At(const uint8_t* base, size_t offset) {
@@ -205,12 +201,8 @@ bool ReadState(const uint8_t* world, State& out) {
         const uint8_t* riot = world + kWorldRiot;
         const float rioters = At<float>(riot, kRiotPrisoners);
         out.lockdown = At<uint8_t>(world, kWorldLockdown) != 0;
-        out.weaponsFree = At<uint8_t>(world, kWorldWeaponsFree) != 0;
-        out.bangup = false;
-        for (size_t i = 2; i < kEmergencyRowBytes; ++i) {
-            out.bangup = out.bangup ||
-                         At<uint8_t>(world, kWorldEmergencies + kEmergencyBangup * kEmergencyRowBytes + i) != 0;
-        }
+        out.weaponsFree = world_events::WeaponsFree(world);
+        out.bangup = world_events::Bangup(world);
         out.riot = At<uint8_t>(riot, kRiotActive) != 0;
         out.rioters = std::isfinite(rioters) && rioters >= 0 && rioters < 100000 ? static_cast<int32_t>(rioters) : 0;
         return true;
@@ -287,7 +279,8 @@ void QueueLogEvent(const LogEvent& event) {
     float x = event.x;
     float y = event.y;
     if (!std::isfinite(x) || !std::isfinite(y) || (x == 0 && y == 0)) {
-        if (!game_view::ObjectPosition(event.entity, event.index, x, y)) {
+        if (!game_view::ObjectPosition(event.entity, event.index, x, y) &&
+            !g_lastPositions.Find(event.entity, event.index, x, y)) {
             x = -1;
             y = -1;
         }
@@ -325,6 +318,18 @@ void ScanLog(const uint8_t* world) {
     g_logAtTime = 0;
     for (size_t i = count; i > 0 && events[i - 1].time == g_logTime; --i) {
         ++g_logAtTime;
+    }
+}
+
+// After the log: the next scan's releases and escapes look up where the
+// prisoner was in this one.
+void RememberPositions(const uint8_t* world) {
+    __try {
+        if (!g_lastPositions.Update(world)) {
+            g_lastPositions.Clear();
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_lastPositions.Clear();
     }
 }
 
@@ -389,6 +394,7 @@ void Scan() {
     ScanMisconduct(world);
     ScanState(world);
     ScanLog(world);
+    RememberPositions(world);
     g_baseline = true;
 }
 
@@ -401,6 +407,7 @@ void OnFrame(bool active) {
         g_frames = 0;
         g_logTime = -1;
         g_logAtTime = 0;
+        g_lastPositions.Clear();
         return;
     }
     if (++g_frames < kScanFrames) {

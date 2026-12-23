@@ -6,13 +6,23 @@ Downloads:
 - Each release has the NUI download (the `-nui.zip`) next to the main zip, and `SHA256SUMS` covers both.
 - The zips hold only the files they list, never logs or other files left behind by a run.
 
+Players:
+- A game in a server's world no longer autosaves it over your own `saves\autosave.prison`, and the game's Continue keeps pointing at your own prison. Autosaves start again once you load or start a prison of your own.
+- Your own mods come back after a game was killed or crashed while it ran a server's mods: at the next game start, and when you uninstall PrisonMP.
+
 Resources (Lua):
+- `weapons_free_changed` fires whoever turns Freefire on or off, including the player whose game simulates.
+- `prisoner_released` and `prisoner_escaped` carry the prisoner's last position instead of -1, -1.
+- World natives called while the server checkpoints or sends the world to a joining player wait for it to finish and then run, instead of answering "unavailable".
+- `World.GetCell` in `gameEval` reads `StaffDir` and `PrisonDir` only when the code uses them; reading every getter of a cell took about 100 ms on a large prison.
 - An HTML page with focus is drawn in front of the native panels instead of behind them.
 - Object ids keep working when another game takes over the simulation and after a server restart. `getObject`, `getObjectProperty`, `setObjectProperty`, `moveObject`, `navigateObject`, `deleteObject` and `findObjects` reach any object in the world by its id, whoever spawned it. Server and games need this version together.
 
 Server owners:
 - Every line of the server log and of a game's log starts with `ts=` and the UTC time to the millisecond, so logs from the server and several PCs sort into one timeline.
 - The server console accepts piped input that starts with a UTF-8 byte order mark.
+- The server log is no longer emptied at start: each start adds an `event=server-start` line and goes on at the end of the file.
+- The game's failure conditions are off in the prison a server serves, so an unmanaged riot no longer ends it for everyone, and a world or checkpoint that had already failed starts playable again. `failure_conditions=1` keeps the save's own setting.
 
 ## 0.1.0 (first public test release)
 
