@@ -4,6 +4,11 @@ PrisonMP for Prison Architect
 Multiplayer for Prison Architect through a PrisonMP server. Everyone needs
 the same Prison Architect build from Steam (PrisonMP checks it).
 
+Installed with PrisonMP-Setup? Then join links and HTML pages are ready, and
+what you need is in the Start menu under PrisonMP. Skip step 1 below and the
+part about HTML pages. install.bat and uninstall.bat are only in the zip:
+uninstall in the Windows settings, under Apps.
+
 Join from the server list
 1. Unpack this folder somewhere it can stay and run "PrisonMP Launcher.exe"
    once. It sets up prisonmp:// links for your Windows user.
@@ -14,16 +19,17 @@ Join from the server list
 If you move this folder, run "PrisonMP Launcher.exe" again.
 
 Host (runs the server and the world)
-1. Run install.bat and choose h. It asks whether players need a password or
-   anyone can join, creates server.conf and points your game at your server.
-   To switch later, see "Password or open" in docs\hosting.md.
-2. Run start-server.bat and keep that window open. It prints the password
-   if there is one.
+1. Run start-server.bat ("Set up and start my server" in the Start menu).
+   The first time it asks whether players need a password or anyone can join,
+   and creates server.conf. To switch later, see "Password or open" in
+   docs\hosting.md.
+2. Keep that window open. It prints the password if there is one.
 3. Forward UDP port 27150 on your router to this PC (or use a LAN or VPN).
 4. To appear in the server list, set public_listing=1 in server.conf and
    restart the server.
-5. Launch Prison Architect from Steam. Your game joins the server's prison
-   like everyone else's; nobody hosts in the game. The server starts with
+5. Join it yourself: "Join my server" in the Start menu, or Windows+R and
+   prisonmp://127.0.0.1:27150. Your game joins the server's prison like
+   everyone else's; nobody hosts in the game. The server starts with
    a clean Medium prison (worlds\default.prison), saves it every 5 minutes
    and when it stops, and continues from that save on the next start.
    To play another prison, set world= in server.conf to its .prison file
@@ -32,7 +38,8 @@ Host (runs the server and the world)
    (failure_conditions=1 in server.conf keeps the prison's own setting).
 6. Game modes and tools are resources. The resources folder has samples:
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
-   warden_tablet (a tablet page on F6; players need the NUI download),
+   warden_tablet (a tablet page on F6; players with the zip need the NUI
+   download),
    world_rules and hello (the one docs\resource-guide.md builds). Turn them
    on in server.conf, for example resources=quiet_shift,warden_tablet, and
    restart the server. To write your own, start with
@@ -48,20 +55,24 @@ Host (runs the server and the world)
    in your browser. It only listens on this PC (127.0.0.1:40120).
 
 Friends without the server list
+Press Windows+R and enter prisonmp:// and the host's address, for example
+prisonmp://203.0.113.7:27150. The launcher asks for the password if there is
+one. Or, with the zip:
 1. Run install.bat, choose j, and enter the host's address and password.
    If the server has no password, just press Enter.
 2. Launch Prison Architect from Steam after the host's server is running.
-   The game joins on its own.
+   The game joins on its own, every time, until you run uninstall.bat.
 
-HTML pages (optional)
+HTML pages (optional, only for the zip)
 Some servers show HTML pages (a tablet, menus). They need the separate
 PrisonMP NUI download (the -nui.zip from the same release, about
 175 MB). Unpack it into this folder so its prisonmp_nui folder sits next
 to "PrisonMP Launcher.exe", then run the launcher or install.bat again.
-Both say whether HTML pages are on. While a page has the keyboard, the game ignores your keys; Esc or
-the page's own Close button gives them back.
+Both say whether HTML pages are on.
 
 In game
+- While an HTML page has the keyboard, the game ignores your keys; Esc or the
+  page's own Close button gives them back.
 - Press Enter to chat, Enter again to send, Esc to cancel. Chat and join
   and leave notices show at the left edge of the game window.
 - Your name is your Steam name. The server shows "Name (2)" when two
@@ -88,17 +99,19 @@ Something not working?
 - docs\troubleshooting.md has the usual causes: Windows and antivirus
   warnings, the game build, Join doing nothing, servers that do not answer,
   port forwarding.
-- To report a problem, run collect-logs.bat. It puts one zip with your last
+- To report a problem, run collect-logs.bat ("Collect logs for a report" in
+  the Start menu). It puts one zip with your last
   logs on your Desktop, without passwords, keys or addresses, and sends
   nothing. Attach it at https://github.com/msk-one/PrisonMP/issues
 
-Play stock again: close the game and run uninstall.bat. It restores the
+Play stock again: close the game and uninstall PrisonMP in the Windows
+settings, or run uninstall.bat if you use the zip. That restores the
 game files, removes prisonmp.ini, turns off prisonmp:// links and puts
 back any of your own mods a crashed session left set aside.
 
 Notes
 - The programs are not code signed, so Windows may warn when you start them
   (More info, then Run anyway). SHA256SUMS in the release has the checksums
-  of the zips.
+  of the downloads.
 - Logs: the server's are in the logs folder here, the game's and the
   launcher's in %LOCALAPPDATA%\PrisonMP\logs.

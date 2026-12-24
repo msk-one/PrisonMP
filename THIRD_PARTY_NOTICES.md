@@ -161,7 +161,7 @@ jloup@gzip.org          madler@alumni.caltech.edu
 
 ## Chromium Embedded Framework 156.0.34 (NUI host only)
 
-The optional NUI download (prisonmp_nui) links the CEF wrapper and ships the runtime files of CEF's minimal Windows distribution, unmodified: Chromium 156.0.8078.129 with ANGLE, SwiftShader, the Vulkan loader and the DirectX shader compiler, and Microsoft's redistributable d3dcompiler_47.dll. The notices of Chromium and everything in it, FFmpeg included, are in the CREDITS.html shipped beside prisonmp_nui.exe.
+The page host in the installer and the optional NUI download (prisonmp_nui) links the CEF wrapper and ships the runtime files of CEF's minimal Windows distribution, unmodified: Chromium 156.0.8078.129 with ANGLE, SwiftShader, the Vulkan loader and the DirectX shader compiler, and Microsoft's redistributable d3dcompiler_47.dll. The notices of Chromium and everything in it, FFmpeg included, are in the CREDITS.html shipped beside prisonmp_nui.exe.
 
 Sources: https://github.com/chromiumembedded/cef.git at 69a489b1dd77e5af1f2523665120b4f882cd39d6 and https://chromium.googlesource.com/chromium/src.git at 1a2e4e6fe632976b81792a677a258fff32de7c05 (tag 156.0.8078.129).
 
