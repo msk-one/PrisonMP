@@ -4,6 +4,7 @@
 #include "prisonmp/crypto.h"
 #include "prisonmp/mod_sync.h"
 #include "prisonmp/protocol.h"
+#include "prisonmp/version.h"
 #include "server_query_client.h"
 
 #include <enet/enet.h>
@@ -153,8 +154,8 @@ struct Session {
             info.maxPlayers, (info.flags & kServerInfoPassword) ? 1u : 0u, info.protocolVersion, info.buildId, rtt);
         if (info.protocolVersion != kProtocolVersion || info.buildId != kBuildId) {
             return Fail("This server runs a different PrisonMP version (protocol " +
-                        std::to_string(info.protocolVersion) + ", this launcher " + std::to_string(kProtocolVersion) +
-                        "). Update PrisonMP or pick another server.");
+                        std::to_string(info.protocolVersion) + "). This launcher is " + kVersion + " (protocol " +
+                        std::to_string(kProtocolVersion) + "). Update PrisonMP or pick another server.");
         }
         if (info.players >= info.maxPlayers) {
             return Fail("The server " + info.name + " is full.");
@@ -295,6 +296,7 @@ std::string RestorePlayerMods(const fs::path& modsDir) {
 
 int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
     Session session{platform, Log(platform.DataDir())};
+    session.log("event=launcher-start version=%s protocol=%u", kVersion, static_cast<unsigned>(kProtocolVersion));
     for (const auto& arg : args) {
         session.dryRun = session.dryRun || arg == "--dry-run";
     }
@@ -384,7 +386,7 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         session.log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
         const bool nuiOn = nui == "installed" || nui == "up-to-date" || nui == "earlier";
         if (!session.dryRun) {
-            platform.ShowInfo(std::string("PrisonMP is ready. Pick a server on hub.prison.mp and press Join.\n\n") +
+            platform.ShowInfo(std::string("PrisonMP ") + kVersion + " is ready. Pick a server on hub.prison.mp and press Join.\n\n" +
                               (nuiOn             ? std::string("HTML pages (NUI) are on.")
                                : nui == "failed" ? "HTML pages (NUI) could not be set up (" + nuiError +
                                                        "). Close Prison Architect and run the launcher again."

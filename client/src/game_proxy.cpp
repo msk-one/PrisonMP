@@ -52,6 +52,7 @@
 #include "prisonmp/script_json.h"
 #include "prisonmp/simulator_eval.h"
 #include "prisonmp/stock_save.h"
+#include "prisonmp/version.h"
 #include "prisonmp/world_directory.h"
 
 // Compile-time half of the wiring/signature regression gate (the unit test
@@ -3477,7 +3478,8 @@ void WireAdapterDependencies() {
 DWORD __stdcall TraceThread(void*) {
     AsyncLogger logger;
     g_logger = &logger;
-    Postf("event=trace-start pid=%lu tid=%lu", GetCurrentProcessId(), GetCurrentThreadId());
+    Postf("event=trace-start pid=%lu tid=%lu version=%s protocol=%u", GetCurrentProcessId(), GetCurrentThreadId(),
+          prisonmp::kVersion, static_cast<unsigned>(prisonmp::kProtocolVersion));
     prisonmp::game_mods::SetLogger(&ModLog);
     const std::string hash = HashCurrentExecutable();
     Postf("event=executable-hash value=%s", hash.c_str());

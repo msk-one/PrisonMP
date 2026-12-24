@@ -61,6 +61,7 @@ if (Test-Path "$nui\prisonmp_nui.exe") {
     Copy-Item "$nui\locales\en-US*.pak" "$nuiStage\locales"
     Copy-Item "$cefRoot\CREDITS.html" $nuiStage
     Copy-Item "$cefRoot\LICENSE.txt" "$nuiStage\CEF_LICENSE.txt"
+    foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') { Copy-Item (Join-Path $root $file) $nuiStage }
     $nuiZip = Join-Path $root "out\$Name-nui.zip"
     if (Test-Path $nuiZip) { Remove-Item -Force $nuiZip }
     Compress-Archive -Path $nuiStage -DestinationPath $nuiZip

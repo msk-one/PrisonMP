@@ -7,6 +7,7 @@
 #include "prisonmp/script_json.h"
 #include "prisonmp/stock_rpc_policy.h"
 #include "prisonmp/stock_save.h"
+#include "prisonmp/version.h"
 #include "prisonmp/workshop.h"
 
 #include <algorithm>
@@ -544,8 +545,8 @@ Server::Server(ServerCommandLine command, std::vector<ResourcePackage> packages,
 #else
     const long pid = static_cast<long>(getpid());
 #endif
-    Logf("event=server-start pid=%ld protocol=%u build=%u", pid, static_cast<unsigned>(kProtocolVersion),
-         static_cast<unsigned>(kBuildId));
+    Logf("event=server-start pid=%ld protocol=%u build=%u version=%s", pid, static_cast<unsigned>(kProtocolVersion),
+         static_cast<unsigned>(kBuildId), kVersion);
 }
 
 void Server::LogNotes(const std::vector<std::string>& notes) {
@@ -3671,7 +3672,7 @@ std::string Server::AdminStateJson() const {
     return "{\"server\":{\"name\":" + JsonString(command_.config.serverName) +
            ",\"port\":" + std::to_string(command_.config.listenPort) +
            ",\"maxPlayers\":" + std::to_string(command_.config.maxPlayers) +
-           ",\"protocol\":" + std::to_string(kProtocolVersion) +
+           ",\"version\":" + JsonString(kVersion) + ",\"protocol\":" + std::to_string(kProtocolVersion) +
            ",\"uptimeSeconds\":" + std::to_string((CurrentTimeMs() - startedMs_) / 1000) +
            ",\"world\":" + JsonString(world_.Loaded() ? world_.path.filename().u8string() : std::string("none")) +
            ",\"checkpoints\":" + std::to_string(checkpointsSaved_) + ",\"speed\":" + std::to_string(serverSpeed_) +

@@ -120,7 +120,7 @@ input:focus { outline: none; border-color: var(--accent); }
     var minutes = Math.floor(server.uptimeSeconds / 60);
     document.getElementById('facts').textContent = state.players.length + ' / ' + server.maxPlayers + ' players, port ' +
       server.port + ', up ' + Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm, world ' + server.world +
-      ', checkpoints ' + server.checkpoints + ', protocol ' + server.protocol;
+      ', checkpoints ' + server.checkpoints + ', PrisonMP ' + server.version + ' (protocol ' + server.protocol + ')';
     var speedButton = function (s) {
       return el('button', { 'class': server.speed === s ? 'on' : '', text: s + 'x', onclick: function () { run('speed ' + s); } });
     };
