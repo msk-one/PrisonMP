@@ -40,6 +40,7 @@
 #include "game_watch.h"
 #include "game_mods.h"
 #include "game_resources.h"
+#include "transport_worker.h"
 #include "game_runtime.h"
 #include "game_session.h"
 #include "game_snapshot.h"
@@ -159,7 +160,7 @@ std::atomic<uint64_t> g_receivedGameplay{0};   // gameplay msgs from the server
 // the server's in each sync probe. ENet worker only; reset per transport.
 prisonmp::StreamDigest g_gameplayStream;
 std::atomic<uint64_t> g_queuedStockSends{0};   // QueuedSend hook (game side)
-std::atomic<uint64_t> g_actualStockSends{0};   // PhotonSend hook (queue thread)
+std::atomic<uint64_t> g_actualStockSends{0};   // transport worker sends
 prisonmp::OutboundGameplayQueue g_gameplayOutbound{4096, 16u << 20};
 
 // RPC 96 GameSpeedChange (RPC<int>, docs/rpc-catalog.md): speed values travel
@@ -468,9 +469,9 @@ using RoomCallbackFn = void(__fastcall*)(void*, const prisonmp::StockRoomResult*
 using ManagerResetFn = void(__fastcall*)(void*);
 using ManagerJoinTransitionFn = void(__fastcall*)(void*, const void*, const void*, const void*);
 // Interface worker allocator/start (PhotonInterfaceNew vtable slot 4,
-// 0x125CD0): (rawInterface, address-string pointer, unused). The stock caller
-// passes a std::string*; we pass a local loopback string so any stock
-// connection attempt stays on localhost.
+// 0x125CD0): (rawInterface, address-string pointer, unused). The only code
+// that builds the stock Photon interface thread and its online client; a
+// PrisonMP game refuses it.
 using InterfaceWorkerInitFn = void(__fastcall*)(void*, const void*, void*);
 
 SendFn g_queuedSend = nullptr;
@@ -1136,7 +1137,7 @@ void RegisterCustomRpc(void* rawInterface) {
     Postf("event=custom-rpc-registered id=144 raw-interface=%p receive-interface=%p", rawInterface, g_receiveInterface.load());
 }
 
-void EnsureStandaloneWorker(void* manager);
+void InstallTransportWorker(void* manager);
 
 // Captures the manager after its original constructor (or first stock
 // host/join action) and registers custom RPC 144 against its raw interface.
@@ -1152,53 +1153,12 @@ void EnsureManagerCaptured(void* manager) {
         RegisterCustomRpc(*reinterpret_cast<void**>(static_cast<uint8_t*>(manager) + 0x10));
     }
     if (g_options.mode == prisonmp::StandaloneMode::Connect) {
-        EnsureStandaloneWorker(manager);
+        InstallTransportWorker(manager);
     }
 }
 
 std::atomic<bool> g_workerReady = false;
-prisonmp::WorkerInitOnce g_workerInitOnce;
 prisonmp::ReconnectTestSchedule g_reconnectTestSchedule;
-
-// Starts the interface receive worker for --prisonmp-connect on the game
-// thread (manager construction). Without it the receive dispatcher's
-// wrong-thread enqueue is never pumped and the BeginManagedJoin control never
-// reaches the RPC 144 callback. Idempotent: the original allocator is invoked
-// at most once and only while the raw worker pointer (+0x118) is null. The
-// loopback address keeps any stock connection attempt on localhost.
-void EnsureStandaloneWorker(void* manager) {
-    void* rawInterface = manager ? *reinterpret_cast<void**>(static_cast<uint8_t*>(manager) + 0x10) : nullptr;
-    void* worker = rawInterface ? *reinterpret_cast<void**>(static_cast<uint8_t*>(rawInterface) + 0x118) : nullptr;
-    const auto decision = g_workerInitOnce.Next(rawInterface, worker, true);
-    switch (decision) {
-    case prisonmp::WorkerInitDecision::Skip:
-        return;
-    case prisonmp::WorkerInitDecision::AlreadyInitialized:
-        g_workerReady = true;
-        Postf("event=standalone-worker-present worker=%p tid=%lu", worker, GetCurrentThreadId());
-        return;
-    case prisonmp::WorkerInitDecision::NotReady:
-        Postf("event=standalone-worker-init-skipped reason=%s tid=%lu",
-              rawInterface ? "allocator-unavailable-or-repeat" : "no-raw-interface", GetCurrentThreadId());
-        return;
-    case prisonmp::WorkerInitDecision::Invoke:
-        break;
-    }
-    if (!g_interfaceWorkerInit) {
-        Postf("event=standalone-worker-init-failed reason=no-address tid=%lu", GetCurrentThreadId());
-        return;
-    }
-    const std::string loopback = prisonmp::kStandaloneWorkerLoopbackAddress;
-    Postf("event=standalone-worker-init tid=%lu", GetCurrentThreadId());
-    g_interfaceWorkerInit(rawInterface, &loopback, nullptr);
-    void* started = *reinterpret_cast<void**>(static_cast<uint8_t*>(rawInterface) + 0x118);
-    if (started) {
-        g_workerReady = true;
-        Postf("event=standalone-worker-started worker=%p tid=%lu", started, GetCurrentThreadId());
-    } else {
-        Postf("event=standalone-worker-init-failed reason=still-null tid=%lu", GetCurrentThreadId());
-    }
-}
 
 void SendTestEvent(ENetPeer* server) {
     if (!server || !g_enetAccepted.load() || !g_customRpcRegistered.load() || g_testEventSent.exchange(true)) {
@@ -1323,6 +1283,70 @@ void LogPayload(const char* event, int id, const void* payload, const void* call
     Postf("event=%s id=%d tid=%lu caller=%p payload-valid=%d payload-size=%llu payload-hash=%016llx",
         event, id, GetCurrentThreadId(), caller, summary.valid ? 1 : 0,
         static_cast<unsigned long long>(summary.size), static_cast<unsigned long long>(summary.hash));
+}
+
+using GameStringDestroyFn = void(__fastcall*)(void*);
+GameStringDestroyFn g_gameStringDestroy = nullptr;
+prisonmp::TransportWorker g_transportWorker;
+
+// The transport worker's send slot, on whatever thread the stock interface
+// sends from (the manager's RPC queue thread, or the game thread for direct
+// sends). Each call is one stock event reaching the transport.
+void TransportWorkerForward(int id, const void* options, const void* payload) {
+    g_actualStockSends.fetch_add(1);
+    LogPayload("transport-send", id, payload, _ReturnAddress());
+    if (!StandaloneForwardingActive() || !ForwardStockEvent(id, options, payload)) {
+        Postf("event=transport-send-dropped id=%d tid=%lu", id, GetCurrentThreadId());
+    }
+}
+
+void TransportWorkerDestroyString(void* gameString) {
+    if (g_gameStringDestroy) {
+        g_gameStringDestroy(gameString);
+    }
+}
+
+void TransportWorkerNote(const char* event, size_t slot) {
+    Postf("event=transport-worker-%s slot=%zu tid=%lu", event, slot, GetCurrentThreadId());
+}
+
+// Puts PrisonMP's transport worker into the stock interface's worker slot
+// (+0x118), on the game thread: at manager capture, and again after each
+// session reset, whose stock stop empties the slot. The stock interface
+// sends through it and pumps its game-thread job queue (all inbound
+// traffic: stock events, RPC 144 control, speed) only while the slot is set.
+void InstallTransportWorker(void* manager) {
+    void* rawInterface = manager ? *reinterpret_cast<void**>(static_cast<uint8_t*>(manager) + 0x10) : nullptr;
+    if (!rawInterface || !g_gameStringDestroy) {
+        Postf("event=transport-worker-install-failed reason=%s tid=%lu",
+              rawInterface ? "no-string-destroy" : "no-raw-interface", GetCurrentThreadId());
+        return;
+    }
+    if (g_transportWorker.Installed()) {
+        return;
+    }
+    prisonmp::TransportWorkerCallbacks callbacks;
+    callbacks.forward = &TransportWorkerForward;
+    callbacks.destroyString = &TransportWorkerDestroyString;
+    callbacks.note = &TransportWorkerNote;
+    g_transportWorker.SetCallbacks(callbacks);
+    if (g_transportWorker.Install(rawInterface)) {
+        g_workerReady = true;
+        Postf("event=transport-worker-installed worker=%p tid=%lu", static_cast<void*>(&g_transportWorker),
+              GetCurrentThreadId());
+    } else {
+        Postf("event=transport-worker-install-failed reason=slot-occupied tid=%lu", GetCurrentThreadId());
+    }
+}
+
+// The stock allocator builds the Photon interface thread and its online
+// client. Nothing in a PrisonMP session may start them.
+void __fastcall InterfaceWorkerInitHook(void* rawInterface, const void* address, void* unused) {
+    if (g_runtime.StandaloneSessionEnabled()) {
+        Postf("event=photon-worker-refused tid=%lu", GetCurrentThreadId());
+        return;
+    }
+    g_interfaceWorkerInit(rawInterface, address, unused);
 }
 
 void __fastcall QueuedSendHook(void* self, int id, const void* options, const void* payload) {
@@ -1480,6 +1504,9 @@ void RunManagerReset(const char* when) {
     if (manager && g_managerReset) {
         Postf("event=session-reset when=%s tid=%lu", when, GetCurrentThreadId());
         g_managerReset(manager);
+        if (g_options.mode == prisonmp::StandaloneMode::Connect) {
+            InstallTransportWorker(manager);
+        }
     }
 }
 
@@ -1975,6 +2002,7 @@ bool InstallHooks() {
     ok &= CreateNamedHook("ClientContrabandUpdate", &ClientContrabandUpdateHook, &g_clientContrabandUpdate);
     ok &= CreateNamedHook("CloseMap", &CloseMapHook, &g_closeMap);
     ok &= CreateNamedHook("CanAutosave", &CanAutosaveHook, &g_canAutosave);
+    ok &= CreateNamedHook("InterfaceWorkerInit", &InterfaceWorkerInitHook, &g_interfaceWorkerInit);
     if (ok) {
         for (size_t site = 0; site < kSpeedControlSites.size(); ++site) {
             uintptr_t address = 0;
@@ -2000,7 +2028,7 @@ bool InstallHooks() {
         ok &= ResolveDirectCall("ManagerReset", g_managerReset);
         ok &= ResolveDirectCall("DebugLog", g_debugLog);
         ok &= ResolveDirectCall("Host", g_managerJoinTransition);
-        ok &= ResolveDirectCall("InterfaceWorkerInit", g_interfaceWorkerInit);
+        ok &= ResolveDirectCall("GameStringDestroy", g_gameStringDestroy);
         ok &= ResolveDirectCall("CloseMap", g_closeMapLeaveReturn);
         const uintptr_t shutdownCall =
             reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) + kShutdownCloseMapCall;

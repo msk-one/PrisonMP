@@ -28,7 +28,7 @@ struct StandaloneOptions {
     uint64_t steamId = 0;
 };
 
-// Parses --prisonmp-host, --prisonmp-connect=HOST:PORT, --prisonmp-stock-compat,
+// Parses --prisonmp-host, --prisonmp-connect=HOST:PORT,
 // --prisonmp-password=VALUE, --prisonmp-host-key=VALUE (host mode only),
 // --prisonmp-name=NAME (cleaned, never an error), --prisonmp-steamid=ID (a
 // value that is not a SteamID64 is ignored) and the test-only
@@ -133,32 +133,6 @@ bool ValidateSessionAccept(StockRole pendingRole, uint32_t pendingNonce, const C
 // id. Used by the standalone branch only; the legacy stock-compat path keeps
 // its own behavior.
 bool ValidateStandaloneHelloAccepted(const HelloAccepted& accepted);
-
-enum class WorkerInitDecision : uint8_t {
-    Skip,                // not a standalone-connect client
-    Invoke,              // call the original worker allocator/start now
-    AlreadyInitialized,  // worker pointer already set: never re-allocate
-    NotReady,            // raw interface/worker unavailable: fail closed
-};
-
-// Ordering decision for the standalone interface-worker initialization. The
-// worker pointer is read from the raw interface (+0x118); the original is only
-// invoked while it is null.
-WorkerInitDecision PlanWorkerInit(bool standaloneConnect, const void* rawInterface, const void* workerPointer);
-
-// Called-once guard around PlanWorkerInit: after the first Invoke, later
-// calls report the observed state and never request another invocation.
-class WorkerInitOnce {
-public:
-    WorkerInitDecision Next(const void* rawInterface, const void* workerPointer, bool standaloneConnect);
-
-private:
-    bool attempted_ = false;
-};
-
-// Loopback-only address handed to the stock worker initialization so any
-// stock connection attempt stays on localhost.
-constexpr const char* kStandaloneWorkerLoopbackAddress = "127.0.0.1";
 
 // True only for the actual queue-thread PhotonSend entry: each queued stock
 // send produces both a game-thread and a queue-thread hook entry, and only

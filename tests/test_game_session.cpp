@@ -101,41 +101,9 @@ PRISONMP_TEST(game_session_reconnect_test_schedule_once) {
     Check(!custom.PollDue(61));
 }
 
-PRISONMP_TEST(game_session_worker_init_plan_and_once) {
-    using prisonmp::PlanWorkerInit;
-    using prisonmp::WorkerInitDecision;
-    using prisonmp::WorkerInitOnce;
-
-    const void* raw = reinterpret_cast<const void*>(0x1000);
-    const void* worker = reinterpret_cast<const void*>(0x2000);
-
-    // Not a standalone connect: never invoke.
-    Check(PlanWorkerInit(false, raw, nullptr) == WorkerInitDecision::Skip);
-    // Standalone connect without a raw interface: fail closed.
-    Check(PlanWorkerInit(true, nullptr, nullptr) == WorkerInitDecision::NotReady);
-    // Worker already present: never re-invoke.
-    Check(PlanWorkerInit(true, raw, worker) == WorkerInitDecision::AlreadyInitialized);
-    // Ready to invoke.
-    Check(PlanWorkerInit(true, raw, nullptr) == WorkerInitDecision::Invoke);
-
-    // Called-once: the original is invoked at most once; later calls observe
-    // the worker state instead of re-allocating.
-    WorkerInitOnce once;
-    Check(once.Next(raw, nullptr, true) == WorkerInitDecision::Invoke);
-    Check(once.Next(raw, worker, true) == WorkerInitDecision::AlreadyInitialized);
-    Check(once.Next(raw, nullptr, true) == WorkerInitDecision::NotReady);
-
-    WorkerInitOnce fresh;
-    Check(fresh.Next(raw, worker, true) == WorkerInitDecision::AlreadyInitialized);
-    Check(fresh.Next(nullptr, nullptr, true) == WorkerInitDecision::NotReady);
-    Check(fresh.Next(raw, nullptr, false) == WorkerInitDecision::Skip);
-}
-
 PRISONMP_TEST(game_session_no_begin_join_before_worker_ready) {
     using prisonmp::MaySubmitBeginManagedJoin;
-    using prisonmp::kStandaloneWorkerLoopbackAddress;
 
-    Check(std::string(prisonmp::kStandaloneWorkerLoopbackAddress) == "127.0.0.1");
     // Everything ready except the worker: must not submit.
     Check(!MaySubmitBeginManagedJoin(true, true, false, false));
     // Worker ready but no accepted handshake / no manager / already sent.
@@ -248,11 +216,14 @@ PRISONMP_TEST(game_session_parse_join_secrets) {
     }
 }
 
-PRISONMP_TEST(game_session_parse_stock_compat_mode) {
+// The stock-compat mode ran the game's own online client; it is gone and
+// the flag fails with a clear message instead of an unknown-argument error.
+PRISONMP_TEST(game_session_parse_rejects_stock_compat_mode) {
     StandaloneOptions options;
     std::string error;
-    Check(Parse({"--prisonmp-stock-compat"}, options, error));
-    Check(options.mode == StandaloneMode::StockCompat);
+    Check(!Parse({"--prisonmp-stock-compat"}, options, error));
+    Check(error == "--prisonmp-stock-compat is no longer supported");
+    Check(options.mode == StandaloneMode::None);
 }
 
 PRISONMP_TEST(game_session_parse_reconnect_test_requires_connect) {
@@ -1317,6 +1288,48 @@ std::string ReadSourceFile(const std::string& relativePath) {
     }
     return std::string(std::istreambuf_iterator<char>(in),
                        std::istreambuf_iterator<char>());
+}
+
+// A PrisonMP game never starts the stock Photon interface thread: the proxy
+// puts its own transport worker into the interface's worker slot, refuses
+// the stock worker allocator in a PrisonMP session, and puts its worker back
+// after a session reset (the stock stop deletes whatever sits in the slot).
+PRISONMP_TEST(game_proxy_never_starts_the_stock_photon_worker) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const auto bodyOf = [&source](const std::string& head) {
+        const size_t at = source.find(head);
+        Check(at != std::string::npos);
+        return at == std::string::npos ? std::string() : source.substr(at, source.find("\n}\n", at) - at);
+    };
+    const std::string captured = bodyOf("void EnsureManagerCaptured(void* manager)");
+    Check(captured.find("InstallTransportWorker(") != std::string::npos);
+    Check(captured.find("g_interfaceWorkerInit(") == std::string::npos);
+    Check(source.find("EnsureStandaloneWorker") == std::string::npos);
+    Check(source.find("kStandaloneWorkerLoopbackAddress") == std::string::npos);
+
+    const std::string hook = bodyOf("void __fastcall InterfaceWorkerInitHook(");
+    const size_t refuseAt = hook.find("StandaloneSessionEnabled()");
+    const size_t returnAt = hook.find("return;");
+    const size_t originalAt = hook.find("g_interfaceWorkerInit(");
+    Check(refuseAt != std::string::npos && returnAt != std::string::npos && originalAt != std::string::npos);
+    Check(refuseAt < returnAt && returnAt < originalAt);
+    Check(source.find("CreateNamedHook(\"InterfaceWorkerInit\", &InterfaceWorkerInitHook, &g_interfaceWorkerInit)") !=
+          std::string::npos);
+
+    const std::string reset = bodyOf("void RunManagerReset(const char* when)");
+    const size_t resetAt = reset.find("g_managerReset(manager)");
+    const size_t reinstallAt = reset.find("InstallTransportWorker(");
+    Check(resetAt != std::string::npos && reinstallAt != std::string::npos && resetAt < reinstallAt);
+
+    bool destroyRequired = false;
+    bool initRequired = false;
+    for (const std::string_view name : prisonmp::kRequiredSignatureNames) {
+        destroyRequired = destroyRequired || name == "GameStringDestroy";
+        initRequired = initRequired || name == "InterfaceWorkerInit";
+    }
+    Check(destroyRequired && initRequired);
+    const std::string signatures = ReadSourceFile("shared/include/prisonmp/game_signatures.h");
+    Check(signatures.find("{\"GameStringDestroy\", 0xED220u, ") != std::string::npos);
 }
 
 PRISONMP_TEST(game_proxy_snapshot_control_routed_through_standalone_receive) {

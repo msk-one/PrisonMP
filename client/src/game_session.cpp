@@ -152,7 +152,6 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
 
     bool seenHost = false;
     bool seenConnect = false;
-    bool seenCompat = false;
     bool seenReconnect = false;
     bool seenPassword = false;
     bool seenHostKey = false;
@@ -180,11 +179,8 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
             seenConnect = true;
             connectValue = arg.substr(std::string("--prisonmp-connect=").size());
         } else if (arg == "--prisonmp-stock-compat") {
-            if (seenCompat) {
-                error = "duplicate --prisonmp-stock-compat";
-                return false;
-            }
-            seenCompat = true;
+            error = "--prisonmp-stock-compat is no longer supported";
+            return false;
         } else if (arg == "--prisonmp-reconnect-test") {
             if (seenReconnect) {
                 error = "duplicate --prisonmp-reconnect-test";
@@ -231,7 +227,7 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
         }
     }
 
-    const int modes = (seenHost ? 1 : 0) + (seenConnect ? 1 : 0) + (seenCompat ? 1 : 0);
+    const int modes = (seenHost ? 1 : 0) + (seenConnect ? 1 : 0);
     if (modes > 1) {
         error = "conflicting prisonmp modes";
         return false;
@@ -265,8 +261,6 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
         out.mode = StandaloneMode::Connect;
         out.host = std::move(host);
         out.port = port;
-    } else if (seenCompat) {
-        out.mode = StandaloneMode::StockCompat;
     }
     out.reconnectTest = seenReconnect;
     out.joinPassword = std::move(passwordValue);
@@ -524,33 +518,6 @@ bool ValidateStandaloneHelloAccepted(const HelloAccepted& accepted) {
         return false;
     }
     return true;
-}
-
-WorkerInitDecision PlanWorkerInit(bool standaloneConnect, const void* rawInterface, const void* workerPointer) {
-    if (!standaloneConnect) {
-        return WorkerInitDecision::Skip;
-    }
-    if (rawInterface == nullptr) {
-        return WorkerInitDecision::NotReady;
-    }
-    if (workerPointer != nullptr) {
-        return WorkerInitDecision::AlreadyInitialized;
-    }
-    return WorkerInitDecision::Invoke;
-}
-
-WorkerInitDecision WorkerInitOnce::Next(const void* rawInterface, const void* workerPointer,
-                                        bool standaloneConnect) {
-    const WorkerInitDecision decision = PlanWorkerInit(standaloneConnect, rawInterface, workerPointer);
-    if (!attempted_) {
-        if (decision == WorkerInitDecision::Invoke) {
-            attempted_ = true;
-        }
-        return decision;
-    }
-    // After the single allowed invocation, a still-null worker must not
-    // trigger another allocation attempt.
-    return decision == WorkerInitDecision::Invoke ? WorkerInitDecision::NotReady : decision;
 }
 
 bool MaySubmitBeginManagedJoin(bool enetAccepted, bool managerCaptured, bool workerReady, bool alreadySubmitted) {

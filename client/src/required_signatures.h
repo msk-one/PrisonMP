@@ -50,6 +50,8 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "RawRoomStart",
     "RawRoomJoin",
     "RawSetPlayerName",
+    // Refused in a PrisonMP session: the stock Photon worker is never built.
+    "InterfaceWorkerInit",
     // Observed (hook calls the original): reports the stock desync cause.
     "SynchronisationError",
     // Read-only layout pin for the sampled object count (never called).
@@ -63,7 +65,8 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "CloseMap",
     "DebugLog",
     "RpcStringConstructorCall",
-    "InterfaceWorkerInit",
+    // Frees each send payload the transport worker is handed.
+    "GameStringDestroy",
     // Fixed game speed: the authority check hook and the four speed
     // control call sites it answers false for, and the clock window build
     // that drops the speed buttons.
