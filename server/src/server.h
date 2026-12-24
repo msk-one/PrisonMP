@@ -174,6 +174,8 @@ private:
         uint64_t bytesSent = 0;
         uint32_t filesSent = 0;
         bool done = false;
+        // Chunks were queued and the player has not confirmed all of them.
+        bool undelivered = false;
     };
 
     // One coordinated snapshot: the joiner bound to a transfer, the preserved

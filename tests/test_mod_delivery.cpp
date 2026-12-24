@@ -313,15 +313,13 @@ void ScenarioWorkshop() {
 
 // A mod download over a slow link takes longer than the session deadline. The
 // clock stops while files are moving, so the player still gets in.
-void ScenarioSlowDownloadOutlivesTheDeadline() {
-    Fixture fixture;
-    PrepareMods(fixture, "mods-slow", "mods=alpha\nsession_deadline_seconds=10\n");
+void SlowDownloadOutlivesTheDeadline(Fixture& fixture, const std::string& delayMs) {
     StartServer(fixture);
     prisonmp::test::ChildProcess relay;
     std::string error;
     Check(relay.Start(prisonmp::test::NetemExecutable(),
                       {"--listen-port", std::to_string(kRelayPort), "--upstream-port", std::to_string(kListenPort),
-                       "--delay-ms", "150", "--log-path", (fixture.dir / "netem.log").string()},
+                       "--delay-ms", delayMs, "--log-path", (fixture.dir / "netem.log").string()},
                       fixture.dir / "netem-stdout.log", false, error));
     Check(prisonmp::test::WaitForFileContent(fixture.dir / "netem.log", "event=netem-start", 8000));
     prisonmp::test::ChildProcess player;
@@ -343,6 +341,21 @@ void ScenarioSlowDownloadOutlivesTheDeadline() {
     if (seconds < 12) {
         Fail("the download took only " + std::to_string(seconds) + " s, too short to test the deadline");
     }
+}
+
+void ScenarioSlowDownloadOutlivesTheDeadline() {
+    Fixture fixture;
+    PrepareMods(fixture, "mods-slow", "mods=alpha\nsession_deadline_seconds=10\n");
+    SlowDownloadOutlivesTheDeadline(fixture, "150");
+}
+
+// The server queues a mod this small in one go, so all of the waiting is for
+// data that is queued and not delivered yet.
+void ScenarioQueuedDownloadOutlivesTheDeadline() {
+    Fixture fixture;
+    PrepareMods(fixture, "mods-queued", "mods=Beta Mod\nsession_deadline_seconds=10\n");
+    WriteFile(fixture.mods / "Beta Mod" / "data" / "medium.bin", fixture.big.substr(0, 300 * 1024));
+    SlowDownloadOutlivesTheDeadline(fixture, "1200");
 }
 
 // A mod download costs its address one join, which also covers the session
@@ -370,6 +383,7 @@ void ScenarioModDownloadsCountAsJoins() {
 
 PRISONMP_TEST(mod_delivery_suite) {
     ScenarioModDownloadsCountAsJoins();
+    ScenarioQueuedDownloadOutlivesTheDeadline();
     ScenarioSlowDownloadOutlivesTheDeadline();
     ScenarioStartupValidation();
     ScenarioWorkshop();

@@ -2834,7 +2834,7 @@ void Server::PumpModUploads() {
             Send(client, Channel::Bulk, EncodeModFileChunk(chunk), true);
             upload.offset += take;
             upload.bytesSent += take;
-            client.sessionlessSinceMs = CurrentTimeMs();
+            upload.undelivered = true;
             if (upload.offset == upload.size) {
                 upload.active = false;
                 upload.file.close();
@@ -2845,6 +2845,12 @@ void Server::PumpModUploads() {
             Reject(client, DisconnectReason::Aborted, "a mod file changed on the server");
             it = modUploads_.erase(it);
             continue;
+        }
+        if (upload.undelivered) {
+            client.sessionlessSinceMs = CurrentTimeMs();
+            upload.undelivered = !enet_list_empty(&client.peer->outgoingCommands) ||
+                                 !enet_list_empty(&client.peer->outgoingSendReliableCommands) ||
+                                 !enet_list_empty(&client.peer->sentReliableCommands);
         }
         if (!upload.active && upload.queue.empty() && upload.filesSent != 0 && !upload.done) {
             upload.done = true;
