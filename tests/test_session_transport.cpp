@@ -323,9 +323,9 @@ void ScenarioLogInjectionEscaped() {
     }
 }
 
-// Scenario: with join_password and host_key configured, a host needs both and
-// a player needs the password; a wrong or missing secret is AuthFailed (16)
-// before any resource delivery, and neither secret ever reaches the log.
+// Scenario: with a join password every game needs it; a wrong or missing one is
+// AuthFailed (16) before any resource delivery. The host_key an older
+// server.conf still has is ignored, and neither value ever reaches the log.
 void ScenarioJoinAuthentication() {
     ServerGuard server;
     PrepareServerDir(server, "join-auth", 8, {});
@@ -344,13 +344,7 @@ void ScenarioJoinAuthentication() {
         return args;
     };
     ExpectConnectorRejected(server.dir, "host-no-secrets", hostArgs({}), "reason=16");
-    ExpectConnectorRejected(server.dir, "host-no-key", hostArgs({"--join-password", "letmein-7731"}),
-                            "reason=16");
-    ExpectConnectorRejected(server.dir, "host-wrong-key",
-                            hostArgs({"--join-password", "letmein-7731", "--host-key", "hostkey-0000"}),
-                            "reason=16");
-    ExpectConnectorRejected(server.dir, "host-wrong-password",
-                            hostArgs({"--join-password", "letmein-0000", "--host-key", "hostkey-5519"}),
+    ExpectConnectorRejected(server.dir, "host-wrong-password", hostArgs({"--join-password", "letmein-0000"}),
                             "reason=16");
     Check(prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(server.logPath),
                                            "event=resource-manifest-sent") == 0);
@@ -359,7 +353,7 @@ void ScenarioJoinAuthentication() {
     std::vector<std::string> goodHost = BaseConnectorArgs(14);
     goodHost.insert(goodHost.end(), {"--name", "auth-host", "--standalone-host", "--expect-actor", "1",
                                      "--resource-set-hash", EmptyResourceSetHashHex(), "--join-password",
-                                     "letmein-7731", "--host-key", "hostkey-5519"});
+                                     "letmein-7731"});
     prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", goodHost, hostOut);
     ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
 
@@ -378,9 +372,33 @@ void ScenarioJoinAuthentication() {
     ExpectProcessExit(host, "host", 25000);
     StopServer(server);
     const std::string& log = server.output;
-    Check(prisonmp::test::CountOccurrences(log, "reason=16") >= 5);
+    Check(prisonmp::test::CountOccurrences(log, "reason=16") >= 3);
+    Check(prisonmp::test::CountOccurrences(log, "event=config-ignored key=host_key") == 1);
+    Check(log.find("event=world-missing") == std::string::npos);
     Check(log.find("letmein") == std::string::npos);
     Check(log.find("hostkey") == std::string::npos);
+}
+
+// Scenario: nobody hosts on a public server. The listen host is a spelling of
+// 127.0.0.1 that the server does not take for loopback, so it counts as public
+// and the test still opens no port to the network.
+void ScenarioPublicServerTakesNoHost() {
+    ServerGuard server;
+    PrepareServerDir(server, "public-no-host", 8, {});
+    {
+        std::ofstream config(server.configPath, std::ios::app);
+        config << "join_password=letmein-7731\n";
+    }
+    LaunchServer(server, {"--listen-host", "0x7f.0.0.1"});
+    Check(prisonmp::test::WaitForFileContent(server.logPath, "event=server-listen", 8000));
+    ExpectServerLog(server, "event=world-missing", 5000);
+    std::vector<std::string> host = BaseConnectorArgs(3);
+    host.insert(host.end(), {"--name", "public-host", "--standalone-host", "--expect-reject", "--join-password",
+                             "letmein-7731"});
+    ExpectConnectorRejected(server.dir, "public-host", host, "reason=14");
+    StopServer(server);
+    Check(server.output.find("its owner must set world= in server.conf") != std::string::npos);
+    Check(server.output.find("event=session-assigned") == std::string::npos);
 }
 
 // Scenario: a second host while an active host exists is rejected with
@@ -1172,6 +1190,7 @@ const NamedScenario kSessionScenarios[] = {
     {"log-injection-escaped", ScenarioLogInjectionEscaped},
     {"join-authentication", ScenarioJoinAuthentication},
     {"second-host-conflict", ScenarioSecondHostConflict},
+    {"public-server-takes-no-host", ScenarioPublicServerTakesNoHost},
     {"capacity-rejected", ScenarioCapacityRejected},
     {"wrong-protocol-and-build", ScenarioWrongProtocolAndBuild},
     {"stale-resource-hash-rejected", ScenarioStaleResourceHashRejected},

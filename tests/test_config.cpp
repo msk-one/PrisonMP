@@ -59,7 +59,7 @@ PRISONMP_TEST(config_accepts_full_configuration) {
     Check(config.listenHost == "0.0.0.0");
     Check(config.listenPort == 28000);
     Check(config.maxPlayers == 4);
-    Check(config.joinPassword == "open-sesame" && config.hostKey == "k3y!");
+    Check(config.joinPassword == "open-sesame" && config.hostKeyIgnored);
     Check(config.logPath == "logs/server.log");
     Check(config.resourceRoot == "resources");
     Check(config.resources.size() == 2);
@@ -222,15 +222,39 @@ PRISONMP_TEST(config_rejects_stock_compat_with_a_clear_error) {
     Check(ParseServerConfig("config_version=1\nlisten_host=localhost\n", config, error));
 }
 
-PRISONMP_TEST(config_public_listener_requires_join_password_and_host_key) {
+PRISONMP_TEST(config_public_listener_requires_join_password) {
     const std::string base = "config_version=1\nlisten_host=0.0.0.0\n";
-    Check(FailsWith(base, "requires join_password and host_key"));
-    Check(FailsWith(base + "join_password=abc\n", "requires join_password and host_key"));
-    Check(FailsWith(base + "host_key=abc\n", "requires join_password and host_key"));
-    Check(FailsWith("config_version=1\nlisten_host=203.0.113.7\n", "requires join_password and host_key"));
+    Check(FailsWith(base, "public listen_host requires join_password"));
+    Check(FailsWith(base + "host_key=abc\n", "public listen_host requires join_password"));
+    Check(FailsWith("config_version=1\nlisten_host=203.0.113.7\n", "public listen_host requires join_password"));
     ServerConfig config;
     std::string error;
-    Check(ParseServerConfig(base + "join_password=abc\nhost_key=def\nstock_rpc_policy=enforce\n", config, error));
+    Check(ParseServerConfig(base + "join_password=abc\nstock_rpc_policy=enforce\n", config, error));
+    Check(!config.hostKeyIgnored);
+}
+
+// A server.conf from before still has a host key: it starts, whatever the
+// value is, and the key is reported as ignored.
+PRISONMP_TEST(config_host_key_is_ignored) {
+    for (const std::string& value : {std::string("k7mwhq2n9xbd4rtz"), std::string(), std::string("has space"), std::string(65, 'k')}) {
+        ServerConfig config;
+        std::string error;
+        Check(ParseServerConfig("config_version=1\nlisten_host=0.0.0.0\njoin_password=abc\nhost_key=" + value + "\n", config,
+                                error));
+        Check(config.hostKeyIgnored && config.joinPassword == "abc");
+    }
+}
+
+PRISONMP_TEST(config_knows_loopback_addresses) {
+    ServerConfig config;
+    for (const char* host : {"127.0.0.1", "127.0.0.5", "localhost", "::1"}) {
+        config.listenHost = host;
+        Check(ListensOnLoopback(config));
+    }
+    for (const char* host : {"0.0.0.0", "192.168.1.20", "203.0.113.7", "play.example.org"}) {
+        config.listenHost = host;
+        Check(!ListensOnLoopback(config));
+    }
 }
 
 PRISONMP_TEST(config_stock_rpc_policy_defaults_to_enforce_and_public_requires_enforce) {
@@ -300,8 +324,8 @@ PRISONMP_TEST(config_failure_conditions_default_off) {
 
 PRISONMP_TEST(config_rejects_bad_join_secrets) {
     Check(FailsWith("config_version=1\njoin_password=has space\n", "join_password must be 1-64"));
-    Check(FailsWith("config_version=1\nhost_key=\n", "host_key must be 1-64"));
-    Check(FailsWith("config_version=1\nhost_key=" + std::string(65, 'k') + "\n", "host_key must be 1-64"));
+    Check(FailsWith("config_version=1\njoin_password=\n", "join_password must be 1-64"));
+    Check(FailsWith("config_version=1\njoin_password=" + std::string(65, 'k') + "\n", "join_password must be 1-64"));
 }
 
 PRISONMP_TEST(config_rejects_bad_mode) {

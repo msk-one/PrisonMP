@@ -17,7 +17,7 @@ If you move this folder, run ./prisonmp-launcher again.
 
 Host (runs the server and the world)
 1. Run ./start-server.sh and keep that terminal open. The first run creates
-   server.conf with a join password and a host key and prints the password.
+   server.conf with a join password and prints it.
 2. Open UDP port 27150 in your firewall and router (or use a LAN or VPN).
 3. To appear in the server list, set public_listing=1 in server.conf and
    restart the server.
@@ -36,6 +36,5 @@ Play stock again: ./prisonmp-launcher --uninstall restores the game files and
 turns off prisonmp:// links.
 
 Notes
-- The host key in server.conf only belongs on the host's machine. Never share it.
 - Logs: the server's are in the logs folder here, the launcher's in
   ~/.local/state/prisonmp/logs.

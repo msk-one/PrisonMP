@@ -114,6 +114,10 @@ bool ParseContentMask(std::string_view value, uint32_t& out) {
 
 } // namespace
 
+bool ListensOnLoopback(const ServerConfig& config) {
+    return config.listenHost == "localhost" || config.listenHost == "::1" || config.listenHost.rfind("127.", 0) == 0;
+}
+
 bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& error) {
     ServerConfig config;
     std::set<std::string> seenKeys;
@@ -234,16 +238,17 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 error = LinePrefix(lineNumber) + "unknown mode '" + std::string(value) + "' (expected standalone)";
                 return false;
             }
-        } else if (key == "join_password" || key == "host_key") {
+        } else if (key == "host_key") {
+            config.hostKeyIgnored = true;
+        } else if (key == "join_password") {
             const bool printable = std::all_of(value.begin(), value.end(), [](char c) {
                 return static_cast<unsigned char>(c) > 0x20 && static_cast<unsigned char>(c) < 0x7f;
             });
             if (value.empty() || value.size() > kMaxJoinSecretBytes || !printable) {
-                error = LinePrefix(lineNumber) + std::string(key) +
-                        " must be 1-64 printable characters without spaces";
+                error = LinePrefix(lineNumber) + "join_password must be 1-64 printable characters without spaces";
                 return false;
             }
-            (key == "join_password" ? config.joinPassword : config.hostKey) = std::string(value);
+            config.joinPassword = std::string(value);
         } else if (key == "stock_rpc_policy") {
             if (value == "observe") {
                 config.stockRpcPolicy = StockRpcPolicyMode::Observe;
@@ -442,10 +447,9 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
         error = "missing config_version (expected config_version=1)";
         return false;
     }
-    const bool loopback = config.listenHost == "localhost" || config.listenHost == "::1" ||
-                          config.listenHost.rfind("127.", 0) == 0;
-    if (!loopback && (config.joinPassword.empty() || config.hostKey.empty())) {
-        error = "public listen_host requires join_password and host_key";
+    const bool loopback = ListensOnLoopback(config);
+    if (!loopback && config.joinPassword.empty()) {
+        error = "public listen_host requires join_password";
         return false;
     }
     if (!loopback && config.stockRpcPolicy != StockRpcPolicyMode::Enforce) {

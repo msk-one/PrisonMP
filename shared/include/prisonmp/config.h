@@ -25,7 +25,9 @@ struct ServerConfig {
     uint16_t listenPort = 27150;
     int maxPlayers = 8;
     std::string joinPassword;
-    std::string hostKey;
+    // No game hosts any more, so nothing needs a host key. The old host_key
+    // key is read and ignored so existing server.conf files still start.
+    bool hostKeyIgnored = false;
     StockRpcPolicyMode stockRpcPolicy = StockRpcPolicyMode::Enforce;
     // Seconds between desync probes of every ready client; 0 disables them.
     uint32_t syncCheckSeconds = 15;
@@ -42,8 +44,9 @@ struct ServerConfig {
     AddressLimitSettings addressLimits;
     uint32_t sessionDeadlineSeconds = 120;
     std::string logPath;
-    // The world the server owns: a .prison file loaded at boot. Empty keeps
-    // the player-hosted world.
+    // The world the server owns: a .prison file loaded at boot. A public
+    // server needs one, because no game may host on it. On loopback a test
+    // client may host while it is empty.
     std::string worldPath;
     // 15-bit content (DLC) mask a joiner enables for the world (stock RPC 1).
     uint32_t contentMask = 0;
@@ -87,6 +90,8 @@ struct ServerConfig {
     std::map<std::string, std::map<std::string, std::string>> resourceSettings;
 };
 
+// Whether only this PC can reach the server. Any other listen_host is public.
+bool ListensOnLoopback(const ServerConfig& config);
 bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& error);
 bool LoadServerConfig(const std::filesystem::path& path, ServerConfig& out, std::string& error);
 

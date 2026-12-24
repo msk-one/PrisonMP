@@ -9,10 +9,8 @@ max_players=8
 mode=standalone
 
 # Required for any listen_host other than loopback: 1-64 printable characters,
-# no spaces. Players need the join password. The host key only belongs on the
-# host's PC and proves the world owner; never share it.
+# no spaces. Players need it to join.
 # join_password=
-# host_key=
 
 # Clients may only send the stock RPCs the server expects. enforce is the
 # default and required off loopback; observe only logs (for debugging).

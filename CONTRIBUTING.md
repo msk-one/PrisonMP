@@ -47,7 +47,7 @@ for how the pieces fit together.
   limits.
 - **Warnings are errors** (`/W4 /WX`, `-Wall -Wextra -Werror`) in our code.
 - Never commit game files, saves other than the shipped default world,
-  crash dumps or secrets (join passwords, host keys, tokens, identity
+  crash dumps or secrets (join passwords, tokens, identity
   files).
 
 ## Style

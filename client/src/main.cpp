@@ -96,7 +96,6 @@ struct Options {
     bool handoverRejoin = false; // player: on SimulatorChanged, ask for a new session in place
     uint64_t reconnectToken = 0;
     std::string joinPassword;
-    std::string hostKey;
     // --identity-key PATH (created when missing) and --steam-id N: the
     // identifiers the server sees, as a game sends them.
     std::string identityKeyPath;
@@ -280,8 +279,6 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                 options.expectReject = true;
             } else if (arg == "--join-password" && i + 1 < argc) {
                 options.joinPassword = argv[++i];
-            } else if (arg == "--host-key" && i + 1 < argc) {
-                options.hostKey = argv[++i];
             } else if (arg == "--standalone-host") {
                 options.standaloneHost = true;
             } else if (arg == "--standalone-connect") {
@@ -1928,7 +1925,6 @@ private:
         request.expectedResourceSet = options_.resourceSetHash;
         request.reconnectToken = options_.reconnectToken;
         request.joinPassword = options_.joinPassword;
-        request.hostKey = options_.hostKey;
         request.steamId = options_.steamId;
         if (!options_.identityKeyPath.empty()) {
             prisonmp::IdentityKey key{};

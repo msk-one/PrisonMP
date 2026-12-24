@@ -1419,6 +1419,41 @@ void ScenarioServedWorldJoin() {
     Check(prisonmp::WritePlainTextDirectory(received) == prisonmp::WritePlainTextDirectory(source));
 }
 
+// Scenario: a game that asks to host on a server with a world is told so
+// whatever secrets it sends, and a player still needs the join password.
+void ScenarioHostRefusedBeforeSecrets() {
+    const std::filesystem::path worldDir = prisonmp::test::MakeTestDir("host-refused-source");
+    const std::filesystem::path worldPath = worldDir / "refused.prison";
+    {
+        std::ofstream out(worldPath, std::ios::binary | std::ios::trunc);
+        out << ServedWorldText(3000);
+        Check(out.good());
+    }
+    ServerGuard server;
+    StartRunningServer(server, "host-refused", 8, {},
+                       "sync_check_seconds=0\njoin_password=letmein-7731\nworld=" + worldPath.string() + "\n");
+
+    const auto expectRejected = [&](const std::string& tag, std::vector<std::string> args, const std::string& reason) {
+        args.push_back("--expect-reject");
+        std::filesystem::path out;
+        prisonmp::test::ChildProcess process = StartLongConnector(server.dir, tag, args, out);
+        ExpectProcessExit(process, tag, out, 20000);
+        RequireContains(prisonmp::test::ReadTextFile(out), "reason=" + reason, tag);
+    };
+    std::vector<std::string> wrongPassword = SimHostArgs(10, "host-wrong-password");
+    wrongPassword.insert(wrongPassword.end(), {"--join-password", "letmein-0000"});
+    expectRejected("host-no-password", SimHostArgs(10, "host-no-password"), "10");
+    expectRejected("host-wrong-password", wrongPassword, "10");
+    std::vector<std::string> player = BaseConnectorArgs(10);
+    player.insert(player.end(), {"--name", "player-no-password", "--standalone-connect"});
+    expectRejected("player-no-password", player, "16");
+
+    StopServer(server);
+    Check(prisonmp::test::CountOccurrences(server.output, "this server runs its own world") == 2);
+    RequireAbsent(server.output, "letmein", "server");
+    RequireAbsent(server.output, "event=resource-manifest-sent", "server");
+}
+
 // Scenario: the first player of a server's own world takes actor 1, loads the
 // world from the server like everyone, and is elected the simulator once
 // ready (RoleChanged to Host). The next joiner then takes the coordinated
@@ -2505,6 +2540,7 @@ const NamedScenario kSnapshotScenarios[] = {
     {"checkpoint-refused", ScenarioCheckpointRefused},
     {"checkpoint", ScenarioCheckpoint},
     {"served-world-join", ScenarioServedWorldJoin},
+    {"host-refused-before-secrets", ScenarioHostRefusedBeforeSecrets},
     {"simulator-election", ScenarioSimulatorElection},
     {"coordinated-snapshot-transfer", ScenarioCoordinatedSnapshotTransfer},
     {"no-gameplay-while-loading", ScenarioNoGameplayWhileLoading},

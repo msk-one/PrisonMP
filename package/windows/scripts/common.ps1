@@ -16,16 +16,21 @@ function New-Secret {
     -join ($bytes | ForEach-Object { $alphabet[$_ % $alphabet.Length] })
 }
 
-function Get-ServerConfigValue([string]$Key) {
-    if (-not (Test-Path $ServerConfigPath)) { return $null }
-    foreach ($line in Get-Content -LiteralPath $ServerConfigPath) {
+# The value of a key=value line in $Path, or $null.
+function Get-SettingValue([string]$Path, [string]$Key) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    foreach ($line in Get-Content -LiteralPath $Path) {
         if ($line -match "^\s*$Key\s*=\s*(.+?)\s*$") { return $Matches[1] }
     }
     return $null
 }
 
-# Writes server.conf once, with a fresh join password and host key. A public
-# listener needs both secrets and stock_rpc_policy=enforce.
+function Get-ServerConfigValue([string]$Key) {
+    Get-SettingValue $ServerConfigPath $Key
+}
+
+# Writes server.conf once, with a fresh join password. A public listener needs
+# one, stock_rpc_policy=enforce and a world= to play on.
 function Initialize-ServerConfig {
     if (Test-Path $ServerConfigPath) { return }
     $logs = Join-Path $PackageRoot 'logs'
@@ -38,7 +43,6 @@ function Initialize-ServerConfig {
         'max_players=8',
         'mode=standalone',
         "join_password=$(New-Secret)",
-        "host_key=$(New-Secret)",
         'stock_rpc_policy=enforce',
         '# Seconds between desync probes (0 turns them off). Findings are desync-suspect lines in the log.',
         'sync_check_seconds=15',
