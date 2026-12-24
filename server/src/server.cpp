@@ -31,7 +31,14 @@ namespace prisonmp {
 namespace {
 
 constexpr uint16_t kResourceProtocolVersion = 1;
-constexpr size_t kListenerPeerSlots = 16; // headroom above the 8-player session limit
+// ENet peer slots. One address can hold address_pending_max, eight sessions
+// and kRefusalSlots of them, so it never reaches the end of the table.
+constexpr size_t kListenerPeerSlots = 256;
+// Slots one address may use beyond that for connections being refused; ENet
+// ignores its connect requests past them.
+constexpr size_t kRefusalSlots = 8;
+constexpr uint64_t kHandshakeTimeoutMs = 5000;
+constexpr uint64_t kHandshakeReportMs = 10000;
 // Server query replies across all askers; queries past this are dropped.
 constexpr double kQueryRepliesPerSecond = 50;
 constexpr double kQueryReplyBurst = 100;
@@ -501,6 +508,7 @@ Server::Server(ServerCommandLine command, std::vector<ResourcePackage> packages,
                ModManifest mods, const std::atomic<bool>& stopRequested)
     : command_(std::move(command)),
       stopRequested_(stopRequested),
+      addressLimiter_(command_.config.addressLimits),
       registry_(MakeTokenGenerator(command_.testTokensBase)),
       resources_(std::move(packages)),
       world_(std::move(world)),
@@ -598,6 +606,10 @@ int Server::Run() {
         enet_deinitialize();
         return 1;
     }
+    handshakes_.resize(host_->peerCount);
+    if (command_.config.addressLimits.pendingMax != 0) {
+        host_->duplicatePeers = command_.config.addressLimits.pendingMax + kMaxActorId + kRefusalSlots;
+    }
     g_interceptServer = this;
     host_->intercept = &Server::InterceptDatagram;
     const uint64_t started = CurrentTimeMs();
@@ -607,6 +619,10 @@ int Server::Run() {
          command_.config.maxPlayers, ModeText(command_.config.mode),
          command_.config.joinPassword.empty() ? 0 : 1, command_.config.hostKey.empty() ? 0 : 1,
          serverSpeed_, command_.config.syncCheckSeconds);
+    Logf("event=connection-limits address-pending-max=%u address-connects-per-minute=%u address-joins-per-minute=%u "
+         "session-deadline-seconds=%u",
+         command_.config.addressLimits.pendingMax, command_.config.addressLimits.connectsPerMinute,
+         command_.config.addressLimits.joinsPerMinute, command_.config.sessionDeadlineSeconds);
     if (command_.config.speedControlIgnored) {
         Logf("event=config-ignored key=speed_control reason=speed-is-fixed");
     }
@@ -715,10 +731,9 @@ void Server::HandleEvent(ENetEvent& event) {
             state.address = address;
             state.ipIdentifier = IpIdentifier(ipKey_, state.address);
         }
-        Logf("event=transport-connect transport=%u ip=%s", id,
-             state.ipIdentifier.empty() ? "none" : state.ipIdentifier.c_str());
-        clients_.emplace(id, std::move(state));
+        state.sessionlessSinceMs = state.lastSeen;
         event.peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(id));
+        AdmitTransport(clients_.emplace(id, std::move(state)).first->second);
         break;
     }
     case ENET_EVENT_TYPE_RECEIVE:
@@ -736,6 +751,43 @@ void Server::HandleEvent(ENetEvent& event) {
     default:
         break;
     }
+}
+
+void Server::AdmitTransport(ClientState& client) {
+    const uint16_t id = IdFor(client);
+    size_t pending = 0;
+    for (const auto& [otherId, other] : clients_) {
+        if (otherId != id && other.ipIdentifier == client.ipIdentifier && !other.rejected && !other.stockReady &&
+            SessionFor(other) == nullptr) {
+            ++pending;
+        }
+    }
+    AddressLimit refusedBy = AddressLimit::Pending;
+    if (!addressLimiter_.AdmitConnect(client.ipIdentifier, pending, client.lastSeen, refusedBy)) {
+        client.quiet = true;
+        if (refusedBy == AddressLimit::Pending) {
+            Reject(client, DisconnectReason::ServerFull, "too many connections from your address are waiting to join");
+        } else {
+            Reject(client, DisconnectReason::RateLimited,
+                   "too many connection attempts from your address, try again in a minute");
+        }
+        return;
+    }
+    Logf("event=transport-connect transport=%u ip=%s", id,
+         client.ipIdentifier.empty() ? "none" : client.ipIdentifier.c_str());
+    if (const BanEntry* ban = bans_.Find({client.ipIdentifier})) {
+        Logf("event=ban-refused transport=%u identifier=%s", id, client.ipIdentifier.c_str());
+        Reject(client, DisconnectReason::Banned, "banned: " + ban->reason);
+    }
+}
+
+bool Server::AdmitJoin(ClientState& client) {
+    if (!client.joinAdmitted && !addressLimiter_.AdmitJoin(client.ipIdentifier, CurrentTimeMs())) {
+        Reject(client, DisconnectReason::RateLimited, "too many joins from your address, try again in a minute");
+        return false;
+    }
+    client.joinAdmitted = true;
+    return true;
 }
 
 void Server::OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet) {
@@ -921,21 +973,6 @@ void Server::OnHeartbeat(ClientState& client, const ENetPacket* packet) {
     ack.sentAtMs = heartbeat.sentAtMs;
     ack.serverTimeMs = CurrentTimeMs();
     Send(client, Channel::Control, EncodeHeartbeatAck(ack), false);
-}
-
-bool Server::TokenBucket::Take(double cost, double ratePerSecond, double burst, uint64_t now) {
-    if (!started) {
-        started = true;
-        tokens = burst;
-    } else if (now > lastMs) {
-        tokens = (std::min)(burst, tokens + ratePerSecond * static_cast<double>(now - lastMs) / 1000.0);
-    }
-    lastMs = now;
-    if (tokens < cost) {
-        return false;
-    }
-    tokens -= cost;
-    return true;
 }
 
 void Server::OnCustomEvent(ClientState& client, const ENetPacket* packet) {
@@ -2347,6 +2384,7 @@ void Server::RetryFailedJoin(ClientState& client, DisconnectReason reason) {
     client.authorizationPayload.clear();
     client.handoverPending = true;
     client.handoverEventsDropped = 0;
+    client.joinAdmitted = true;
     BroadcastSessionEnded(ended, reason, transportId);
     BroadcastPresence(PresenceChange::Left, ended.actorId, reason);
 }
@@ -2658,6 +2696,7 @@ void Server::OnSessionRequest(ClientState& client, const ENetPacket* packet) {
     if (!client.modsActive) {
         client.sessionHeldForMods = true;
         client.heldRequest = request;
+        client.sessionlessSinceMs = CurrentTimeMs();
         Logf("event=session-held transport=%u reason=mods", id);
         return;
     }
@@ -2665,7 +2704,11 @@ void Server::OnSessionRequest(ClientState& client, const ENetPacket* packet) {
 }
 
 void Server::ContinueSessionRequest(ClientState& client, const SessionRequest& request) {
+    if (!AdmitJoin(client)) {
+        return;
+    }
     const uint16_t id = IdFor(client);
+    client.sessionlessSinceMs = CurrentTimeMs();
     // The manifest and every client chunk travel on reliable ordered Bulk so
     // chunks can never overtake their manifest. Source text is never logged.
     client.resourcesPending = true;
@@ -2688,6 +2731,9 @@ void Server::OnModFileRequest(ClientState& client, const ENetPacket* packet) {
     }
     if (request.setHash != modSetHash_) {
         Reject(client, DisconnectReason::ModMismatch, "mod file request for another mod set");
+        return;
+    }
+    if (!AdmitJoin(client)) {
         return;
     }
     ModUpload& upload = modUploads_[IdFor(client)];
@@ -2788,6 +2834,7 @@ void Server::PumpModUploads() {
             Send(client, Channel::Bulk, EncodeModFileChunk(chunk), true);
             upload.offset += take;
             upload.bytesSent += take;
+            client.sessionlessSinceMs = CurrentTimeMs();
             if (upload.offset == upload.size) {
                 upload.active = false;
                 upload.file.close();
@@ -2855,6 +2902,7 @@ void Server::AcceptSession(ClientState& client, const SessionRequest& request) {
         return;
     }
     client.sessionId = record.sessionId;
+    client.joinAdmitted = false;
     const bool reclaimed = request.reconnectToken != 0;
     client.awaitingFreshSnapshot = reclaimed && record.role == StockRole::Client;
     Logf("event=%s session=%llu actor=%u role=%s transport=%u",
@@ -3257,6 +3305,7 @@ void Server::HandOverWorld(uint16_t hostTransportId) {
         other.authorizationPayload.clear();
         other.handoverPending = true;
         other.handoverEventsDropped = 0;
+        other.joinAdmitted = true;
         ++players;
     }
     pendingReadies_.clear();
@@ -3285,8 +3334,10 @@ void Server::OnTransportGone(uint16_t transportId, DisconnectReason reason) {
     // stops pinging a dead port.
     enet_peer_disconnect_now(it->second.peer, 0);
     EndClientSession(it->second, reason);
-    Logf("event=transport-disconnect transport=%u reason=%u", transportId,
-         static_cast<uint16_t>(reason));
+    if (!it->second.quiet) {
+        Logf("event=transport-disconnect transport=%u reason=%u", transportId,
+             static_cast<uint16_t>(reason));
+    }
     peerToId_.erase(it->second.peer);
     it->second.peer->data = nullptr;
     modUploads_.erase(transportId);
@@ -3302,9 +3353,14 @@ void Server::CheckTimeouts(uint64_t now) {
         }
     }
     for (const uint16_t id : expired) {
-        Logf("event=transport-timeout transport=%u", id);
+        if (!clients_.at(id).quiet) {
+            Logf("event=transport-timeout transport=%u", id);
+        }
         OnTransportGone(id, DisconnectReason::Timeout);
     }
+    CheckSessionDeadlines(now);
+    CheckHandshakes(now);
+    LogRefusals(now);
     // Snapshot phase timeouts; an expired transfer aborts with its public
     // reason and full cleanup (both paths no-op without an active transfer).
     coordinator_.Tick(now);
@@ -3318,6 +3374,64 @@ void Server::CheckTimeouts(uint64_t now) {
         Logf("event=session-expired session=%llu actor=%u", record.sessionId,
              record.actorId);
     }
+}
+
+void Server::CheckSessionDeadlines(uint64_t now) {
+    const uint32_t seconds = command_.config.sessionDeadlineSeconds;
+    if (seconds == 0 || command_.config.mode != ServerMode::Standalone) {
+        return;
+    }
+    for (auto& [id, client] : clients_) {
+        if (SessionFor(client) != nullptr) {
+            client.sessionlessSinceMs = now;
+        } else if (!client.rejected && now > client.sessionlessSinceMs + seconds * 1000ull) {
+            Logf("event=session-deadline transport=%u ip=%s", id,
+                 client.ipIdentifier.empty() ? "none" : client.ipIdentifier.c_str());
+            Reject(client, DisconnectReason::Timeout, "no session within " + std::to_string(seconds) + " seconds");
+        }
+    }
+}
+
+void Server::CheckHandshakes(uint64_t now) {
+    for (size_t slot = 0; slot < handshakes_.size(); ++slot) {
+        ENetPeer& peer = host_->peers[slot];
+        Handshake& handshake = handshakes_[slot];
+        if (peer.state != ENET_PEER_STATE_ACKNOWLEDGING_CONNECT) {
+            handshake = Handshake{};
+        } else if (handshake.sinceMs == 0 || handshake.connectId != peer.connectID) {
+            handshake.connectId = peer.connectID;
+            handshake.sinceMs = now;
+        } else if (now >= handshake.sinceMs + kHandshakeTimeoutMs) {
+            char address[64] = {};
+            const bool named = enet_address_get_host_ip(&peer.address, address, sizeof(address)) == 0;
+            ++expiredHandshakes_[named ? IpIdentifier(ipKey_, address) : std::string("none")];
+            enet_peer_reset(&peer);
+            handshake = Handshake{};
+        }
+    }
+}
+
+void Server::LogRefusals(uint64_t now) {
+    for (const AddressRefusals& refusals : addressLimiter_.Report(now)) {
+        Logf("event=address-limited ip=%s limit=%s max=%u refused=%u",
+             refusals.identifier.empty() ? "none" : refusals.identifier.c_str(), AddressLimitName(refusals.limit),
+             addressLimiter_.Maximum(refusals.limit), refusals.refused);
+    }
+    if (expiredHandshakes_.empty() || now < handshakesLoggedMs_ + kHandshakeReportMs) {
+        return;
+    }
+    // Handshakes that never finish may carry a forged address, so this is one
+    // line with the address seen most, not a line for each.
+    uint32_t count = 0;
+    auto most = expiredHandshakes_.begin();
+    for (auto it = expiredHandshakes_.begin(); it != expiredHandshakes_.end(); ++it) {
+        count += it->second;
+        most = it->second > most->second ? it : most;
+    }
+    Logf("event=handshakes-expired count=%u addresses=%zu most=%s", count, expiredHandshakes_.size(),
+         most->first.c_str());
+    expiredHandshakes_.clear();
+    handshakesLoggedMs_ = now;
 }
 
 void Server::BroadcastSessionEnded(const SessionRecord& record, DisconnectReason reason,
@@ -3366,8 +3480,10 @@ void Server::Send(const ClientState& client, Channel channel,
 
 void Server::Reject(ClientState& client, DisconnectReason reason, const std::string& message) {
     const uint16_t id = IdFor(client);
-    Logf("event=reject transport=%u reason=%u message=%s", id,
-         static_cast<uint16_t>(reason), message.c_str());
+    if (!client.quiet) {
+        Logf("event=reject transport=%u reason=%u message=%s", id,
+             static_cast<uint16_t>(reason), message.c_str());
+    }
     Disconnect disconnect;
     disconnect.clientId = id;
     disconnect.reason = reason;
@@ -3598,7 +3714,8 @@ void Server::RunConsoleLine(const std::string& rawLine) {
     case OperatorCommandKind::Kick:
     case OperatorCommandKind::Ban: {
         const bool ban = command.kind == OperatorCommandKind::Ban;
-        if (!RemovePlayer(command.actor, command.text, ban, "console", error)) {
+        if (!(command.identifier.empty() ? RemovePlayer(command.actor, command.text, ban, "console", error)
+                                         : BanIdentifier(command.identifier, command.text, "console", error))) {
             Logf("event=console-error error=%s", error.c_str());
         }
         return;
@@ -4203,6 +4320,11 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
         case OperatorCommandKind::Kick:
         case OperatorCommandKind::Ban: {
             const bool ban = command.kind == OperatorCommandKind::Ban;
+            if (!command.identifier.empty()) {
+                ok = BanIdentifier(command.identifier, command.text, by, error);
+                done = "Banned " + command.identifier + ".";
+                break;
+            }
             ok = RemovePlayer(command.actor, command.text, ban, by, error);
             done = std::string(ban ? "Banned" : "Kicked") + " player " + std::to_string(command.actor) + ".";
             break;
@@ -4300,18 +4422,8 @@ bool Server::RemovePlayer(uint16_t actor, const std::string& reason, bool ban, c
                 error = "player " + std::to_string(actor) + " has no identifier to ban";
                 return false;
             }
-            const uint64_t now = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-                    .count());
-            for (const std::string& identifier : client.identifiers) {
-                if (!bans_.Add(identifier, now, reason, error)) {
-                    return false;
-                }
-                Logf("event=banned identifier=%s by=%s reason=%s", identifier.c_str(), by.c_str(), reason.c_str());
-            }
-            std::string saveError;
-            if (!bans_.Save(saveError)) {
-                Logf("event=bans-save-failed error=%s", saveError.c_str());
+            if (!AddBans(client.identifiers, reason, by, error)) {
+                return false;
             }
         }
         Logf("event=player-removed actor=%u name=%s by=%s ban=%d reason=%s", actor, client.displayName.c_str(),
@@ -4322,6 +4434,40 @@ bool Server::RemovePlayer(uint16_t actor, const std::string& reason, bool ban, c
     }
     error = "no player " + std::to_string(actor);
     return false;
+}
+
+bool Server::AddBans(const std::vector<std::string>& identifiers, const std::string& reason, const std::string& by,
+                     std::string& error) {
+    const uint64_t now = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count());
+    for (const std::string& identifier : identifiers) {
+        if (!bans_.Add(identifier, now, reason, error)) {
+            return false;
+        }
+        Logf("event=banned identifier=%s by=%s reason=%s", identifier.c_str(), by.c_str(), reason.c_str());
+    }
+    std::string saveError;
+    if (!bans_.Save(saveError)) {
+        Logf("event=bans-save-failed error=%s", saveError.c_str());
+    }
+    return true;
+}
+
+bool Server::BanIdentifier(const std::string& identifier, const std::string& reason, const std::string& by,
+                           std::string& error) {
+    if (!AddBans({identifier}, reason, by, error)) {
+        return false;
+    }
+    for (auto& [id, client] : clients_) {
+        const bool has = client.ipIdentifier == identifier ||
+                         std::find(client.identifiers.begin(), client.identifiers.end(), identifier) !=
+                             client.identifiers.end();
+        if (has && !client.rejected) {
+            Reject(client, DisconnectReason::Banned, "banned: " + reason);
+        }
+    }
+    return true;
 }
 
 bool Server::LoadAccess() {

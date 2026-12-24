@@ -1999,7 +1999,15 @@ PRISONMP_TEST(game_proxy_idle_transport_reconnects_and_join_timeout_runs_without
     const size_t connectAt = loop.find("case ENET_EVENT_TYPE_CONNECT:");
     Check(connectAt != std::string::npos);
     const std::string connect = loop.substr(connectAt, loop.find("break;", connectAt) - connectAt);
-    Check(connect.find("idleReconnect.Reset();") != std::string::npos);
+    // The delays start over once the server accepts the hello, not when the
+    // transport connects: a game refused as it connects backs off.
+    Check(connect.find("idleReconnect.Reset();") == std::string::npos);
+    const size_t receiveAt = loop.find("HandleStandaloneReceive(event);");
+    const size_t acceptedAt = loop.find("if (g_enetAccepted.load()) {", receiveAt);
+    const size_t resetAt = loop.find("idleReconnect.Reset();");
+    Check(receiveAt != std::string::npos && acceptedAt != std::string::npos && resetAt != std::string::npos);
+    Check(receiveAt < acceptedAt && acceptedAt < resetAt);
+    Check(resetAt < loop.find("HandleLegacyReceive(event)"));
     const size_t serviceAt = loop.find("enet_host_service(");
     const size_t tickAt = loop.find("g_adapter->Tick(");
     Check(serviceAt != std::string::npos && tickAt != std::string::npos && tickAt > serviceAt);

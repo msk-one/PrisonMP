@@ -46,7 +46,8 @@ sequenceDiagram
    missing, enables exactly that set for this run and reports it active
    ([mods.md](mods.md)). The server holds the session until then.
 3. **Session request.** Join password (and host key for a host), the
-   player's `license:` proof and claimed SteamID. Bans are checked here.
+   player's `license:` proof and claimed SteamID. Bans are checked here
+   (`ip:` bans already when the game connects).
 4. **Resources.** Client scripts and HTML files arrive in hashed chunks;
    the game verifies the set before it says ready.
 5. **World.** The game receives the prison through the stock save stream,

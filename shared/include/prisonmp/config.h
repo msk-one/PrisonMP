@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prisonmp/access_control.h"
+#include "prisonmp/address_limits.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -42,6 +43,10 @@ struct ServerConfig {
     // own listen port to check it before listing it.
     bool publicListing = false;
     std::string masterServer = "hub.prison.mp:27160";
+    // What one address may do before its players hold sessions, and how long
+    // a connection may stay without one. 0 turns a limit off.
+    AddressLimitSettings addressLimits;
+    uint32_t sessionDeadlineSeconds = 120;
     std::string logPath;
     // The world the server owns: a .prison file loaded at boot. Empty keeps
     // the player-hosted world.

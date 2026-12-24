@@ -20,7 +20,8 @@ for how the pieces fit together.
 - **Slow suites** (snapshots, handover, soak) for changes to snapshots,
   checkpoints, handover or transport: drop `-LE slow`.
 - One scenario of the snapshot suite:
-  `PRISONMP_SCENARIO=NAME build/bin/Release/prisonmp_integration.exe snapshot_transport_suite`.
+  `PRISONMP_SCENARIO=NAME build/bin/Release/prisonmp_integration.exe snapshot_transport_suite`
+  (`session_transport_suite` takes it too).
 - New behavior comes with a test. Unit tests live in `tests/test_*.cpp`
   and register with `PRISONMP_TEST(name)`.
 

@@ -38,6 +38,8 @@ struct OperatorCommand {
     std::string text;
     // kick and ban: the actor; text holds the reason (a default when none).
     uint16_t actor = 0;
+    // ban: an identifier instead of an actor, for someone not in the room.
+    std::string identifier;
     // add_ace, remove_ace, add_principal, remove_principal.
     AceCommand ace;
     // speed: 1 or 2.
@@ -47,7 +49,7 @@ struct OperatorCommand {
 // Exact grammar: "status", "players", "quit", "world", "checkpoint", "start|stop|restart
 // NAME" with single spaces, "say TEXT" where TEXT follows the chat text
 // rules, or "world save PATH" (PATH in text, 1-260 printable bytes). Admin:
-// "kick ACTOR [REASON]", "ban ACTOR [REASON]", "unban IDENTIFIER", "bans",
+// "kick ACTOR [REASON]", "ban ACTOR|IDENTIFIER [REASON]", "unban IDENTIFIER", "bans",
 // "aces", "speed 1|2" and the ACE lines of access_control.h.
 // Surrounding whitespace and a trailing CR are ignored.
 bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::string& error);

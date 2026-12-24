@@ -64,6 +64,7 @@ add_library(prisonmp_shared STATIC
     shared/src/protocol.cpp
     shared/src/script_value.cpp
     shared/src/access_control.cpp
+    shared/src/address_limits.cpp
     shared/src/crypto.cpp
     shared/src/config.cpp
     shared/src/session_registry.cpp
@@ -184,6 +185,7 @@ if(BUILD_TESTING)
         tests/test_support.cpp
         tests/test_crypto.cpp
         tests/test_config.cpp
+        tests/test_address_limits.cpp
         tests/test_log_time.cpp
         tests/test_protocol.cpp
         tests/test_protocol_fuzz.cpp

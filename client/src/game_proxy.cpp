@@ -3082,7 +3082,6 @@ void RunEnetClient() {
                 prisonmp::game_mods::OnTransportConnected();
                 enet_peer_timeout(event.peer, 0, 0, 0);
                 g_gameplayStream = prisonmp::StreamDigest{};
-                idleReconnect.Reset();
                 server = event.peer;
                 g_serverPeer = server;
                 g_enetAccepted = false;
@@ -3100,6 +3099,12 @@ void RunEnetClient() {
                 if (event.packet->data && event.packet->dataLength > 0 && event.packet->dataLength <= prisonmp::kMaxPacketBytes) {
                     if (standalone) {
                         HandleStandaloneReceive(event);
+                        // Only an accepted hello starts the delays over: a
+                        // server that refuses this game as it connects is
+                        // asked less and less often.
+                        if (g_enetAccepted.load()) {
+                            idleReconnect.Reset();
+                        }
                     } else if (HandleLegacyReceive(event)) {
                         server = nullptr;
                         g_serverPeer = nullptr;

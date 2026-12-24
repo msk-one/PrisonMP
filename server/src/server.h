@@ -1,5 +1,6 @@
 #pragma once
 
+#include "prisonmp/address_limits.h"
 #include "prisonmp/config.h"
 #include "prisonmp/mod_sync.h"
 #include "prisonmp/protocol.h"
@@ -8,6 +9,7 @@
 #include "prisonmp/simulator_eval.h"
 #include "prisonmp/snapshot_coordinator.h"
 #include "prisonmp/sync_check.h"
+#include "prisonmp/token_bucket.h"
 #include "admin_web.h"
 #include "operator_console.h"
 #include "resource_manager.h"
@@ -79,14 +81,6 @@ public:
     int Run();
 
 private:
-    // Refills at a fixed rate up to a burst; starts full.
-    struct TokenBucket {
-        double tokens = 0;
-        uint64_t lastMs = 0;
-        bool started = false;
-        bool Take(double cost, double ratePerSecond, double burst, uint64_t now);
-    };
-
     struct ClientState {
         ENetPeer* peer = nullptr;
         bool ready = false;
@@ -157,6 +151,15 @@ private:
         // players command and the admin panel, never written to the log.
         std::string address;
         std::string ipIdentifier;
+        // Refused by an address limit as it connected. Its lines are summed
+        // up in event=address-limited, so a flood cannot fill the log.
+        bool quiet = false;
+        // Counted against the address's join budget, or free because the
+        // server itself asked for the rejoin. Covers this connection's mod
+        // files and its next session.
+        bool joinAdmitted = false;
+        // When this connection last held a session or got closer to one.
+        uint64_t sessionlessSinceMs = 0;
     };
 
     // Mod files a client asked for, streamed on Bulk a few chunks at a time
@@ -233,6 +236,17 @@ private:
 
     void Logf(const char* format, ...);
     void HandleEvent(ENetEvent& event);
+    // Refuses a new transport whose address is over a limit or banned.
+    void AdmitTransport(ClientState& client);
+    // Takes one join from the address's budget; rejects the client and
+    // returns false when it is used up.
+    bool AdmitJoin(ClientState& client);
+    // Drops connections that hold no session for sessionDeadlineSeconds.
+    void CheckSessionDeadlines(uint64_t now);
+    // Frees the slots of peers that never finish ENet's handshake. ENet
+    // reports no event for them and would keep each for half a minute.
+    void CheckHandshakes(uint64_t now);
+    void LogRefusals(uint64_t now);
     void OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet);
     void OnHello(ClientState& client, const ENetPacket* packet);
     void OnHeartbeat(ClientState& client, const ENetPacket* packet);
@@ -343,6 +357,12 @@ private:
     // "console" or a resource name. False when no such player.
     bool RemovePlayer(uint16_t actor, const std::string& reason, bool ban, const std::string& by,
                       std::string& error);
+    // Adds the identifiers to the ban list and saves it.
+    bool AddBans(const std::vector<std::string>& identifiers, const std::string& reason, const std::string& by,
+                 std::string& error);
+    // Bans one identifier and drops every connection that has it.
+    bool BanIdentifier(const std::string& identifier, const std::string& reason, const std::string& by,
+                       std::string& error);
     bool LoadAccess();
     void LogSyncFindings(const std::vector<SyncFinding>& findings);
     // Connectionless server query (launcher, master) and master heartbeat,
@@ -416,6 +436,16 @@ private:
     std::map<uint16_t, ClientState> clients_;
     std::map<ENetPeer*, uint16_t> peerToId_;
     uint16_t nextClientId_ = 2;
+    AddressLimiter addressLimiter_;
+    // By ENet peer slot: the handshake in progress there and since when.
+    struct Handshake {
+        uint32_t connectId = 0;
+        uint64_t sinceMs = 0;
+    };
+    std::vector<Handshake> handshakes_;
+    // Handshakes dropped since the last log line, by ip: identifier.
+    std::map<std::string, uint32_t> expiredHandshakes_;
+    uint64_t handshakesLoggedMs_ = 0;
     SessionRegistry registry_;
     ResourceManager resources_;
     AccessControl access_;

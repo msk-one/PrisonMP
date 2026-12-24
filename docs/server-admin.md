@@ -58,6 +58,7 @@ On the console:
 players
 kick 2 calm down
 ban 3 griefing the yard
+ban ip:5d0c... flooding
 bans
 unban steam:76561197960287930
 ```
@@ -65,7 +66,9 @@ unban steam:76561197960287930
 A ban covers every identifier the player had, the `ip:` one included, so
 it also stops a new identity from the same address. If that hits
 someone else behind the same router, `unban ip:...` lifts just that
-part. Bans are kept in
+part. For someone who is not in the room, ban an identifier from the log
+instead of an actor: every connection that has it ends at once, and an `ip:`
+ban refuses new ones as soon as they connect. Bans are kept in
 `bans.txt` (`bans_path=` in server.conf), one
 `IDENTIFIER UNIX_SECONDS REASON` line each, and a banned player is refused
 with the reason. The server's id is kept in `server.identity`
@@ -92,7 +95,7 @@ Admins can type these in the game's chat; each needs `command.<name>`
 /speed 1|2
 /say TEXT
 /kick ACTOR [REASON]
-/ban ACTOR [REASON]
+/ban ACTOR [REASON], /ban IDENTIFIER [REASON]
 /unban IDENTIFIER
 /checkpoint
 /start NAME, /stop NAME, /restart NAME

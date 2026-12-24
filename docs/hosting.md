@@ -81,7 +81,7 @@ the `command.speed` permission.
 | `checkpoint` | save the live prison now |
 | `world` / `world save PATH` | describe the world / write it to a `.prison` file |
 | `start NAME`, `stop NAME`, `restart NAME` | control a resource |
-| `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
+| `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `ban IDENTIFIER [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
 | `add_ace`, `remove_ace`, `add_principal`, `remove_principal`, `aces` | permissions until restart |
 | `quit` | final checkpoint and stop |
 
@@ -105,6 +105,7 @@ so a typo stops the server instead of being ignored.
 | `sync_check_seconds` | `15` | desync probe interval, 0-3600, 0 off |
 | `public_listing` | `0` | `1` lists the server on the hub |
 | `master_server` | `hub.prison.mp:27160` | the list server |
+| `address_pending_max`, `address_connects_per_minute`, `address_joins_per_minute`, `session_deadline_seconds` | `16`, `120`, `8`, `120` | what one address may do before it holds a session ([connection limits](#connection-limits)) |
 | `world` | none | the `.prison` the server owns |
 | `content_mask` | `0` | DLC content a joiner must enable, a 15-bit mask |
 | `failure_conditions` | `0` | `1` keeps the world's own failure conditions; `0` switches them off and brings a failed prison back |
@@ -125,6 +126,52 @@ so a typo stops the server instead of being ignored.
 | `admin_web` | off | `HOST:PORT` of the web panel, such as `127.0.0.1:40120` |
 | `admin_token_path` | `admin.token` | the panel's login token |
 | `add_ace`, `add_principal` | | permission lines ([server-admin.md](server-admin.md)) |
+
+## Connection limits
+
+These keep one address from blocking a public server. Players who are in the
+room never count, and a full room of eight behind one router stays far
+below every default, also when all eight rejoin at once after a restart.
+Leave them alone unless the log tells you otherwise.
+
+| Key | Default | Range | Limits, for one address |
+|---|---|---|---|
+| `address_pending_max` | `16` | 8-64 | open connections without a session: games starting up, downloading mods or back in their own prison |
+| `address_connects_per_minute` | `120` | 30-6000 | connection attempts; a minute's worth may come at once |
+| `address_joins_per_minute` | `8` | 2-600 | joins, each of which sends the resources and the world, or mod files; five minutes' worth (40) may come at once |
+| `session_deadline_seconds` | `120` | 10-3600 | how long a connection may stay without a session; downloading mod files from the server stops the clock |
+
+`0` turns a limit off. The server prints the values it runs with at start
+(`event=connection-limits`). A handover, or a world load that failed, makes
+the server ask games to join again; those joins are free.
+
+If all your players reach the server through one tunnel or proxy, it sees a
+single address for everyone. Eight players still fit; raise the limits if
+the log shows them being refused.
+
+What a limit looks like in the log:
+
+```
+event=address-limited ip=ip:5d0c... limit=address_pending_max max=16 refused=24
+event=session-deadline transport=31 ip=ip:5d0c...
+event=handshakes-expired count=60 addresses=1 most=ip:5d0c...
+```
+
+- `address-limited`: that address hit the limit named by its key, and
+  `refused` connections were turned away since the last such line. There is
+  at most one line per address and limit every 10 seconds. The refused
+  game is told "server full" for `address_pending_max` and "rate limited"
+  for the other two.
+- `session-deadline`: a connection was dropped because it held no session
+  for too long. One of these every two minutes from an address is normal:
+  a game that left for its own prison stays connected and comes back.
+- `handshakes-expired`: connection attempts that never finished. Their
+  address can be forged, so do not ban on this line alone.
+
+To keep an address out, copy its `ip:` identifier from the line and type
+`ban ip:5d0c... flooding` on the console. Its connections end at once and new
+ones are refused as they connect. A banned address is not told apart from
+someone else behind the same router.
 
 ## Files to back up
 

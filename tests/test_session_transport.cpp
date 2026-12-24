@@ -937,6 +937,242 @@ void ScenarioPresenceAndChat() {
     Check(hostLog.find("event=chat-result received=6 expected=6") != std::string::npos);
 }
 
+// Abusive clients connect from this address, players from kListenHost, so on
+// one PC they are two addresses to the server.
+constexpr const char* kAbuserAddress = "127.0.0.2";
+
+std::vector<std::string> AbuserArgs(uint32_t seconds, const std::vector<std::string>& mode) {
+    std::vector<std::string> args = BaseConnectorArgs(seconds);
+    args.insert(args.end(), {"--name", "abuser", "--bind", kAbuserAddress});
+    args.insert(args.end(), mode.begin(), mode.end());
+    return args;
+}
+
+// The number after key= in a connector's summary line, 0 when it is absent.
+uint32_t SummaryValue(const std::string& output, const std::string& key) {
+    const size_t line = output.find("-summary ");
+    const size_t at = line == std::string::npos ? line : output.find(" " + key + "=", line);
+    return at == std::string::npos ? 0 : static_cast<uint32_t>(std::stoul(output.substr(at + key.size() + 2)));
+}
+
+// A server with a host and players 2 to last connected from one address.
+struct Room {
+    ServerGuard server;
+    std::vector<prisonmp::test::ChildProcess> players;
+
+    void Join(int actor, uint32_t seconds) {
+        std::vector<std::string> args = BaseConnectorArgs(seconds);
+        args.insert(args.end(), {"--name", "player-" + std::to_string(actor), "--expect-actor", std::to_string(actor),
+                                 actor == 1 ? "--standalone-host" : "--standalone-connect"});
+        std::filesystem::path out;
+        players.push_back(StartLongConnector(server.dir, "player" + std::to_string(actor), args, out));
+        ExpectServerLog(server, "event=session-assigned session=" + std::to_string(actor) + " actor=" +
+                                    std::to_string(actor), 10000);
+        if (actor == 1) {
+            ExpectServerLog(server, "event=session-ready session=1 actor=1", 10000);
+        }
+    }
+
+    // Every player stayed connected for its whole window and left on its own.
+    void ExpectUndisturbed() {
+        for (size_t i = 0; i < players.size(); ++i) {
+            ExpectProcessExit(players[i], "player" + std::to_string(i + 1), 60000);
+        }
+        StopServer(server);
+        Check(server.output.find("event=transport-timeout") == std::string::npos);
+        Check(server.output.find(kAbuserAddress) == std::string::npos);
+    }
+};
+
+// Scenario: one address opens 40 connections and only sends heartbeats. It
+// gets 16 of them, the rest are refused as ServerFull, and players from
+// another address still fill the room, while the server answers queries. The
+// log names the address by its ip: identifier only.
+void ScenarioSquattersKeepNobodyOut() {
+    Room room;
+    StartRunningServer(room.server, "squatters", 8, {});
+    room.Join(1, 24);
+    room.Join(2, 23);
+    std::filesystem::path squatOut;
+    prisonmp::test::ChildProcess squat =
+        StartLongConnector(room.server.dir, "squat", AbuserArgs(12, {"--squat", "40"}), squatOut);
+    ExpectServerLog(room.server, "event=hello-accepted transport=17 name=abuser", 10000);
+    for (int actor = 3; actor <= 8; ++actor) {
+        room.Join(actor, 14);
+    }
+    ConnectorRun query = ExpectConnectorOk(room.server.dir, "query",
+                                           {"--host", kListenHost, "--port", std::to_string(g_listenPort), "--query"});
+    Check(query.output.find("players=8 max=8") != std::string::npos);
+    ExpectProcessExit(squat, "squat", 20000);
+    room.ExpectUndisturbed();
+    const std::string summary = prisonmp::test::ReadTextFile(squatOut);
+    if (SummaryValue(summary, "accepted") != 16 || SummaryValue(summary, "open") != 16 ||
+        SummaryValue(summary, "reason-9") == 0) {
+        Fail("unexpected squat result:\n" + Tail(summary));
+    }
+    Check(room.server.output.find("event=address-limited ip=ip:") != std::string::npos);
+    Check(room.server.output.find("limit=address_pending_max max=16 refused=") != std::string::npos);
+}
+
+// Scenario: one address sends 100 connect requests and never answers the
+// server. Those half-open handshakes take transport slots too; players from
+// another address still get in at once, and the server drops them and says so.
+void ScenarioHalfOpenConnectionsKeepNobodyOut() {
+    Room room;
+    StartRunningServer(room.server, "half-open", 8, {});
+    room.Join(1, 20);
+    std::filesystem::path halfOpenOut;
+    prisonmp::test::ChildProcess halfOpen =
+        StartLongConnector(room.server.dir, "half-open", AbuserArgs(10, {"--squat", "100", "--half-open"}), halfOpenOut);
+    ExpectOutput(halfOpenOut, "event=half-open-sent count=100", 5000, "half-open");
+    for (int actor = 2; actor <= 8; ++actor) {
+        room.Join(actor, 14);
+    }
+    ExpectServerLog(room.server, "event=handshakes-expired count=", 15000);
+    ExpectProcessExit(halfOpen, "half-open", 20000);
+    room.ExpectUndisturbed();
+}
+
+// Scenario: connections that never ask for a session are dropped with Timeout
+// after session_deadline_seconds; a player in a session is not, however long
+// it stays.
+void ScenarioSessionDeadline() {
+    Room room;
+    PrepareServerDir(room.server, "session-deadline", 8, {});
+    {
+        std::ofstream config(room.server.configPath, std::ios::app);
+        config << "session_deadline_seconds=10\n";
+    }
+    LaunchServer(room.server, {});
+    ExpectServerLog(room.server, "event=server-listen", 8000);
+    room.Join(1, 20);
+    room.Join(2, 19);
+    ConnectorRun squat = ExpectConnectorOk(room.server.dir, "squat", AbuserArgs(15, {"--squat", "2"}));
+    if (SummaryValue(squat.output, "accepted") != 2 || SummaryValue(squat.output, "open") != 0 ||
+        SummaryValue(squat.output, "reason-5") != 2) {
+        Fail("unexpected squat result:\n" + Tail(squat.output));
+    }
+    room.ExpectUndisturbed();
+    Check(prisonmp::test::CountOccurrences(room.server.output, "event=session-deadline ") == 2);
+    Check(room.server.output.find("message=no session within 10 seconds") != std::string::npos);
+}
+
+// Scenario: one address connects over and over. Past its budget it is refused
+// as RateLimited, and a player from another address joins as usual.
+void ScenarioReconnectFlood() {
+    Room room;
+    StartRunningServer(room.server, "reconnect-flood", 8, {});
+    room.Join(1, 40);
+    room.Join(2, 39);
+    ConnectorRun flood =
+        ExpectConnectorOk(room.server.dir, "flood", AbuserArgs(30, {"--reconnect-rounds", "200"}));
+    const uint32_t accepted = SummaryValue(flood.output, "accepted");
+    const uint32_t allowed = 120 + SummaryValue(flood.output, "ms") * 2 / 1000 + 1;
+    if (accepted < 120 || accepted > allowed || SummaryValue(flood.output, "reason-7") == 0) {
+        Fail("unexpected reconnect result, allowed " + std::to_string(allowed) + ":\n" + Tail(flood.output));
+    }
+    room.Join(3, 5);
+    room.ExpectUndisturbed();
+    Check(room.server.output.find("limit=address_connects_per_minute max=120 refused=") != std::string::npos);
+}
+
+// Scenario: one client joins, leaves and reclaims its session on one
+// connection without a pause. Every round sends it the resources again, so
+// past the address's join budget it is refused as RateLimited; a player from
+// another address joins as usual.
+void ScenarioJoinFlood() {
+    Room room;
+    StartRunningServer(room.server, "join-flood", 8, {});
+    room.Join(1, 30);
+    std::vector<std::string> args =
+        AbuserArgs(20, {"--standalone-connect", "--join-rounds", "200", "--expect-reject"});
+    ConnectorRun flood = ExpectConnectorRejected(room.server.dir, "flood", args, "reason=7");
+    const size_t joins = prisonmp::test::CountOccurrences(flood.output, "event=session-accepted");
+    if (joins < 40 || joins > 44) {
+        Fail("the abuser joined " + std::to_string(joins) + " times:\n" + Tail(flood.output));
+    }
+    std::vector<std::string> player = BaseConnectorArgs(4);
+    player.insert(player.end(), {"--name", "player", "--standalone-connect", "--expect-actor", "3"});
+    ExpectConnectorOk(room.server.dir, "player", player);
+    room.ExpectUndisturbed();
+    Check(prisonmp::test::CountOccurrences(room.server.output, "event=resource-manifest-sent") == joins + 2);
+    Check(room.server.output.find("limit=address_joins_per_minute max=8 refused=1") != std::string::npos);
+}
+
+// Scenario: a full room behind one address comes back three times in a row,
+// as after a server restart, all eight at once, while eight more games at the
+// same address sit in their menu with an open connection. Nobody is refused.
+void ScenarioFullRoomRejoinsFromOneAddress() {
+    ServerGuard server;
+    StartRunningServer(server, "one-address", 8, {}, {"--test-reconnect-grace-ms", "200"});
+    std::vector<std::string> idleArgs = BaseConnectorArgs(30);
+    idleArgs.insert(idleArgs.end(), {"--name", "idle", "--squat", "8"});
+    std::filesystem::path idleOut;
+    prisonmp::test::ChildProcess idle = StartLongConnector(server.dir, "idle", idleArgs, idleOut);
+    ExpectServerLog(server, "event=hello-accepted transport=9 name=idle", 10000);
+    for (int wave = 0; wave < 3; ++wave) {
+        const std::string suffix = "-" + std::to_string(wave);
+        std::vector<std::string> hostArgs = BaseConnectorArgs(6);
+        hostArgs.insert(hostArgs.end(), {"--name", "host", "--standalone-host", "--expect-actor", "1"});
+        std::filesystem::path out;
+        std::vector<prisonmp::test::ChildProcess> games;
+        const size_t before = prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(server.logPath),
+                                                               "event=session-ready");
+        games.push_back(StartLongConnector(server.dir, "host" + suffix, hostArgs, out));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(server.logPath), "event=session-ready") ==
+               before) {
+            Check(std::chrono::steady_clock::now() < deadline);
+            ::Sleep(20);
+        }
+        for (int player = 2; player <= 8; ++player) {
+            std::vector<std::string> args = BaseConnectorArgs(3);
+            args.insert(args.end(), {"--name", "game-" + std::to_string(player), "--standalone-connect"});
+            games.push_back(StartLongConnector(server.dir, "game" + std::to_string(player) + suffix, args, out));
+        }
+        for (size_t i = games.size(); i-- > 0;) {
+            ExpectProcessExit(games[i], "game" + std::to_string(i + 1) + suffix, 20000);
+        }
+        ::Sleep(1500); // the host's reservation runs out
+    }
+    idle.Terminate();
+    StopServer(server);
+    Check(prisonmp::test::CountOccurrences(server.output, "event=session-assigned") == 24);
+    Check(server.output.find("event=reject") == std::string::npos);
+    Check(server.output.find("event=address-limited") == std::string::npos);
+}
+
+// Scenario: the operator bans an address by the ip: identifier the log shows.
+// Its open connections end at once and new ones are refused as Banned, before
+// they are sent anything; players from another address are not touched.
+void ScenarioBanByIpIdentifier() {
+    Room room;
+    PrepareServerDir(room.server, "ban-ip", 8, {});
+    {
+        std::ofstream config(room.server.configPath, std::ios::app);
+        config << "bans_path=" << (room.server.dir / "bans.txt").string() << "\n";
+    }
+    LaunchServer(room.server, {});
+    ExpectServerLog(room.server, "event=server-listen", 8000);
+    room.Join(1, 16);
+    std::filesystem::path squatOut;
+    prisonmp::test::ChildProcess squat =
+        StartLongConnector(room.server.dir, "squat", AbuserArgs(6, {"--squat", "3"}), squatOut);
+    ExpectServerLog(room.server, "event=hello-accepted transport=5 name=abuser", 10000);
+    const std::string log = prisonmp::test::ReadTextFile(room.server.logPath);
+    const std::string marker = "event=transport-connect transport=5 ip=";
+    const size_t at = log.find(marker);
+    Check(at != std::string::npos);
+    const std::string identifier = log.substr(at + marker.size(), 43);
+    SendLine(room.server, "ban " + identifier + " squatting");
+    ExpectServerLog(room.server, "event=banned identifier=" + identifier + " by=console reason=squatting", 5000);
+    ExpectProcessExit(squat, "squat", 15000);
+    Check(SummaryValue(prisonmp::test::ReadTextFile(squatOut), "reason-20") == 3);
+    ConnectorRun again = ExpectConnectorOk(room.server.dir, "again", AbuserArgs(3, {"--squat", "2"}));
+    Check(SummaryValue(again.output, "accepted") == 0 && SummaryValue(again.output, "reason-20") == 2);
+    room.ExpectUndisturbed();
+}
+
 struct NamedScenario {
     const char* name;
     void (*run)();
@@ -962,13 +1198,26 @@ const NamedScenario kSessionScenarios[] = {
     {"grace-expiry", ScenarioGraceExpiryAndFreshProcess},
     {"server-query-and-listing", ScenarioServerQueryAndListing},
     {"presence-and-chat", ScenarioPresenceAndChat},
+    {"squatters-keep-nobody-out", ScenarioSquattersKeepNobodyOut},
+    {"half-open-connections-keep-nobody-out", ScenarioHalfOpenConnectionsKeepNobodyOut},
+    {"session-deadline", ScenarioSessionDeadline},
+    {"reconnect-flood", ScenarioReconnectFlood},
+    {"join-flood", ScenarioJoinFlood},
+    {"full-room-rejoins-from-one-address", ScenarioFullRoomRejoinsFromOneAddress},
+    {"ban-by-ip-identifier", ScenarioBanByIpIdentifier},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so
 // CTest can run the shards side by side.
 void RunSessionScenarios(size_t shard, size_t shards) {
     g_listenPort = static_cast<uint16_t>(shards == 1 ? 27151 : 27181 + shard);
+    // PRISONMP_SCENARIO=NAME runs only that scenario (when iterating on one).
+    char only[64] = {};
+    const DWORD onlyLength = ::GetEnvironmentVariableA("PRISONMP_SCENARIO", only, sizeof(only));
     for (size_t i = shard; i < std::size(kSessionScenarios); i += shards) {
+        if (onlyLength > 0 && onlyLength < sizeof(only) && kSessionScenarios[i].name != std::string(only)) {
+            continue;
+        }
         const auto started = std::chrono::steady_clock::now();
         kSessionScenarios[i].run();
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
