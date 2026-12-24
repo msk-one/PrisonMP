@@ -63,11 +63,13 @@ jobs:
         run: cmake --build build-nui --config Release --target prisonmp_nui --parallel
       - name: Package
         shell: pwsh
-        run: ./tools/package.ps1 -Name "PrisonMP-${{ (github.ref_type == 'tag' || inputs.release_dry_run) && steps.version.outputs.version || github.sha }}-windows-x64" -RequireNui
+        run: ./tools/package.ps1 -Name "PrisonMP-${{ (github.ref_type == 'tag' || inputs.release_dry_run) && steps.version.outputs.version || github.sha }}-windows-x64" -RequireNui -RequireInstaller
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: out/*.zip
+          path: |
+            out/*.zip
+            out/*.exe
           compression-level: 0
           retention-days: 14
 
@@ -88,13 +90,13 @@ jobs:
           pattern: "windows"
           merge-multiple: true
       - name: Checksums
-        run: cd dist && sha256sum *.zip > SHA256SUMS
+        run: cd dist && sha256sum *.exe *.zip > SHA256SUMS
       - name: Check
         run: |
           cd dist
           ls -l
-          test "$(ls *.zip | wc -l)" -eq 2
-          ls "PrisonMP-$VERSION-windows-x64.zip" "PrisonMP-$VERSION-windows-x64-nui.zip"
+          test "$(ls *.exe *.zip | wc -l)" -eq 3
+          ls "PrisonMP-Setup-$VERSION.exe" "PrisonMP-$VERSION-windows-x64.zip" "PrisonMP-$VERSION-windows-x64-nui.zip"
           sha256sum -c SHA256SUMS
           test -s "../docs/releases/$VERSION.md"
       - name: Publish
