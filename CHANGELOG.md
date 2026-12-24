@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Multiplayer:
+- PrisonMP now provides the game's network interface itself, so none of the game's online client code is built in a session. A game started without PrisonMP keeps its stock online client.
+- Game messages that arrived just before you left a server are dropped instead of reaching the prison you load next.
+
+Server owners:
+- `mode=stock_compat` in server.conf and `--mode stock_compat` are no longer supported, and the server stops with an error that says so. Remove the line or set `mode=standalone`.
+- Several servers started at once in one folder no longer fail with "malformed secret file": the first one creates each secret file and the others use it.
+
 ## 0.1.0
 
 The first public release.
