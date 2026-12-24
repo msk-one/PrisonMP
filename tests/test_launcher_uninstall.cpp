@@ -25,8 +25,8 @@ namespace fs = std::filesystem;
 class FakePlatform : public prisonmp::launcher::Platform {
 public:
     explicit FakePlatform(fs::path base) : base_(std::move(base)) {}
-    void ShowError(const std::string&) override {}
-    void ShowInfo(const std::string&) override {}
+    void ShowError(const std::string&) override { ++dialogs; }
+    void ShowInfo(const std::string&) override { ++dialogs; }
     bool PromptPassword(const std::string&, std::string&) override { return false; }
     fs::path PromptGameDir() override { return {}; }
     std::vector<fs::path> GameDirCandidates() override { return {base_ / "game"}; }
@@ -40,6 +40,7 @@ public:
     fs::path GameModsDir() override { return base_ / "profile" / "mods"; }
 
     bool running = false;
+    int dialogs = 0;
 
 private:
     fs::path base_;
@@ -95,6 +96,40 @@ PRISONMP_TEST(launcher_uninstall_restores_player_mods_left_by_a_killed_game) {
     // Nothing to do the second time, and no profile is fine too.
     Check(prisonmp::launcher::RestorePlayerMods(mods).empty());
     Check(prisonmp::launcher::RestorePlayerMods({}).empty());
+    fs::remove_all(base, ec);
+}
+
+// The Windows installer asks before it touches anything, uninstalls without the
+// launcher's own dialogs and shows its own.
+PRISONMP_TEST(launcher_quiet_uninstall_for_the_installer) {
+    const fs::path base = fs::temp_directory_path() / ("prisonmp-uninstall-quiet-" + std::to_string(PRISONMP_GETPID()));
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    Write(base / "game" / "Prison Architect64.exe", "");
+    Write(base / "game" / "prisonmp.ini", "mode=connect\n");
+    Write(base / "data" / "identity.key", "key");
+    Write(base / "data" / "nui" / "prisonmp_nui.exe", "host");
+    FakePlatform platform(base);
+
+    platform.running = true;
+    Check(prisonmp::launcher::RunLauncher(platform, {"--game-running"}) == 2);
+    Check(fs::exists(base / "game" / "prisonmp.ini") && fs::exists(base / "data" / "nui" / "prisonmp_nui.exe"));
+    platform.running = false;
+    Check(prisonmp::launcher::RunLauncher(platform, {"--game-running"}) == 0);
+    Check(fs::exists(base / "game" / "prisonmp.ini"));
+
+    Check(prisonmp::launcher::RunLauncher(platform, {"--uninstall", "--quiet"}) == 0);
+    Check(!fs::exists(base / "game" / "prisonmp.ini"));
+    Check(!fs::exists(base / "data" / "nui"));
+    Check(Read(base / "data" / "identity.key") == "key");
+    Check(platform.dialogs == 0);
+
+    Check(prisonmp::launcher::RunLauncher(platform, {"--quiet", "--no-such-option"}) == 1);
+    Check(prisonmp::launcher::RunLauncher(platform, {"--register", "--quiet"}) == 0);
+    Check(platform.dialogs == 0);
+    // Without --quiet a player who runs the launcher still sees the result.
+    Check(prisonmp::launcher::RunLauncher(platform, {"--uninstall"}) == 0);
+    Check(platform.dialogs == 1);
     fs::remove_all(base, ec);
 }
 
