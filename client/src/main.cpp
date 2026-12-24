@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "game_resources.h"
+#include "game_session.h"
 #include "game_snapshot.h"
 #include "prisonmp/crypto.h"
 #include "prisonmp/fuzz_corpus.h"
@@ -245,6 +246,11 @@ struct Options {
     bool halfOpen = false;
     uint32_t reconnectRounds = 0;
     uint32_t joinRounds = 0;
+    // A game that starts slowly, driven by the session adapter the real game
+    // uses: it reports its mods and asks to join after loadMs, and its game
+    // thread does nothing before joinMs. 0 is off.
+    uint32_t slowGameLoadMs = 0;
+    uint32_t slowGameJoinMs = 0;
 };
 
 bool ParseOptions(int argc, char** argv, Options& options) {
@@ -630,6 +636,13 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                 options.bindHost = argv[++i];
             } else if (arg == "--half-open") {
                 options.halfOpen = true;
+            } else if ((arg == "--slow-game-load-ms" || arg == "--slow-game-join-ms") && i + 1 < argc) {
+                uint32_t& target = arg == "--slow-game-load-ms" ? options.slowGameLoadMs : options.slowGameJoinMs;
+                if (!ParseUnsigned(std::string_view(argv[i + 1]), target) || target == 0) {
+                    std::cerr << "invalid value for: " << arg << '\n';
+                    return false;
+                }
+                ++i;
             } else if ((arg == "--squat" || arg == "--reconnect-rounds" || arg == "--join-rounds") && i + 1 < argc) {
                 uint32_t& target = arg == "--squat"              ? options.squat
                                    : arg == "--reconnect-rounds" ? options.reconnectRounds
@@ -2855,7 +2868,167 @@ int RunReconnects(const Options& options, const ENetAddress& address) {
     return 0;
 }
 
-int RunAbuse(const Options& options) {
+// The network loop of the game proxy around the same session adapter, with a
+// game thread that is busy until slowGameJoinMs. Ends with 0 when the server
+// starts to send its world.
+int RunSlowGame(const Options& options, const ENetAddress& address) {
+    ENetHost* host = CreateClientHost(options, 1);
+    if (!host) {
+        std::printf("error=client-host-create\n");
+        return 1;
+    }
+    std::vector<prisonmp::ControlMessage> gameThread;
+    prisonmp::GameRuntime runtime;
+    runtime.Configure(prisonmp::StandaloneMode::Connect, false, {});
+    prisonmp::GameSessionAdapter::Dependencies deps;
+    deps.deliverRoomResult = [](bool, int32_t status, const std::string& message) {
+        std::printf("event=room-callback status=%d message=%s\n", status, message.c_str());
+    };
+    prisonmp::GameSessionAdapter adapter(runtime, std::move(deps));
+    prisonmp::IdleReconnectBackoff reconnect;
+    prisonmp::Sha256Digest modSet{};
+    ENetPeer* server = enet_host_connect(host, &address, 3, 0);
+    bool accepted = false;
+    bool modsReported = false;
+    bool beginSubmitted = false;
+    bool authorized = false;
+    bool world = false;
+    uint16_t clientId = 0;
+    uint32_t sequence = 0;
+    const uint64_t started = prisonmp::CurrentTimeMs();
+    uint64_t nextHeartbeat = started;
+    const auto send = [&](prisonmp::Channel channel, const std::vector<uint8_t>& encoded) {
+        enet_peer_send(server, static_cast<enet_uint8>(channel),
+                       enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE));
+    };
+    while (!world && prisonmp::CurrentTimeMs() < started + options.seconds * 1000ull) {
+        const uint64_t now = prisonmp::CurrentTimeMs();
+        const bool loaded = now >= started + options.slowGameLoadMs;
+        if (loaded && accepted && !beginSubmitted) {
+            beginSubmitted = true;
+            gameThread.emplace_back();
+            std::printf("event=begin-managed-join-submitted ms=%llu\n", static_cast<unsigned long long>(now - started));
+        }
+        if (loaded && accepted && !modsReported) {
+            modsReported = true;
+            prisonmp::ModsInstalled installed;
+            installed.setHash = modSet;
+            send(prisonmp::Channel::Control, prisonmp::EncodeModsInstalled(installed));
+        }
+        if (now >= started + options.slowGameJoinMs) {
+            for (const prisonmp::ControlMessage& message : gameThread) {
+                if (message.kind == prisonmp::ControlKind::BeginManagedJoin) {
+                    adapter.OnBeginManagedJoin();
+                } else if (message.kind == prisonmp::ControlKind::TransportDropped) {
+                    adapter.OnTransportDropped(message.transport);
+                } else if (message.kind == prisonmp::ControlKind::SessionAccepted) {
+                    adapter.OnSessionAccepted(message);
+                } else if (message.kind == prisonmp::ControlKind::SessionRejected) {
+                    adapter.OnSessionRejected(message.reason);
+                }
+            }
+            gameThread.clear();
+        }
+        prisonmp::SessionRequest request;
+        if (accepted && adapter.PollSessionRequest(request)) {
+            request.joinPassword = options.joinPassword;
+            send(prisonmp::Channel::Control, prisonmp::EncodeSessionRequest(request));
+            std::printf("event=session-request-sent transport=%u\n", adapter.Transport());
+        }
+        if (accepted && !authorized && adapter.Phase() == prisonmp::SessionPhase::Joined) {
+            authorized = true;
+            prisonmp::StockEvent authorization;
+            authorization.rpcId = 5;
+            authorization.sourceActor = runtime.Identity().actorId;
+            authorization.targetCount = 1;
+            authorization.targetActors = {1, 0, 0, 0, 0, 0, 0, 0};
+            authorization.payload = {0};
+            send(prisonmp::Channel::Gameplay, prisonmp::EncodeStockEvent(authorization));
+        }
+        if (accepted && now >= nextHeartbeat) {
+            nextHeartbeat = now + 1000;
+            prisonmp::Heartbeat heartbeat;
+            heartbeat.clientId = clientId;
+            heartbeat.sequence = ++sequence;
+            heartbeat.sentAtMs = now;
+            send(prisonmp::Channel::Control, prisonmp::EncodeHeartbeat(heartbeat));
+        }
+        if (!server && adapter.WantsIdleTransport() && reconnect.PollDue(now)) {
+            server = enet_host_connect(host, &address, 3, 0);
+        }
+        ENetEvent event;
+        if (enet_host_service(host, &event, 5) <= 0) {
+            continue;
+        }
+        if (event.type == ENET_EVENT_TYPE_CONNECT) {
+            adapter.OnTransportConnected();
+            SendHello(event.peer, options, sequence);
+        } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+            std::printf("event=transport-disconnect transport=%u\n", adapter.Transport());
+            server = nullptr;
+            accepted = false;
+            modsReported = false;
+            prisonmp::ControlMessage dropped;
+            dropped.kind = prisonmp::ControlKind::TransportDropped;
+            dropped.transport = adapter.Transport();
+            gameThread.push_back(dropped);
+        } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+            const uint8_t* data = event.packet->data;
+            const size_t size = event.packet->dataLength;
+            prisonmp::HelloAccepted hello;
+            prisonmp::ModManifestChunk mods;
+            prisonmp::ResourceManifest resources;
+            prisonmp::SessionAccepted session;
+            prisonmp::SnapshotControl snapshot;
+            prisonmp::Disconnect disconnect;
+            if (prisonmp::DecodeHelloAccepted(data, size, hello)) {
+                clientId = hello.clientId;
+            } else if (prisonmp::DecodeModManifestChunk(data, size, mods)) {
+                modSet = mods.setHash;
+                accepted = true;
+                reconnect.Reset();
+            } else if (prisonmp::DecodeResourceManifest(data, size, resources)) {
+                prisonmp::ResourceReady ready;
+                ready.setHash = resources.setHash;
+                send(prisonmp::Channel::Control, prisonmp::EncodeResourceReady(ready));
+            } else if (prisonmp::DecodeSessionAccepted(data, size, session)) {
+                prisonmp::ControlMessage control;
+                control.kind = prisonmp::ControlKind::SessionAccepted;
+                control.sessionId = session.sessionId;
+                control.requestNonce = session.requestNonce;
+                control.actorId = session.actorId;
+                control.role = session.role;
+                control.reconnectToken = session.reconnectToken;
+                gameThread.push_back(control);
+                std::printf("event=session-accepted session=%llu\n", static_cast<unsigned long long>(session.sessionId));
+            } else if (prisonmp::DecodeSnapshotControl(data, size, snapshot)) {
+                world = true;
+            } else if (prisonmp::DecodeDisconnect(data, size, disconnect)) {
+                std::printf("event=server-disconnect reason=%u message=%s\n", static_cast<unsigned>(disconnect.reason),
+                            disconnect.message.c_str());
+                accepted = false;
+                if (adapter.Phase() == prisonmp::SessionPhase::AwaitingAccepted &&
+                    prisonmp::RefusesJoin(disconnect.reason)) {
+                    prisonmp::ControlMessage control;
+                    control.kind = prisonmp::ControlKind::SessionRejected;
+                    control.reason = disconnect.reason;
+                    gameThread.push_back(control);
+                }
+            }
+            enet_packet_destroy(event.packet);
+        }
+    }
+    std::printf("event=slow-game-summary world=%d transports=%u ms=%llu\n", world ? 1 : 0, adapter.Transport(),
+                static_cast<unsigned long long>(prisonmp::CurrentTimeMs() - started));
+    if (server) {
+        enet_peer_disconnect_now(server, 0);
+    }
+    enet_host_flush(host);
+    enet_host_destroy(host);
+    return world ? 0 : 1;
+}
+
+int RunSpecial(const Options& options) {
     if (enet_initialize() != 0) {
         std::printf("error=enet-initialize\n");
         return 1;
@@ -2864,7 +3037,9 @@ int RunAbuse(const Options& options) {
     int result = 1;
     if (enet_address_set_host(&address, options.host.c_str()) == 0) {
         address.port = options.port;
-        result = options.squat != 0 ? RunSquat(options, address) : RunReconnects(options, address);
+        result = options.slowGameLoadMs != 0 ? RunSlowGame(options, address)
+                 : options.squat != 0        ? RunSquat(options, address)
+                                             : RunReconnects(options, address);
     }
     enet_deinitialize();
     return result;
@@ -2965,14 +3140,14 @@ int main(int argc, char** argv) {
                      "[--soak-events N] [--soak-interval-ms N] [--fuzz-after-ready N] "
                      "[--fuzz-rounds N] [--fuzz-seed N] [--chat TEXT] [--chat-count N] [--chat-invalid] "
                      "[--expect-chat N] [--bind IP] [--squat N [--half-open]] [--reconnect-rounds N] "
-                     "[--join-rounds N]\n";
+                     "[--join-rounds N] [--slow-game-load-ms N --slow-game-join-ms N]\n";
         return 1;
     }
     if (options.fuzzRounds != 0) {
         return RunPreSessionFuzz(options);
     }
-    if (options.squat != 0 || options.reconnectRounds != 0) {
-        return RunAbuse(options);
+    if (options.squat != 0 || options.reconnectRounds != 0 || options.slowGameLoadMs != 0) {
+        return RunSpecial(options);
     }
     if (options.query) {
         return RunServerQuery(options);

@@ -4,6 +4,7 @@
 
 Multiplayer:
 - PrisonMP now provides the game's network interface itself, so none of the game's online client code is built in a session. A game started without PrisonMP keeps its stock online client.
+- A game that takes more than two minutes to start joins the server. It could end up connected but without a prison until you restarted it.
 - Game messages that arrived just before you left a server are dropped instead of reaching the prison you load next.
 
 Players:

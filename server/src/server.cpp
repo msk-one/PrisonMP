@@ -2672,6 +2672,10 @@ void Server::OnModsInstalled(ClientState& client, const ENetPacket* packet) {
         return;
     }
     client.modsActive = true;
+    // The game is past its slowest part and joins once its menu is up: it gets
+    // the whole deadline for that. Once per connection, so a stranger gains
+    // one more deadline at most.
+    client.sessionlessSinceMs = CurrentTimeMs();
     Logf("event=mods-active transport=%u set=%s mods=%zu", id, HexDigest(modSetHash_).c_str(), mods_.mods.size());
     if (client.sessionHeldForMods) {
         client.sessionHeldForMods = false;

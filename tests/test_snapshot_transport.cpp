@@ -1454,6 +1454,50 @@ void ScenarioHostRefusedBeforeSecrets() {
     RequireAbsent(server.output, "event=resource-manifest-sent", "server");
 }
 
+// Scenarios: a game that takes longer to start than a connection may stay
+// without a session (10 s here) still gets the world.
+void RunSlowGame(const std::string& name, const std::string& loadMs, const std::string& joinMs, size_t drops) {
+    const std::filesystem::path worldDir = prisonmp::test::MakeTestDir(name + "-source");
+    const std::filesystem::path worldPath = worldDir / "slow.prison";
+    {
+        std::ofstream out(worldPath, std::ios::binary | std::ios::trunc);
+        out << ServedWorldText(3000);
+        Check(out.good());
+    }
+    ServerGuard server;
+    StartRunningServer(server, name, 8, {},
+                       "sync_check_seconds=0\nsession_deadline_seconds=10\nworld=" + worldPath.string() + "\n");
+    std::vector<std::string> args = BaseConnectorArgs(30);
+    args.insert(args.end(), {"--name", "slow-game", "--slow-game-load-ms", loadMs, "--slow-game-join-ms", joinMs});
+    std::filesystem::path out;
+    prisonmp::test::ChildProcess game = StartLongConnector(server.dir, "slow-game", args, out);
+    ExpectProcessExit(game, "slow-game", out, 45000);
+    StopServer(server);
+    RequireSequence(server.output,
+                    {"event=session-assigned session=1 actor=1", "event=snapshot-begin transfer=1 joiner-session=1"},
+                    "server");
+    RequireAbsent(server.output, "event=session-assigned session=2", "server");
+    const size_t deadlines = prisonmp::test::CountOccurrences(server.output, "event=session-deadline ");
+    if (deadlines != drops) {
+        Fail("expected " + std::to_string(drops) + " deadline drops, got " + std::to_string(deadlines) + ":\n" +
+             Tail(server.output));
+    }
+    RequireAbsent(prisonmp::test::ReadTextFile(out), "session failed", "slow-game");
+}
+
+// It reports its mods at 8 s and asks for its session at 14 s: the report
+// starts the deadline over.
+void ScenarioSlowGameKeepsItsConnection() {
+    RunSlowGame("slow-game-kept", "8000", "14000", 0);
+}
+
+// Its game thread is busy past the deadline too. The server drops it at 12 s,
+// it connects again, and only then does the game thread read the join and the
+// drop that are both waiting for it.
+void ScenarioLateJoinAfterADeadlineDrop() {
+    RunSlowGame("slow-game-dropped", "2000", "16000", 1);
+}
+
 // Scenario: the first player of a server's own world takes actor 1, loads the
 // world from the server like everyone, and is elected the simulator once
 // ready (RoleChanged to Host). The next joiner then takes the coordinated
@@ -2541,6 +2585,8 @@ const NamedScenario kSnapshotScenarios[] = {
     {"checkpoint", ScenarioCheckpoint},
     {"served-world-join", ScenarioServedWorldJoin},
     {"host-refused-before-secrets", ScenarioHostRefusedBeforeSecrets},
+    {"slow-game-keeps-its-connection", ScenarioSlowGameKeepsItsConnection},
+    {"late-join-after-a-deadline-drop", ScenarioLateJoinAfterADeadlineDrop},
     {"simulator-election", ScenarioSimulatorElection},
     {"coordinated-snapshot-transfer", ScenarioCoordinatedSnapshotTransfer},
     {"no-gameplay-while-loading", ScenarioNoGameplayWhileLoading},
