@@ -139,7 +139,7 @@ Leave them alone unless the log tells you otherwise.
 | `address_pending_max` | `16` | 8-64 | open connections without a session: games starting up, downloading mods or back in their own prison |
 | `address_connects_per_minute` | `120` | 30-6000 | connection attempts; a minute's worth may come at once |
 | `address_joins_per_minute` | `8` | 2-600 | joins, each of which sends the resources and the world, or mod files; five minutes' worth (40) may come at once |
-| `session_deadline_seconds` | `120` | 10-3600 | how long a connection may stay without a session; downloading mod files from the server stops the clock |
+| `session_deadline_seconds` | `120` | 10-3600 | how long a connection may stay without a session; downloading mod files or resources from the server stops the clock |
 
 `0` turns a limit off. The server prints the values it runs with at start
 (`event=connection-limits`). A handover, or a world load that failed, makes

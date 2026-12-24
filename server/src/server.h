@@ -111,6 +111,8 @@ private:
         // A validated SessionRequest waiting for this client's ResourceReady;
         // the session is assigned only once the full set is verified.
         bool resourcesPending = false;
+        // The resource set was queued and the player has not confirmed all of it.
+        bool resourcesUndelivered = false;
         SessionRequest pendingRequest;
         // A token reclaim from a client still inside its world: until its
         // AuthoriseConnection binds a fresh transfer, its ordinary stock

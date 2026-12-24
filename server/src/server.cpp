@@ -2712,6 +2712,7 @@ void Server::ContinueSessionRequest(ClientState& client, const SessionRequest& r
     // The manifest and every client chunk travel on reliable ordered Bulk so
     // chunks can never overtake their manifest. Source text is never logged.
     client.resourcesPending = true;
+    client.resourcesUndelivered = true;
     client.pendingRequest = request;
     Send(client, Channel::Bulk, resources_.EncodedManifest(), true);
     for (const std::vector<uint8_t>& chunk : resources_.EncodedChunks()) {
@@ -3390,6 +3391,11 @@ void Server::CheckSessionDeadlines(uint64_t now) {
     for (auto& [id, client] : clients_) {
         if (SessionFor(client) != nullptr) {
             client.sessionlessSinceMs = now;
+        } else if (client.resourcesPending && client.resourcesUndelivered) {
+            client.sessionlessSinceMs = now;
+            client.resourcesUndelivered = !enet_list_empty(&client.peer->outgoingCommands) ||
+                                          !enet_list_empty(&client.peer->outgoingSendReliableCommands) ||
+                                          !enet_list_empty(&client.peer->sentReliableCommands);
         } else if (!client.rejected && now > client.sessionlessSinceMs + seconds * 1000ull) {
             Logf("event=session-deadline transport=%u ip=%s", id,
                  client.ipIdentifier.empty() ? "none" : client.ipIdentifier.c_str());

@@ -30,7 +30,7 @@ Resources (Lua):
 - Object ids keep working when another game takes over the simulation and after a server restart. `getObject`, `getObjectProperty`, `setObjectProperty`, `moveObject`, `navigateObject`, `deleteObject` and `findObjects` reach any object in the world by its id, whoever spawned it. Server and games need this version together.
 
 Server owners:
-- One address can no longer block a server. New per-address limits on open connections without a session (`address_pending_max`), connection attempts (`address_connects_per_minute`) and joins (`address_joins_per_minute`), and a deadline for connections that never start a session (`session_deadline_seconds`). The defaults leave room for a full room behind one router, and the log names the address's `ip:` identifier when a limit trips.
+- One address can no longer block a server. New per-address limits on open connections without a session (`address_pending_max`), connection attempts (`address_connects_per_minute`) and joins (`address_joins_per_minute`), and a deadline for connections that never start a session (`session_deadline_seconds`), which waits while mod files and resources download. The defaults leave room for a full room behind one router, and the log names the address's `ip:` identifier when a limit trips.
 - `ban IDENTIFIER [REASON]` on the console, in the panel and in chat bans someone who is not in the room. An `ip:` ban now refuses a connection as it is made.
 - Every line of the server log and of a game's log starts with `ts=` and the UTC time to the millisecond, so logs from the server and several PCs sort into one timeline.
 - The server console accepts piped input that starts with a UTF-8 byte order mark.

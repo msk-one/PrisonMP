@@ -67,8 +67,8 @@ world over and over (see Connecting above). What is left:
 - **Idle players.** Someone who has the join password can take a player
   slot and never load the world. The first player into an empty world is
   handed over after 20 s; the others stay until you kick them.
-- **Slow mod downloads.** The session deadline waits while mod files are
-  moving, so a client that takes them very slowly keeps its connection. It
+- **Slow downloads.** The session deadline waits while mod files and
+  resources are moving, so a client that takes them very slowly keeps its connection. It
   still counts toward its address's 16.
 - **Query floods.** The server answers 50 info queries a second for
   everyone together. One sender can use that up, and the server then looks

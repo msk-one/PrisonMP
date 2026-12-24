@@ -5,6 +5,7 @@
 #include "prisonmp/crypto.h"
 #include "prisonmp/resource_manifest.h"
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -23,6 +24,7 @@ namespace fs = std::filesystem;
 
 constexpr const char* kListenHost = "127.0.0.1";
 constexpr uint16_t kListenPort = 27152;
+constexpr uint16_t kRelayPort = 27157;
 constexpr uint32_t kConnectorTimeoutMs = 30000;
 constexpr const char* kServerMarker = "SERVER-ONLY-MARKER-7f3a";
 
@@ -296,7 +298,61 @@ void ScenarioStartupValidationAndContract() {
 
 } // namespace
 
+// Resources and their UI take longer than the session deadline to arrive over a
+// slow link. The clock stops while they are on their way, so the player still
+// gets in.
+void ScenarioSlowDeliveryOutlivesTheDeadline() {
+    Fixture fixture;
+    PrepareResources(fixture, "resource-slow");
+    std::string page(300 * 1024, '\0');
+    uint32_t seed = 0x2545F491u;
+    for (char& byte : page) {
+        seed = seed * 1664525u + 1013904223u;
+        byte = static_cast<char>(seed >> 24);
+    }
+    WriteFile(fixture.root / "big_ui" / "resource.conf",
+              "manifest_version=1\nname=big_ui\nversion=1\nserver=server.lua\nclient=client.lua\n"
+              "ui_page=html/index.html\nfiles=html/*\n");
+    WriteFile(fixture.root / "big_ui" / "server.lua", fixture.serverLua);
+    WriteFile(fixture.root / "big_ui" / "client.lua", fixture.clientLua);
+    WriteFile(fixture.root / "big_ui" / "html" / "index.html", "<html><body>big</body></html>\n");
+    WriteFile(fixture.root / "big_ui" / "html" / "data.bin", page);
+    std::string config = prisonmp::test::ReadTextFile(fixture.configPath);
+    const std::string list = "resources=world_rules,big_hud,server_only";
+    Check(config.find(list) != std::string::npos);
+    config.replace(config.find(list), list.size(), "resources=world_rules,big_hud,server_only,big_ui");
+    WriteFile(fixture.configPath, config + "session_deadline_seconds=10\n");
+    StartServer(fixture);
+    prisonmp::test::ChildProcess relay;
+    std::string error;
+    Check(relay.Start(prisonmp::test::NetemExecutable(),
+                      {"--listen-port", std::to_string(kRelayPort), "--upstream-port", std::to_string(kListenPort),
+                       "--delay-ms", "1200", "--log-path", (fixture.dir / "netem.log").string()},
+                      fixture.dir / "netem-stdout.log", false, error));
+    Check(prisonmp::test::WaitForFileContent(fixture.dir / "netem.log", "event=netem-start", 8000));
+    prisonmp::test::ChildProcess player;
+    Check(player.Start(prisonmp::test::ConnectorExecutable(),
+                       {"--host", kListenHost, "--port", std::to_string(kRelayPort), "--name", "slow", "--seconds",
+                        "120", "--standalone-host"},
+                       fixture.dir / "slow.log", false, error));
+    Check(prisonmp::test::WaitForFileContent(fixture.logPath, "event=resource-manifest-sent", 15000));
+    const auto started = std::chrono::steady_clock::now();
+    const bool joined = prisonmp::test::WaitForFileContent(fixture.logPath, "event=session-assigned", 90000);
+    const auto seconds =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
+    player.Terminate();
+    relay.Terminate();
+    const std::string log = StopServer(fixture);
+    if (!joined || log.find("event=session-deadline") != std::string::npos) {
+        Fail("the slow player did not get in:\n" + Tail(log));
+    }
+    if (seconds < 12) {
+        Fail("the delivery took only " + std::to_string(seconds) + " s, too short to test the deadline");
+    }
+}
+
 PRISONMP_TEST(resource_delivery_suite) {
+    ScenarioSlowDeliveryOutlivesTheDeadline();
     ScenarioVerifiedDelivery();
     ScenarioStaleSetRejectedAtRequest();
     ScenarioTamperedDeliveryRejected();
