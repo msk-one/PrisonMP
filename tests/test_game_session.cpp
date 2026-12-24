@@ -963,6 +963,29 @@ PRISONMP_TEST(game_session_adapter_timeout_while_awaiting) {
     Check(fixture.calls.roomResults.size() == 1);
 }
 
+PRISONMP_TEST(game_session_adapter_resource_progress_holds_the_awaiting_timeout) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    Check(!fixture.adapter->Tick(0));
+    fixture.adapter->OnResourceProgress(10000);
+    Check(!fixture.adapter->Tick(20000));
+    fixture.adapter->OnResourceProgress(24000);
+    Check(!fixture.adapter->Tick(39000));
+    Check(fixture.adapter->Tick(39001));
+    fixture.adapter->OnResourceProgress(40000);
+    Check(!fixture.adapter->Tick(60000));
+    Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+}
+
+PRISONMP_TEST(game_session_adapter_resource_progress_outside_a_request_arms_nothing) {
+    AdapterFixture fixture;
+    fixture.adapter->OnResourceProgress(5000);
+    Check(!fixture.adapter->Tick(30000));
+    fixture.adapter->OnBeginManagedJoin();
+    Check(!fixture.adapter->Tick(30000));
+    Check(fixture.adapter->Tick(45001));
+}
+
 PRISONMP_TEST(game_session_adapter_transport_drop_while_awaiting_normal_mode) {
     AdapterFixture fixture;
     fixture.adapter->OnBeginManagedJoin();
@@ -2628,4 +2651,16 @@ PRISONMP_TEST(game_proxy_sends_the_session_leave_before_any_new_request) {
     Check(leaveAt != std::string::npos && sendAt != std::string::npos && resetAt != std::string::npos &&
           requestAt != std::string::npos);
     Check(leaveAt < sendAt && sendAt < resetAt && resetAt < requestAt);
+}
+
+PRISONMP_TEST(game_proxy_counts_resource_data_as_session_progress) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t at = source.find("void HandleResourceDelivery(const ENetEvent& event, prisonmp::MessageType type)");
+    Check(at != std::string::npos);
+    const std::string body = source.substr(at, source.find("\n}\n", at) - at);
+    const size_t rejectedAt = body.find("event=resource-rejected");
+    const size_t progressAt = body.find("g_adapter->OnResourceProgress(prisonmp::CurrentTimeMs())");
+    const size_t readyAt = body.find("if (g_resourceReadySent || !g_resources.Complete())");
+    Check(rejectedAt != std::string::npos && progressAt != std::string::npos && readyAt != std::string::npos);
+    Check(rejectedAt < progressAt && progressAt < readyAt);
 }

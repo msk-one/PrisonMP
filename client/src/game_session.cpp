@@ -1073,6 +1073,14 @@ bool GameSessionAdapter::WantsIdleTransport() const {
            (phase_ == SessionPhase::AwaitingAccepted && runtime_.Identity().reconnectToken == 0);
 }
 
+void GameSessionAdapter::OnResourceProgress(uint64_t nowMs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (phase_ == SessionPhase::AwaitingAccepted && !timeoutFired_) {
+        awaitingDeadlineArmed_ = true;
+        awaitingSinceMs_ = nowMs;
+    }
+}
+
 bool GameSessionAdapter::Tick(uint64_t nowMs) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (rejoining_) {

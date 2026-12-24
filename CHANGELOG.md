@@ -12,6 +12,7 @@ Multiplayer:
 - `--prisonmp-stock-compat` is gone and the game refuses it with a clear message.
 - A game no longer crashes when its session ends or restarts while client resources run, for example when the simulator leaves.
 - Loading or starting another prison leaves the server: the others see you go, the world is handed over if your game simulated it, the server's resources stop in your game, and the server's world no longer reaches your own prison.
+- A join over a slow link waits for the server's resources as long as they keep arriving, instead of giving up after 15 s and leaving the game on its waiting screen while the server counts the player as in.
 
 Downloads:
 - Each release has the NUI download (the `-nui.zip`) next to the main zip, and `SHA256SUMS` covers both.

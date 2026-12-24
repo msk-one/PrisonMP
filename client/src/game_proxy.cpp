@@ -2488,6 +2488,9 @@ void HandleResourceDelivery(const ENetEvent& event, prisonmp::MessageType type) 
         enet_peer_disconnect_later(event.peer, 0);
         return;
     }
+    if (g_adapter) {
+        g_adapter->OnResourceProgress(prisonmp::CurrentTimeMs());
+    }
     if (g_resourceReadySent || !g_resources.Complete()) {
         return;
     }

@@ -343,6 +343,9 @@ public:
     // once when a waiting rejoin runs out of its window. The caller submits
     // a Timeout rejection for either.
     bool Tick(uint64_t nowMs);
+    // Resource data for the awaited session arrived: the awaiting deadline
+    // counts from now, so a slow delivery that keeps moving never times out.
+    void OnResourceProgress(uint64_t nowMs);
 
     SessionPhase Phase() const;
     StockRole Role() const;
