@@ -4,7 +4,7 @@
 #
 # The zip is made to be attached to a public issue. Only the files named below
 # go in, and before that these come out: addresses, the Windows user name in
-# paths, Steam ids, text printed by a server's scripts, and every line that
+# paths, Steam ids, text printed by a server's scripts and pages, and every line that
 # holds a password or key found on this PC. server.log stays out, because it
 # has the chat and names of other players.
 param([string]$GameDir, [string]$OutputDir)
@@ -95,7 +95,8 @@ function Protect-Text([string]$Text, [string[]]$Secrets) {
         $Text = [regex]::Replace($Text, $line, '')
     }
     $Text = [regex]::Replace($Text, '(?i)(password|host[-_]?key|token)=(?![01]\b)[^\s"&]+', '$1=<removed>')
-    $Text = [regex]::Replace($Text, '(?m)(event=resource-log [^\r\n]*?\bmessage=)[^\r\n]*', '$1<text>')
+    # What scripts and pages printed, over several lines when they did.
+    $Text = [regex]::Replace($Text, '(event=resource-log [^\r\n]*?\bmessage=|event=nui-console \d+ )[^\r\n]*(?:\r?\n(?!ts=|event=|error=|\z)[^\r\n]*)*', '$1<text>')
     if ($env:USERPROFILE) {
         $separator = '(?:\\x5c|[\\/])+'
         $userDir = ($env:USERPROFILE -split '[\\/]+' | ForEach-Object { [regex]::Escape($_) }) -join $separator

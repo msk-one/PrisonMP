@@ -120,6 +120,8 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
           "event=enet-resolve-failed host=play.kowalski.example\r\n"
           "event=nui path=D:\\x5cUsers\\x5cOther Name\\x5cAppData\r\n"
           "event=resource-log resource=hello side=client message=Welcome Jan K\r\n"
+          "and Jan K again\r\n\r\nJan K wrote this too\r\n"
+          "event=nui-console 1 https://hello/index.html:7 Jan K opened the page\r\n"
           "event=made-up steam=76561197960287930 lan=192.168.1.20 loop=127.0.0.1\r\n"
           "event=made-up value=friend-pass\r\nevent=made-up value=hunter-seven\r\nevent=made-up value=" + kAdminToken +
               "\r\nevent=made-up value=" + kIdentityKey + "\r\nevent=session-ready actor=2\r\n");
@@ -146,6 +148,7 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
     // What helps is still there, and one address reads the same everywhere.
     const std::string& game = files.at("prisonmp-41.log");
     Check(Has(game, "event=trace-start pid=41 version=9.8.7") && Has(game, "event=session-ready actor=2"));
+    Check(Has(game, "resource=hello side=client message=<text>\r\nevent=nui-console 1 <text>\r\nevent=made-up steam="));
     Check(Has(game, "loop=127.0.0.1") && Has(game, "lan=<local-address-"));
     Check(Has(game, "event=enet-resolve-failed host=<server-name-"));
     const std::string& launcher = files.at("launcher.log");
