@@ -320,6 +320,10 @@ public:
     // Host readiness: SessionReady{transferId=0} only, and only after the
     // stock callback ran. Players never claim readiness here.
     bool PollHostReady(SessionReady& out);
+    // The player left the server's world (loaded or started another
+    // prison): the SessionEnded that ends this game's session on the server
+    // while the connection stays, once per leave.
+    bool PollSessionLeave(SessionEnded& out);
     // Returns true when a reclaim connect is due: the single test-mode
     // reconnect, or an ordinary joiner's next backed-off attempt.
     bool PollReconnectTransport(uint64_t nowMs);
@@ -373,6 +377,8 @@ private:
     uint32_t nonce_ = 0;
     bool requestDue_ = false;
     bool hostReadyDue_ = false;
+    bool leaveDue_ = false;
+    SessionEnded leave_;
     bool awaitingDeadlineArmed_ = false;
     uint64_t awaitingSinceMs_ = 0;
     uint64_t awaitingTimeoutMs_ = 15000;

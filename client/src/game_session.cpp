@@ -913,6 +913,13 @@ bool GameSessionAdapter::OnUserLeave(StockLeaveSource source) {
             awaitingDeadlineArmed_ = false;
             return true;
         }
+        const AssignedIdentity identity = runtime_.Identity();
+        if (phase_ != SessionPhase::Idle && identity.sessionId != 0) {
+            leaveDue_ = true;
+            leave_ = SessionEnded{};
+            leave_.sessionId = identity.sessionId;
+            leave_.actorId = identity.actorId;
+        }
         phase_ = SessionPhase::Idle;
         requestDue_ = false;
         hostReadyDue_ = false;
@@ -939,6 +946,16 @@ bool GameSessionAdapter::PollSessionRequest(SessionRequest& out) {
     out.requestNonce = nonce_;
     out.resourceProtocol = 1;
     out.reconnectToken = runtime_.Identity().reconnectToken;
+    return true;
+}
+
+bool GameSessionAdapter::PollSessionLeave(SessionEnded& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!leaveDue_) {
+        return false;
+    }
+    leaveDue_ = false;
+    out = leave_;
     return true;
 }
 
@@ -996,6 +1013,7 @@ void GameSessionAdapter::OnTransportDropped() {
     DisconnectReason reason = DisconnectReason::Timeout;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        leaveDue_ = false;
         if (phase_ != SessionPhase::AwaitingAccepted && phase_ != SessionPhase::Joined) {
             return;
         }

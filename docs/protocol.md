@@ -74,6 +74,8 @@ reconnects when it has to and sends a fresh SessionRequest, with delays of
 reason, and any failure of a first join, ends the session at once.
 
 SessionEnded notices about other players' sessions are information only.
+A game sends SessionEnded for its own session when the player loads or
+starts another prison. Its connection stays, without a session.
 Stock events a game sends between SessionAccepted and the start of its
 snapshot, other than its AuthoriseConnection, are dropped by a server that
 runs its own world: they come from the world the game is about to replace.

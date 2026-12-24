@@ -23,6 +23,7 @@ using prisonmp::EncodeControlMessage;
 using prisonmp::GameRuntime;
 using prisonmp::GameSessionAdapter;
 using prisonmp::SessionPhase;
+using prisonmp::SessionEnded;
 using prisonmp::SessionReady;
 using prisonmp::SessionRequest;
 using prisonmp::SnapshotPhase;
@@ -841,6 +842,53 @@ PRISONMP_TEST(game_session_adapter_user_leave_releases_identity_without_error_ui
     Check(fixture.calls.roomResults.size() == 1);
     Check(std::get<1>(fixture.calls.roomResults[0]) == 0);
     Check(fixture.calls.resetCalls == 0);
+}
+
+// Loading or starting another prison ends the session on the server: the
+// transport thread sends SessionEnded once and the connection stays. Without
+// it the server kept the player in the room and sent it the server world's
+// events, which the game applied to its own prison.
+PRISONMP_TEST(game_session_adapter_user_leave_ends_the_server_session) {
+    AdapterFixture fixture;
+    SessionEnded leave;
+    Check(!fixture.adapter->PollSessionLeave(leave));
+    fixture.adapter->OnBeginManagedJoin();
+    ControlMessage notice = AcceptedNotice(StockRole::Client, kNonce1, 2, kToken);
+    notice.sessionId = kSession2;
+    fixture.adapter->OnSessionAccepted(notice);
+    fixture.adapter->OnJoinerWorldLoaded();
+    Check(!fixture.adapter->PollSessionLeave(leave));
+
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::Other));
+    Check(fixture.adapter->PollSessionLeave(leave));
+    Check(leave.sessionId == kSession2);
+    Check(leave.actorId == 2);
+    Check(leave.reason == DisconnectReason::None);
+    Check(!fixture.adapter->PollSessionLeave(leave));
+
+    // A leave without a session (the startup menu's own Leave) sends nothing.
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::Other));
+    Check(!fixture.adapter->PollSessionLeave(leave));
+
+    // The menu rotating behind a joiner that waits for its world is not a leave.
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce2, 3, kToken));
+    Check(!fixture.adapter->OnUserLeave(StockLeaveSource::MapClose));
+    Check(!fixture.adapter->PollSessionLeave(leave));
+}
+
+// A leave the transport could not send yet is dropped with the transport: the
+// server ends that session itself, and a stale SessionEnded on the next
+// connection would not match it.
+PRISONMP_TEST(game_session_adapter_transport_drop_discards_unsent_leave) {
+    AdapterFixture fixture;
+    fixture.adapter->OnBeginManagedJoin();
+    fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+    fixture.adapter->OnJoinerWorldLoaded();
+    Check(fixture.adapter->OnUserLeave(StockLeaveSource::Other));
+    fixture.adapter->OnTransportDropped();
+    SessionEnded leave;
+    Check(!fixture.adapter->PollSessionLeave(leave));
 }
 
 PRISONMP_TEST(game_session_adapter_menu_map_close_keeps_joiner_before_world) {
@@ -2566,4 +2614,18 @@ PRISONMP_TEST(game_proxy_holds_autosave_in_a_server_world) {
     const size_t close = source.find("void __fastcall CloseMapHook(void* app, bool leaveNetwork) {");
     const std::string closeBody = source.substr(close, source.find("\n}\n", close) - close);
     Check(closeBody.find("HoldAutosave(false);") < closeBody.find("g_closeMap(app, leaveNetwork);"));
+}
+
+PRISONMP_TEST(game_proxy_sends_the_session_leave_before_any_new_request) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t at = source.find("void DriveStandaloneSession(ENetPeer* server)");
+    Check(at != std::string::npos);
+    const std::string body = source.substr(at, source.find("\n}\n", at) - at);
+    const size_t leaveAt = body.find("g_adapter->PollSessionLeave(leave)");
+    const size_t sendAt = body.find("prisonmp::EncodeSessionEnded(leave)");
+    const size_t resetAt = body.find("g_resourceHost.Reset();", leaveAt);
+    const size_t requestAt = body.find("g_adapter->PollSessionRequest(request)");
+    Check(leaveAt != std::string::npos && sendAt != std::string::npos && resetAt != std::string::npos &&
+          requestAt != std::string::npos);
+    Check(leaveAt < sendAt && sendAt < resetAt && resetAt < requestAt);
 }

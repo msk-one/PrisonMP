@@ -2295,6 +2295,21 @@ void DriveStandaloneSession(ENetPeer* server) {
         Postf("event=session-traffic-held reason=handshake-pending tid=%lu", GetCurrentThreadId());
     }
 
+    // The player loaded or started another prison: end the session on the
+    // server, keep the connection, and stop the server's resources here.
+    prisonmp::SessionEnded leave;
+    if (maySend && server && g_adapter->PollSessionLeave(leave)) {
+        const auto encoded = prisonmp::EncodeSessionEnded(leave);
+        if (ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE)) {
+            enet_peer_send(server, static_cast<enet_uint8>(prisonmp::Channel::Control), packet);
+        }
+        g_resources = prisonmp::ResourceReceiver{};
+        g_resourceReadySent = false;
+        g_resourceHost.Reset();
+        Postf("event=session-leave-sent session=%llu actor=%u", static_cast<unsigned long long>(leave.sessionId),
+              leave.actorId);
+    }
+
     prisonmp::SessionRequest request;
     if (maySend && g_adapter->PollSessionRequest(request)) {
         if (!server) {
