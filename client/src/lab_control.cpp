@@ -1,4 +1,5 @@
 #include "lab_control.h"
+#include "lab_control_file.h"
 #include "nui_bridge.h"
 
 #include "ui_overlay.h"
@@ -39,6 +40,7 @@ KeyFn g_key = nullptr;
 bool g_enabled = false;
 fs::path g_dir;
 uint64_t g_lastPollMs = 0;
+bool g_commandFileHeld = false;
 std::mutex g_lock;
 std::deque<std::string> g_captures;
 
@@ -231,22 +233,12 @@ void Poll() {
     }
     g_lastPollMs = now;
     const fs::path path = g_dir / (std::to_string(GetCurrentProcessId()) + ".txt");
-    std::error_code error;
-    if (!fs::exists(path, error)) {
-        return;
-    }
     std::vector<std::string> lines;
-    {
-        std::ifstream in(path);
-        std::string line;
-        while (std::getline(in, line) && lines.size() < 32) {
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
-            }
-            lines.push_back(line);
-        }
+    const bool held = TakeCommandFile(path, lines) == CommandFile::Held;
+    if (held && !g_commandFileHeld) {
+        Logf("event=lab-command-file-held action=retry");
     }
-    fs::remove(path, error);
+    g_commandFileHeld = held;
     for (const std::string& line : lines) {
         Run(line);
     }

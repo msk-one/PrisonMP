@@ -111,6 +111,7 @@ add_library(prisonmp_game_session STATIC
     client/src/game_resources.cpp
     client/src/chat_model.cpp
     client/src/ui_model.cpp
+    client/src/lab_control_file.cpp
 )
 target_include_directories(prisonmp_game_session PUBLIC client/src)
 target_link_libraries(prisonmp_game_session PUBLIC prisonmp_shared prisonmp_client_options prisonmp_resources)
@@ -201,6 +202,7 @@ if(BUILD_TESTING)
         tests/test_chat.cpp
         tests/test_chat_model.cpp
         tests/test_ui_model.cpp
+        tests/test_lab_control_file.cpp
         tests/test_launcher_core.cpp
         tests/test_game_session.cpp
         tests/test_game_interface.cpp
