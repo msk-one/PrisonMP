@@ -622,8 +622,7 @@ PRISONMP_TEST(game_lua_sandbox_exposes_reads_only) {
                              "\"getfenv\"", "\"setfenv\"", "\"collectgarbage\""}) {
         Check(chunk.find(name) == std::string::npos);
     }
-    Check(chunk.find("local readCell = native(getCell)") != std::string::npos);
-    Check(chunk.find("local readCellField = native(getCellField)") != std::string::npos);
+    Check(chunk.find("local worldGetCell = native(getCell)") != std::string::npos);
     Check(chunk.find("World = {GetCell = worldGetCell}") != std::string::npos);
     Check(chunk.find("GetProperty = native(raw.GetProperty)") != std::string::npos);
     Check(chunk.find("for k in pairs(g) do g[k] = nil end") != std::string::npos);

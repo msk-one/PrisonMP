@@ -8,6 +8,8 @@ Multiplayer:
 - When the first player back fails or stalls its load, the server hands the world over again and the next one takes over. A player whose load fails joins again on its own, up to three attempts in a row.
 - Restart the server with players connected and they come back on their own, after `quit` and after a crash. The game keeps its prison on screen, says in the chat area that it is rejoining, and tries for five minutes before it shows the failure dialog.
 - Chat typed while a game rejoins is sent once it is back in, and never ends that game's session.
+- A game in a PrisonMP session never starts the game's own online client: no stock online connection, socket or thread exists from game start to close. That ends a crash some window closes hit while that client shut down and a memory leak of one copy of every game message sent.
+- `--prisonmp-stock-compat` is gone and the game refuses it with a clear message.
 
 Downloads:
 - Each release has the NUI download (the `-nui.zip`) next to the main zip, and `SHA256SUMS` covers both.
@@ -21,7 +23,7 @@ Resources (Lua):
 - `weapons_free_changed` fires whoever turns Freefire on or off, including the player whose game simulates.
 - `prisoner_released` and `prisoner_escaped` carry the prisoner's last position instead of -1, -1.
 - World natives called while the server checkpoints or sends the world to a joining player wait for it to finish and then run, instead of answering "unavailable".
-- `World.GetCell` in `gameEval` reads `StaffDir` and `PrisonDir` only when the code uses them; reading every getter of a cell took about 100 ms on a large prison.
+- `World.GetCell` in `gameEval` no longer calls the game's `StaffDir` and `PrisonDir` getters, which fail on every cell and took about 55 ms each to do so on a large prison. Both fields are `nil`, and a cell costs what its other fields cost.
 - An HTML page with focus is drawn in front of the native panels instead of behind them.
 - Object ids keep working when another game takes over the simulation and after a server restart. `getObject`, `getObjectProperty`, `setObjectProperty`, `moveObject`, `navigateObject`, `deleteObject` and `findObjects` reach any object in the world by its id, whoever spawned it. Server and games need this version together.
 

@@ -201,9 +201,8 @@ most about half a second earlier. Any position the game no longer has is
 `gameEval` code reads the world through `World.GetCell`,
 `Object.GetProperty`, `Object.GetMaterial` and `Object.GetNearbyObjects`,
 each returning plain copies. `World.GetCell(x, y)` gives the cell's values, `x`, `y`, `Room`,
-`LinkedObj` and `ObjectIds`; its `StaffDir` and `PrisonDir` are read the
-first time the code uses them, since each costs tens of milliseconds on a
-large prison, and so they do not show in `pairs`. The code runs on the
+`LinkedObj` and `ObjectIds`. `StaffDir` and `PrisonDir` are always `nil`:
+the game's own getters for them fail on every cell. The code runs on the
 game's own thread: reading many cells in one call holds that game up.
 
 ## Client events
