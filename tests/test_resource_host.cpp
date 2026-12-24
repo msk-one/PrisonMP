@@ -439,3 +439,41 @@ PRISONMP_TEST(client_resource_host_runs_client_entries) {
     host.StopAll();
     Check(!host.Running("world_rules"));
 }
+
+// Reset on a new session request stops every running client VM; each stop
+// names its own resource in the log and the UI it clears.
+PRISONMP_TEST(client_resource_host_reset_names_each_stopped_resource) {
+    std::vector<std::string> logs;
+    std::vector<std::string> cleared;
+    ClientResourceActions actions;
+    actions.log = [&logs](const std::string& line) { logs.push_back(line); };
+    actions.uiClear = [&cleared](const std::string& resource) { cleared.push_back(resource); };
+    ClientResourceHost host(actions);
+
+    const std::vector<std::string> names = {"a_client_resource_with_a_long_name", "b_rules"};
+    std::vector<VerifiedResource> resources;
+    for (const std::string& name : names) {
+        VerifiedResource resource;
+        resource.name = name;
+        resource.version = 1;
+        resource.clientSource = Bytes("prisonmp.on('resource_stop', function() prisonmp.log('stopping') end)\n");
+        resources.push_back(resource);
+    }
+    host.SetResources(resources);
+    std::string error;
+    for (const std::string& name : names) {
+        ResourceEvent start;
+        start.resource = name;
+        start.kind = ResourceEventKind::Start;
+        Check(host.OnEvent(start, error));
+        Check(host.Running(name));
+    }
+
+    host.Reset();
+    for (const std::string& name : names) {
+        Check(!host.Running(name));
+        Check(AnyLogContains(logs, "event=resource-client-stopped resource=" + name));
+        Check(std::count(cleared.begin(), cleared.end(), name) == 1);
+    }
+    Check(cleared.size() == names.size());
+}

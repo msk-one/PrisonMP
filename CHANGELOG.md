@@ -10,6 +10,7 @@ Multiplayer:
 - Chat typed while a game rejoins is sent once it is back in, and never ends that game's session.
 - A game in a PrisonMP session never starts the game's own online client: no stock online connection, socket or thread exists from game start to close. That ends a crash some window closes hit while that client shut down and a memory leak of one copy of every game message sent.
 - `--prisonmp-stock-compat` is gone and the game refuses it with a clear message.
+- A game no longer crashes when its session ends or restarts while client resources run, for example when the simulator leaves.
 
 Downloads:
 - Each release has the NUI download (the `-nui.zip`) next to the main zip, and `SHA256SUMS` covers both.
