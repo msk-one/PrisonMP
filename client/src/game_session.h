@@ -21,24 +21,23 @@ struct StandaloneOptions {
     std::string host = "127.0.0.1";
     uint16_t port = kDefaultPort;
     std::string joinPassword;
-    std::string hostKey;
     // Requested player name, already cleaned; empty lets the server pick.
     std::string playerName;
     // The SteamID64 the launcher read (claimed, not proven); 0 when unknown.
     uint64_t steamId = 0;
 };
 
-// Parses --prisonmp-host, --prisonmp-connect=HOST:PORT,
-// --prisonmp-password=VALUE, --prisonmp-host-key=VALUE (host mode only),
+// Parses --prisonmp-connect=HOST:PORT, --prisonmp-password=VALUE,
 // --prisonmp-name=NAME (cleaned, never an error), --prisonmp-steamid=ID (a
 // value that is not a SteamID64 is ignored) and the test-only
 // --prisonmp-reconnect-test (which requires connect mode).
-// Unknown --prisonmp-* flags, duplicate flags, and conflicting modes fail
-// closed with an error message; foreign arguments are ignored.
+// Unknown --prisonmp-* flags, the removed --prisonmp-host and
+// --prisonmp-host-key, and duplicate flags fail closed with an error
+// message; foreign arguments are ignored.
 bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOptions& out, std::string& error);
 
-// Turns prisonmp.ini (key=value lines, # comments; keys mode=host|connect|off,
-// server=HOST:PORT, password, host_key, name) into the equivalent --prisonmp-*
+// Turns prisonmp.ini (key=value lines, # comments; keys mode=connect|off,
+// server=HOST:PORT, password, name) into the equivalent --prisonmp-*
 // arguments, so the file and the command line share ParseStandaloneOptions.
 bool ProxyIniArguments(std::string_view text, std::vector<std::string>& out, std::string& error);
 

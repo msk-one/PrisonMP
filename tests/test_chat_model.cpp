@@ -118,8 +118,8 @@ PRISONMP_TEST(proxy_player_name_option) {
     std::string error;
     Check(prisonmp::ParseStandaloneOptions({"--prisonmp-connect=127.0.0.1:27150", "--prisonmp-name=  Big\nBoss  "}, options, error));
     Check(options.playerName == "BigBoss");
-    Check(prisonmp::ParseStandaloneOptions({"--prisonmp-host"}, options, error) && options.playerName.empty());
-    Check(!prisonmp::ParseStandaloneOptions({"--prisonmp-host", "--prisonmp-name=a", "--prisonmp-name=b"}, options, error));
+    Check(prisonmp::ParseStandaloneOptions({"--prisonmp-connect=127.0.0.1:27150"}, options, error) && options.playerName.empty());
+    Check(!prisonmp::ParseStandaloneOptions({"--prisonmp-connect=127.0.0.1:27150", "--prisonmp-name=a", "--prisonmp-name=b"}, options, error));
     std::vector<std::string> args;
     Check(prisonmp::ProxyIniArguments("mode=connect\nserver=10.0.0.2:27150\nname=Warden Alpha\n", args, error));
     Check(args.size() == 2 && args[1] == "--prisonmp-name=Warden Alpha");

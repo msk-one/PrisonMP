@@ -150,27 +150,21 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
     out = StandaloneOptions{};
     error.clear();
 
-    bool seenHost = false;
     bool seenConnect = false;
     bool seenReconnect = false;
     bool seenPassword = false;
-    bool seenHostKey = false;
     bool seenName = false;
     bool seenSteamId = false;
     std::string connectValue;
     std::string passwordValue;
-    std::string hostKeyValue;
 
     for (const auto& arg : args) {
         if (arg.rfind("--prisonmp-", 0) != 0) {
             continue;
         }
         if (arg == "--prisonmp-host") {
-            if (seenHost) {
-                error = "duplicate --prisonmp-host";
-                return false;
-            }
-            seenHost = true;
+            error = "--prisonmp-host is no longer supported (use --prisonmp-connect=HOST:PORT)";
+            return false;
         } else if (arg.rfind("--prisonmp-connect=", 0) == 0) {
             if (seenConnect) {
                 error = "duplicate --prisonmp-connect";
@@ -195,12 +189,8 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
             seenPassword = true;
             passwordValue = arg.substr(std::string("--prisonmp-password=").size());
         } else if (arg.rfind("--prisonmp-host-key=", 0) == 0) {
-            if (seenHostKey) {
-                error = "duplicate --prisonmp-host-key";
-                return false;
-            }
-            seenHostKey = true;
-            hostKeyValue = arg.substr(std::string("--prisonmp-host-key=").size());
+            error = "--prisonmp-host-key is no longer supported";
+            return false;
         } else if (arg.rfind("--prisonmp-name=", 0) == 0) {
             if (seenName) {
                 error = "duplicate --prisonmp-name";
@@ -227,31 +217,19 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
         }
     }
 
-    const int modes = (seenHost ? 1 : 0) + (seenConnect ? 1 : 0);
-    if (modes > 1) {
-        error = "conflicting prisonmp modes";
-        return false;
-    }
     if (seenReconnect && !seenConnect) {
         error = "--prisonmp-reconnect-test requires --prisonmp-connect";
         return false;
     }
-    if (seenHostKey && !seenHost) {
-        error = "--prisonmp-host-key requires --prisonmp-host";
+    if (seenPassword && (passwordValue.empty() || passwordValue.size() > kMaxJoinSecretBytes)) {
+        error = "--prisonmp-password takes 1-64 characters";
         return false;
     }
-    if ((seenPassword && (passwordValue.empty() || passwordValue.size() > kMaxJoinSecretBytes)) ||
-        (seenHostKey && (hostKeyValue.empty() || hostKeyValue.size() > kMaxJoinSecretBytes))) {
-        error = "--prisonmp-password and --prisonmp-host-key take 1-64 characters";
+    if (seenPassword && !seenConnect) {
+        error = "--prisonmp-password requires --prisonmp-connect";
         return false;
     }
-    if (seenPassword && !seenHost && !seenConnect) {
-        error = "--prisonmp-password requires --prisonmp-host or --prisonmp-connect";
-        return false;
-    }
-    if (seenHost) {
-        out.mode = StandaloneMode::Host;
-    } else if (seenConnect) {
+    if (seenConnect) {
         std::string host;
         uint16_t port = 0;
         if (!ParseClientEndpoint(connectValue, host, port)) {
@@ -264,7 +242,6 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
     }
     out.reconnectTest = seenReconnect;
     out.joinPassword = std::move(passwordValue);
-    out.hostKey = std::move(hostKeyValue);
     return true;
 }
 
@@ -297,7 +274,7 @@ bool ProxyIniArguments(std::string_view text, std::vector<std::string>& out, std
             return false;
         }
         const std::string key(trim(line.substr(0, equals)));
-        if (key != "mode" && key != "server" && key != "password" && key != "host_key" && key != "name") {
+        if (key != "mode" && key != "server" && key != "password" && key != "name") {
             error = where + "unknown key '" + key + "'";
             return false;
         }
@@ -309,7 +286,7 @@ bool ProxyIniArguments(std::string_view text, std::vector<std::string>& out, std
     const auto mode = values.find("mode");
     if (mode == values.end()) {
         if (!values.empty()) {
-            error = "prisonmp.ini needs mode=host, mode=connect or mode=off";
+            error = "prisonmp.ini needs mode=connect or mode=off";
             return false;
         }
         return true;
@@ -319,26 +296,21 @@ bool ProxyIniArguments(std::string_view text, std::vector<std::string>& out, std
     }
     const auto server = values.find("server");
     if (mode->second == "host") {
-        if (server != values.end()) {
-            error = "prisonmp.ini: server is only used with mode=connect (the host uses the local server)";
-            return false;
-        }
-        out.push_back("--prisonmp-host");
-    } else if (mode->second == "connect") {
+        error = "prisonmp.ini: mode=host is no longer supported (use mode=connect with server=HOST:PORT)";
+        return false;
+    }
+    if (mode->second == "connect") {
         if (server == values.end()) {
             error = "prisonmp.ini: mode=connect needs server=HOST:PORT";
             return false;
         }
         out.push_back("--prisonmp-connect=" + server->second);
     } else {
-        error = "prisonmp.ini: unknown mode '" + mode->second + "' (expected host, connect or off)";
+        error = "prisonmp.ini: unknown mode '" + mode->second + "' (expected connect or off)";
         return false;
     }
     if (const auto password = values.find("password"); password != values.end()) {
         out.push_back("--prisonmp-password=" + password->second);
-    }
-    if (const auto hostKey = values.find("host_key"); hostKey != values.end()) {
-        out.push_back("--prisonmp-host-key=" + hostKey->second);
     }
     if (const auto name = values.find("name"); name != values.end()) {
         out.push_back("--prisonmp-name=" + name->second);

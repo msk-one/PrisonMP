@@ -11,7 +11,6 @@ namespace prisonmp {
 
 enum class StandaloneMode : uint8_t {
     None = 0,
-    Host = 2,
     Connect = 3,
 };
 
@@ -47,7 +46,7 @@ public:
 
     StandaloneMode Mode() const { return mode_; }
     bool ReconnectTestEnabled() const { return reconnectTest_; }
-    bool StandaloneSessionEnabled() const { return mode_ == StandaloneMode::Host || mode_ == StandaloneMode::Connect; }
+    bool StandaloneSessionEnabled() const { return mode_ == StandaloneMode::Connect; }
 
     void SetManager(void* manager) { manager_.store(manager); }
     void* Manager() const { return manager_.load(); }
