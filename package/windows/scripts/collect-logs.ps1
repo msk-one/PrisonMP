@@ -156,7 +156,7 @@ function Get-SetupInfo([string]$IniPath) {
     ''
     if (Test-Path -LiteralPath $ServerConfigPath) {
         'server.conf in this folder (these settings only):'
-        foreach ($key in 'listen_host', 'listen_port', 'max_players', 'public_listing', 'stock_rpc_policy', 'sync_check_seconds',
+        foreach ($key in 'listen_host', 'listen_port', 'max_players', 'open_server', 'public_listing', 'stock_rpc_policy', 'sync_check_seconds',
             'checkpoint_seconds', 'failure_conditions', 'resources', 'mods') {
             $value = Get-ServerConfigValue $key
             if ($value) { "  $key=$value" }

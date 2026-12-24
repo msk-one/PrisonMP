@@ -55,7 +55,7 @@ After a Steam update PrisonMP stays off and the game plays stock.
    prompt.
 
 Without the browser: run `install.bat`, choose **j**, enter the address and
-password, then start the game from Steam. From then on the game joins that
+password (just press Enter if the server has none), then start the game from Steam. From then on the game joins that
 server every time it starts, until you run `uninstall.bat`.
 
 ## The game starts but does not join
@@ -63,6 +63,9 @@ server every time it starts, until you run `uninstall.bat`.
 - Give it a minute. The server's prison, resources and mods load first.
 - If you used `install.bat`, check the address and password by running it
   again. A wrong password is the usual cause.
+- If the server has no password and your PrisonMP is 0.1.1 or older,
+  `install.bat` needs something typed at the password question. Anything
+  will do.
 - Everyone needs the same PrisonMP release as the server.
 
 ## "The server did not answer"
@@ -80,7 +83,9 @@ The server is off, or something between you and it blocks UDP.
 Work from the inside out:
 
 1. **The server runs.** Keep the `start-server.bat` window open. If it
-   closes or shows an error, the last lines say why.
+   closes or shows an error, the last lines say why. "public listen_host
+   requires join_password" means `server.conf` has neither a password nor
+   `open_server=1` ([password or open](hosting.md#password-or-open)).
 2. **You can join** from the same PC. `install.bat` with **h** sets that up.
 3. **Windows Firewall lets it through.** Allow `prisonmp_server.exe` when
    Windows asks. If you once said no, allow it under "Allow an app through

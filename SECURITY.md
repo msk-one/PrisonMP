@@ -6,5 +6,5 @@ within a few days.
 
 The security model, its trust assumptions and the known gaps are in
 [docs/security.md](docs/security.md). Servers on a public address must use
-a join password and `stock_rpc_policy=enforce`; the server refuses to start
-otherwise.
+`stock_rpc_policy=enforce` and either a join password or `open_server=1`,
+which lets anyone join; the server refuses to start otherwise.

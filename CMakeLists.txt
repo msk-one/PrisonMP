@@ -218,6 +218,7 @@ if(BUILD_TESTING)
         tests/test_game_lua_sandbox.cpp
         tests/test_launcher_uninstall.cpp
         tests/test_collect_logs.cpp
+        tests/test_package_config.cpp
         tests/test_resource_api.cpp
         tests/test_script_events.cpp
         tests/test_mod_sync.cpp

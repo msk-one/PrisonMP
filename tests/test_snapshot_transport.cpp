@@ -1454,6 +1454,80 @@ void ScenarioHostRefusedBeforeSecrets() {
     RequireAbsent(server.output, "event=resource-manifest-sent", "server");
 }
 
+// Scenario: a public server that is open on purpose. The query says it needs
+// no password, a game joins without one and with a needless one, and what one
+// address may do is still limited. "LOCALHOST" is a loopback address the server
+// takes for a public one, so no port opens to the network.
+void ScenarioOpenPublicServer() {
+    const std::filesystem::path worldDir = prisonmp::test::MakeTestDir("open-server-source");
+    const std::filesystem::path worldPath = worldDir / "open.prison";
+    {
+        std::ofstream out(worldPath, std::ios::binary | std::ios::trunc);
+        out << ServedWorldText(3000);
+        Check(out.good());
+    }
+    ServerGuard server;
+    StartRunningServer(server, "open-server", 8, {"--listen-host", "LOCALHOST"},
+                       "sync_check_seconds=0\nopen_server=1\nworld=" + worldPath.string() + "\n");
+    const auto run = [&](const std::string& tag, const std::vector<std::string>& args) {
+        std::filesystem::path out;
+        prisonmp::test::ChildProcess process = StartLongConnector(server.dir, tag, args, out);
+        ExpectProcessExit(process, tag, out, 40000);
+        return prisonmp::test::ReadTextFile(out);
+    };
+    std::vector<std::string> query = BaseConnectorArgs(5);
+    query.push_back("--query");
+    RequireContains(run("query", query), " password=0 ", "query");
+
+    std::filesystem::path firstOut;
+    std::vector<std::string> firstArgs = SimJoinerArgs(25, "first", "1");
+    firstArgs.push_back("--snapshot-save-control-model");
+    prisonmp::test::ChildProcess first = StartLongConnector(server.dir, "first", firstArgs, firstOut);
+    ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 30000);
+    std::vector<std::string> typed = BaseConnectorArgs(4);
+    typed.insert(typed.end(), {"--name", "typed-one", "--standalone-connect", "--expect-actor", "2", "--join-password", "anything"});
+    run("typed", typed);
+
+    std::vector<std::string> squat = BaseConnectorArgs(3);
+    squat.insert(squat.end(), {"--name", "abuser", "--bind", "127.0.0.2", "--squat", "40"});
+    RequireContains(run("squat", squat), "accepted=16 open=16 reason-9=24", "squat");
+    std::vector<std::string> flood = BaseConnectorArgs(20);
+    flood.insert(flood.end(), {"--name", "abuser", "--bind", "127.0.0.2", "--reconnect-rounds", "150"});
+    RequireContains(run("flood", flood), " reason-", "flood");
+
+    ExpectProcessExit(first, "first", firstOut, 60000);
+    StopServer(server);
+    RequireContains(server.output, "event=open-server ", "server");
+    RequireContains(server.output, "join-password=0", "server");
+    RequireContains(server.output, "limit=address_pending_max max=16", "server");
+    RequireContains(server.output, "limit=address_connects_per_minute", "server");
+    RequireAbsent(server.output, "reason=16", "server");
+}
+
+// Scenario: a public server that has neither a password nor open_server=1 does
+// not start, whether the config or the command line makes it public.
+void ScenarioNoAccidentalOpenServer() {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"open-by-accident", "public listen_host requires join_password"},
+        {"blank-password", "remove the line and set open_server=1"},
+        {"open-with-password", "contradict"},
+    };
+    for (const auto& [name, message] : cases) {
+        const std::filesystem::path dir = prisonmp::test::MakeTestDir(name);
+        const std::filesystem::path out = dir / "server-stdout.log";
+        WriteServerConfig(dir / "server.conf", dir / "server.log", 8,
+                          name == "blank-password"       ? "join_password=\n"
+                          : name == "open-with-password" ? "join_password=abc\nopen_server=1\n"
+                                                         : "");
+        prisonmp::test::ChildProcess process;
+        std::string error;
+        Check(process.Start(prisonmp::test::ServerExecutable(),
+                            {"--config", (dir / "server.conf").string(), "--listen-host", "LOCALHOST"}, out, false, error));
+        ExpectProcessExit(process, name, out, 10000, 1);
+        RequireContains(prisonmp::test::ReadTextFile(out), message, name);
+    }
+}
+
 // Scenarios: a game that takes longer to start than a connection may stay
 // without a session (10 s here) still gets the world.
 void RunSlowGame(const std::string& name, const std::string& loadMs, const std::string& joinMs, size_t drops) {
@@ -2585,6 +2659,8 @@ const NamedScenario kSnapshotScenarios[] = {
     {"checkpoint", ScenarioCheckpoint},
     {"served-world-join", ScenarioServedWorldJoin},
     {"host-refused-before-secrets", ScenarioHostRefusedBeforeSecrets},
+    {"open-public-server", ScenarioOpenPublicServer},
+    {"no-accidental-open-server", ScenarioNoAccidentalOpenServer},
     {"slow-game-keeps-its-connection", ScenarioSlowGameKeepsItsConnection},
     {"late-join-after-a-deadline-drop", ScenarioLateJoinAfterADeadlineDrop},
     {"simulator-election", ScenarioSimulatorElection},

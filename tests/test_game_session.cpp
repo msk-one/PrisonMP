@@ -251,6 +251,11 @@ PRISONMP_TEST(game_session_ini_connect_and_off) {
     Check(error == "prisonmp.ini: mode=host is no longer supported (use mode=connect with server=HOST:PORT)");
     Check(!ParseIni("mode=connect\nserver=127.0.0.1:27150\nhost_key=hk\n", options, error));
     Check(error == "prisonmp.ini line 3: unknown key 'host_key'");
+    // An open server: install writes no password, older ones wrote an empty one.
+    for (const std::string& password : {std::string(), std::string("password=\n"), std::string("password =  \r\n")}) {
+        Check(ParseIni("mode=connect\nserver=127.0.0.1:27150\n" + password + "name=Warden\n", options, error));
+        Check(options.joinPassword.empty() && options.mode == StandaloneMode::Connect && options.playerName == "Warden");
+    }
     Check(ParseIni("mode = connect\nserver = 10.0.0.5:28000\npassword = pw\n\n", options, error));
     Check(options.mode == StandaloneMode::Connect);
     Check(options.host == "10.0.0.5" && options.port == 28000 && options.joinPassword == "pw");

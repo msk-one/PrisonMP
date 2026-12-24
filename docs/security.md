@@ -16,8 +16,9 @@ privately as described in [SECURITY.md](../SECURITY.md).
 7. Logs and crash dumps to whoever they are shared with.
 
 The server listens on `127.0.0.1` unless configured otherwise. Off
-loopback it refuses to start without a join password and
-`stock_rpc_policy=enforce`, and it takes no game as the host.
+loopback it refuses to start without `stock_rpc_policy=enforce` and either a
+join password or `open_server=1` ([open servers](#open-servers)), and it
+takes no game as the host.
 
 ## Controls in place
 
@@ -35,6 +36,39 @@ loopback it refuses to start without a join password and
 | Logs | Control characters escaped, so names cannot forge log lines. No secrets, tokens or player addresses (`ip:` hashes only). |
 | Admin panel | Token required on every request (constant-time check), loopback Host header pinned, strict CSP and no framing. Plain HTTP: keep it on 127.0.0.1. |
 | Console | Local stdin only, bounded line length. |
+
+## Open servers
+
+`open_server=1` lets anyone who finds the server join without a password. A
+forgotten or blank password never does that: the server then refuses to
+start.
+
+What you give up:
+
+- **Who plays.** Anyone can take one of the 8 places, build, sell and
+  demolish, spend the prison's money, and chat. The game gives every player
+  the same tools, and there is no read-only visitor.
+- **Whose game simulates.** The first one into an empty server runs the
+  prison for everyone, and its world becomes the next checkpoint. With a
+  password that is a friend; here it can be a stranger with a modified game.
+- **Who downloads from you.** The server sends its resources, mod files and
+  world to anyone who asks.
+
+What still protects you:
+
+- The connection limits, the rate limits and the message rules are the same as
+  with a password. One address cannot block the server. Many together can.
+- Kicks and bans. A ban takes a player's `license:` id and address at once.
+  Someone set on coming back can get a new id and a new address.
+- Admin rights go to `license:` ids you name, never to whoever joins. The admin
+  panel has its own token.
+- Checkpoints: the last one and the one before (`.prev`). A wrecked prison is
+  in both after two checkpoints (10 minutes by default), so they do not
+  replace a backup. Copy the world somewhere else now and then, for example with
+  `world save PATH`, and stop the server before you put an old one back.
+
+For friends only, use a password. For everyone, start with a prison you can
+afford to lose, and look in from time to time.
 
 ## Trust assumptions
 
@@ -64,8 +98,8 @@ world over and over (see Connecting above). What is left:
   together, or a stream of connection requests with forged addresses, can
   still fill them and keep new players out until it stops. Players in the
   room stay. Block such a flood in front of the server.
-- **Idle players.** Someone who has the join password can take a player
-  slot and never load the world. The first player into an empty world is
+- **Idle players.** Someone who has the join password, or anyone on an open
+  server, can take a player slot and never load the world. The first player into an empty world is
   handed over after 20 s; the others stay until you kick them.
 - **Slow downloads.** The session deadline waits while mod files and
   resources are moving, so a client that takes them very slowly keeps its connection. It

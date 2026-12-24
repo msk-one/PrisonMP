@@ -14,9 +14,11 @@ Join from the server list
 If you move this folder, run "PrisonMP Launcher.exe" again.
 
 Host (runs the server and the world)
-1. Run install.bat and choose h. This creates server.conf with a join
-   password and points your game at your server.
-2. Run start-server.bat and keep that window open. It prints the password.
+1. Run install.bat and choose h. It asks whether players need a password or
+   anyone can join, creates server.conf and points your game at your server.
+   To switch later, see "Password or open" in docs\hosting.md.
+2. Run start-server.bat and keep that window open. It prints the password
+   if there is one.
 3. Forward UDP port 27150 on your router to this PC (or use a LAN or VPN).
 4. To appear in the server list, set public_listing=1 in server.conf and
    restart the server.
@@ -47,6 +49,7 @@ Host (runs the server and the world)
 
 Friends without the server list
 1. Run install.bat, choose j, and enter the host's address and password.
+   If the server has no password, just press Enter.
 2. Launch Prison Architect from Steam after the host's server is running.
    The game joins on its own.
 
