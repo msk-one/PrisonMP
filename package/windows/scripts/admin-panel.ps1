@@ -9,7 +9,8 @@ if (-not $address) {
     exit 1
 }
 $tokenPath = Get-ServerConfigValue 'admin_token_path'
-if (-not $tokenPath) { $tokenPath = Join-Path $PackageRoot 'admin.token' }
+if (-not $tokenPath) { $tokenPath = 'admin.token' }
+if (-not [System.IO.Path]::IsPathRooted($tokenPath)) { $tokenPath = Join-Path $PackageRoot $tokenPath }
 if (-not (Test-Path -LiteralPath $tokenPath)) {
     Write-Host "No token yet at $tokenPath. Start the server once; it creates the token."
     exit 1

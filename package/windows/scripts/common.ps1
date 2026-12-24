@@ -35,11 +35,11 @@ function Get-ServerConfigValue([string]$Key) {
 
 # Writes server.conf once: with a fresh join password, or with -Open for anyone
 # to join. A public listener needs one of the two, stock_rpc_policy=enforce and
-# a world= to play on.
+# a world= to play on. The paths are relative to this folder, where start-server
+# runs the server, so its name and place do not matter.
 function Initialize-ServerConfig([switch]$Open) {
     if (Test-Path $ServerConfigPath) { return }
-    $logs = Join-Path $PackageRoot 'logs'
-    New-Item -ItemType Directory -Force -Path $logs | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $PackageRoot 'logs') | Out-Null
     $access = if ($Open) {
         '# Anyone can join. For a password instead, replace the next line with join_password=YOURPASSWORD.',
         'open_server=1'
@@ -62,10 +62,10 @@ function Initialize-ServerConfig([switch]$Open) {
         '# Set to 1 to list this server on hub.prison.mp (needs UDP port 27150 reachable from the internet).',
         'public_listing=0',
         'master_server=hub.prison.mp:27160',
-        "log_path=$(Join-Path $logs 'server.log')",
-        "resource_root=$(Join-Path $PackageRoot 'resources')",
+        'log_path=logs\server.log',
+        'resource_root=resources',
         '# Optional resources, comma-separated. Samples in the resources folder: quiet_shift (co-op score),',
-        '# warden_duel (two teams), warden_tablet (an HTML tablet, F6; needs the NUI download) and',
+        '# warden_duel (two teams), warden_tablet (an HTML tablet, F6; players with the zip need the NUI download) and',
         '# world_rules (forces the game speed below whenever a player is ready) and hello (docs\resource-guide.md).',
         'resources=',
         '# world_rules.speed=1',
@@ -75,18 +75,28 @@ function Initialize-ServerConfig([switch]$Open) {
         '# The admin web panel: open it with admin-panel.bat while the server runs. Keep it on 127.0.0.1;',
         '# for remote use, reach this PC over a VPN or an SSH tunnel.',
         'admin_web=127.0.0.1:40120',
-        "admin_token_path=$(Join-Path $PackageRoot 'admin.token')",
-        "identity_path=$(Join-Path $PackageRoot 'server.identity')",
-        "bans_path=$(Join-Path $PackageRoot 'bans.txt')",
+        'admin_token_path=admin.token',
+        'identity_path=server.identity',
+        'bans_path=bans.txt',
         '# The prison this server runs. Every game joins it, none hosts. The server saves the live prison',
         '# every checkpoint_seconds (default 300) and when it stops, next to the world as .checkpoint;',
         '# a restart continues from that file. Delete it to start over from world=.',
-        "world=$(Join-Path $PackageRoot 'worlds\default.prison')",
+        'world=worlds\default.prison',
         '# The game''s failure conditions are off in this prison: a riot or bankruptcy cannot end it, and a',
         '# prison that had already failed starts playable again. Set to 1 to keep the prison''s own setting.',
         'failure_conditions=0'
     )
     Set-Content -LiteralPath $ServerConfigPath -Value $lines -Encoding ASCII
+}
+
+# Sets up server.conf when there is none, and asks what $Access does not say.
+function Request-ServerConfig([string]$Access) {
+    if (Test-Path $ServerConfigPath) { return }
+    if (-not $Access) {
+        $answer = Read-Host 'Should players need a password, or can anyone join? [p/o, Enter for password]'
+        $Access = if ($answer -match '^\s*o') { 'open' } else { 'password' }
+    }
+    Initialize-ServerConfig -Open:($Access -eq 'open')
 }
 
 # What a player needs to know to get in, for the server window and install.

@@ -33,13 +33,8 @@ if (-not $Mode) {
     $Mode = if ($answer -match '^\s*h') { 'host' } else { 'connect' }
 }
 if ($Mode -eq 'host') {
-    if (Test-Path $ServerConfigPath) {
-        Write-Host 'server.conf is there already and stays as it is.'
-    } elseif (-not $Access) {
-        $answer = Read-Host 'Should players need a password, or can anyone join? [p/o, Enter for password]'
-        $Access = if ($answer -match '^\s*o') { 'open' } else { 'password' }
-    }
-    Initialize-ServerConfig -Open:($Access -eq 'open')
+    if (Test-Path $ServerConfigPath) { Write-Host 'server.conf is there already and stays as it is.' }
+    Request-ServerConfig $Access
     # The server runs the prison; the host's own game joins it like everyone else.
     $ini = @(Get-ConnectIni "127.0.0.1:$(Get-ServerConfigValue 'listen_port')" (Get-ServerConfigValue 'join_password'))
 } else {
