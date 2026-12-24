@@ -40,7 +40,7 @@
 #include "game_watch.h"
 #include "game_mods.h"
 #include "game_resources.h"
-#include "transport_worker.h"
+#include "game_interface.h"
 #include "game_runtime.h"
 #include "game_session.h"
 #include "game_snapshot.h"
@@ -161,12 +161,14 @@ std::atomic<uint64_t> g_receivedGameplay{0};   // gameplay msgs from the server
 // the server's in each sync probe. ENet worker only; reset per transport.
 prisonmp::StreamDigest g_gameplayStream;
 std::atomic<uint64_t> g_queuedStockSends{0};   // QueuedSend hook (game side)
-std::atomic<uint64_t> g_actualStockSends{0};   // transport worker sends
+std::atomic<uint64_t> g_actualStockSends{0};   // sends that reached the interface
 prisonmp::OutboundGameplayQueue g_gameplayOutbound{4096, 16u << 20};
 
 // RPC 96 GameSpeedChange (RPC<int>, docs/rpc-catalog.md): speed values travel
 // as one stock custom integer through the receive dispatcher.
 constexpr int kGameSpeedChangeRpcId = 96;
+// PrisonMP's own control messages ride the stock custom RPC slot.
+constexpr int32_t kCustomRpcId = 144;
 
 void Postf(const char* format, ...) {
     auto* logger = g_logger.load();
@@ -451,7 +453,6 @@ bool ResolveSignatures() {
 
 using SendFn = void(__fastcall*)(void*, int, const void*, const void*);
 using CustomEventFn = void(__fastcall*)(void*, int, uint8_t, const void*);
-using ReceiveFn = void(__fastcall*)(void*, uint8_t, int, const void*);
 using TypedDispatchFn = void(__fastcall*)(void*, int, const void*);
 using SaveCompressFn = void(__fastcall*)(void*, int, const void*);
 using SaveChunkCountFn = void(__fastcall*)(void*, int, int, int);
@@ -463,22 +464,15 @@ using SaveStateFn = void(__fastcall*)(void*, int);
 using JoinHostFn = void(__fastcall*)(void*, const void*, const void*, const void*);
 using LeaveFn = void(__fastcall*)(void*, bool, bool);
 using ManagerConstructorFn = void*(__fastcall*)(void*);
-using RawRoomStartFn = void(__fastcall*)(void*, const void*, const void*, bool, bool);
-using RawRoomJoinFn = void(__fastcall*)(void*, const void*, const void*);
-using RawSetPlayerNameFn = void(__fastcall*)(void*, const void*);
 using RoomCallbackFn = void(__fastcall*)(void*, const prisonmp::StockRoomResult*);
 using ManagerResetFn = void(__fastcall*)(void*);
 using ManagerJoinTransitionFn = void(__fastcall*)(void*, const void*, const void*, const void*);
-// Interface worker allocator/start (PhotonInterfaceNew vtable slot 4,
-// 0x125CD0): (rawInterface, address-string pointer, unused). The only code
-// that builds the stock Photon interface thread and its online client; a
-// PrisonMP game refuses it.
-using InterfaceWorkerInitFn = void(__fastcall*)(void*, const void*, void*);
+// PhotonInterfaceNew's constructor (0x1257C0), called by the network
+// manager's constructor on the 0x370 bytes it allocated.
+using InterfaceConstructorFn = void*(__fastcall*)(void*);
 
 SendFn g_queuedSend = nullptr;
-SendFn g_photonSend = nullptr;
 CustomEventFn g_customEvent = nullptr;
-ReceiveFn g_receiveDispatch = nullptr;
 TypedDispatchFn g_typedDispatch = nullptr;
 SaveCompressFn g_saveCompressSend = nullptr;
 SaveChunkCountFn g_saveChunkCount = nullptr;
@@ -491,14 +485,11 @@ JoinHostFn g_join = nullptr;
 JoinHostFn g_host = nullptr;
 LeaveFn g_leave = nullptr;
 ManagerConstructorFn g_managerConstructor = nullptr;
-RawRoomStartFn g_rawRoomStart = nullptr;
-RawRoomJoinFn g_rawRoomJoin = nullptr;
-RawSetPlayerNameFn g_rawSetPlayerName = nullptr;
 RoomCallbackFn g_roomJoinCallback = nullptr;
 RoomCallbackFn g_roomStartCallback = nullptr;
 ManagerResetFn g_managerReset = nullptr;
 ManagerJoinTransitionFn g_managerJoinTransition = nullptr;
-InterfaceWorkerInitFn g_interfaceWorkerInit = nullptr;
+InterfaceConstructorFn g_interfaceConstructor = nullptr;
 constexpr uintptr_t kCloseMapLeaveReturnOffset = 0x7E;
 uintptr_t g_closeMapLeaveReturn = 0;
 // The shutdown path's CloseMap call (0x3B1610, "[SteamWrapper] Shutting down
@@ -565,10 +556,11 @@ using DebugLogFn = void(__cdecl*)(const char*, ...);
 using RpcStringConstructorFn = void*(__fastcall*)(void*, int, void*, std::function<void(int, std::string)>*);
 
 DebugLogFn g_debugLog = nullptr;
-std::atomic<void*> g_receiveInterface = nullptr;
+// PrisonMP's own network interface, built in place of the game's in a
+// PrisonMP session. Every message into the game goes through it.
+std::atomic<prisonmp::PrisonMPInterface*> g_interface = nullptr;
 std::atomic<bool> g_customRpcRegistered = false;
 std::atomic<bool> g_enetAccepted = false;
-std::atomic<bool> g_testEventSent = false;
 std::atomic<ENetPeer*> g_serverPeer = nullptr;
 std::atomic<uint16_t> g_stockActorId = 0;
 // Set when a server that serves its own world elects this game its simulator
@@ -577,12 +569,9 @@ std::atomic<bool> g_localAuthority = false;
 std::atomic<bool> g_standaloneForwardingReady = false;
 
 bool LocalIsAuthority() {
-    return g_options.mode == prisonmp::StandaloneMode::Host || g_localAuthority.load();
+    return g_localAuthority.load();
 }
 std::atomic<uint8_t> g_stockRole = static_cast<uint8_t>(prisonmp::StockRole::Unknown);
-std::atomic<bool> g_stockHelloSent = false;
-std::atomic<bool> g_stockForwardingEnabled = false;
-std::atomic<bool> g_autoForward = false;
 void* g_customRpc = nullptr;
 
 std::string EncodeGameString(const std::string& value) {
@@ -610,13 +599,12 @@ std::string EncodeGameString(const std::string& value) {
 // sender 0 via the receive dispatcher; the dispatcher marshals wrong-thread
 // calls onto the game thread itself. Payload bytes are never logged.
 void SubmitGameControl(const std::vector<uint8_t>& bytes) {
-    void* receiveInterface = g_receiveInterface.load();
-    if (!receiveInterface || !g_receiveDispatch) {
+    prisonmp::PrisonMPInterface* iface = g_interface.load();
+    if (!iface) {
         Postf("event=control-submit-dropped reason=receive-interface-unavailable");
         return;
     }
-    std::string stockPayload = EncodeGameString(std::string(bytes.begin(), bytes.end()));
-    g_receiveDispatch(receiveInterface, 144, 0, &stockPayload);
+    iface->Dispatch(kCustomRpcId, 0, EncodeGameString(std::string(bytes.begin(), bytes.end())));
 }
 
 bool SubmitControlMessage(const prisonmp::ControlMessage& message) {
@@ -649,14 +637,22 @@ bool AdmitInboundStock(const prisonmp::StockEvent& stock) {
     return true;
 }
 
-void DispatchStockToGame(uint8_t rpcId, int sender, const std::vector<uint8_t>& payload) {
-    void* receiveInterface = g_receiveInterface.load();
-    if (!receiveInterface || !g_receiveDispatch) {
-        Postf("event=stock-dispatch-dropped rpc=%u reason=no-interface", rpcId);
+// The room epoch a received message is admitted under; read before the
+// session check so a leave in between refuses the message.
+uint64_t RoomEpoch() {
+    prisonmp::PrisonMPInterface* iface = g_interface.load();
+    return iface ? iface->RoomEpoch() : 0;
+}
+
+void DispatchStockToGame(int32_t rpcId, int sender, const std::vector<uint8_t>& payload, uint64_t roomEpoch) {
+    prisonmp::PrisonMPInterface* iface = g_interface.load();
+    if (!iface) {
+        Postf("event=stock-dispatch-dropped rpc=%d reason=no-interface", rpcId);
         return;
     }
-    std::string stockPayload(payload.begin(), payload.end());
-    g_receiveDispatch(receiveInterface, rpcId, sender, &stockPayload);
+    if (!iface->DispatchRoom(rpcId, sender, std::string(payload.begin(), payload.end()), roomEpoch)) {
+        Postf("event=room-traffic-dropped reason=left rpc=%d count=1", rpcId);
+    }
 }
 
 using GameSpeedCallbackFn = void(__fastcall*)(void*, void*, int32_t);
@@ -776,16 +772,14 @@ void SampleSyncValues(std::vector<prisonmp::SyncValue>& values) {
 // return diagnostics bracket the call so a log can tell
 // rejection vs no-return vs later callback failure.
 void SubmitStockGameSpeed(int32_t speed) {
-    void* receiveInterface = g_receiveInterface.load();
-    if (!receiveInterface || !g_receiveDispatch) {
+    prisonmp::PrisonMPInterface* iface = g_interface.load();
+    if (!iface) {
         Postf("event=speed-submit-dropped value=%d reason=no-interface", speed);
         return;
     }
     const auto payloadBytes = prisonmp::EncodeStockIntPayload(speed);
-    std::string stockPayload(payloadBytes.begin(), payloadBytes.end());
-    Postf("event=speed-dispatch-enter value=%d this=%p tid=%lu", speed, receiveInterface,
-          GetCurrentThreadId());
-    g_receiveDispatch(receiveInterface, kGameSpeedChangeRpcId, 0, &stockPayload);
+    Postf("event=speed-dispatch-enter value=%d tid=%lu", speed, GetCurrentThreadId());
+    iface->Dispatch(kGameSpeedChangeRpcId, 0, std::string(payloadBytes.begin(), payloadBytes.end()));
     Postf("event=speed-dispatch-return value=%d tid=%lu", speed, GetCurrentThreadId());
 }
 
@@ -1132,13 +1126,12 @@ void RegisterCustomRpc(void* rawInterface) {
         return;
     }
     std::function<void(int, std::string)> callback = CustomRpcCallback;
-    constructor(storage, 144, rawInterface, &callback);
+    constructor(storage, kCustomRpcId, rawInterface, &callback);
     g_customRpc = storage;
-    g_receiveInterface = static_cast<uint8_t*>(rawInterface) + 8;
-    Postf("event=custom-rpc-registered id=144 raw-interface=%p receive-interface=%p", rawInterface, g_receiveInterface.load());
+    Postf("event=custom-rpc-registered id=%d interface=%p", kCustomRpcId, rawInterface);
 }
 
-void InstallTransportWorker(void* manager);
+void AttachInterface(const char* when);
 
 // Captures the manager after its original constructor (or first stock
 // host/join action) and registers custom RPC 144 against its raw interface.
@@ -1153,30 +1146,13 @@ void EnsureManagerCaptured(void* manager) {
     if (g_options.mode != prisonmp::StandaloneMode::None) {
         RegisterCustomRpc(*reinterpret_cast<void**>(static_cast<uint8_t*>(manager) + 0x10));
     }
-    if (g_options.mode == prisonmp::StandaloneMode::Connect) {
-        InstallTransportWorker(manager);
+    if (g_runtime.StandaloneSessionEnabled()) {
+        AttachInterface("manager-captured");
     }
 }
 
 std::atomic<bool> g_workerReady = false;
 prisonmp::ReconnectTestSchedule g_reconnectTestSchedule;
-
-void SendTestEvent(ENetPeer* server) {
-    if (!server || !g_enetAccepted.load() || !g_customRpcRegistered.load() || g_testEventSent.exchange(true)) {
-        return;
-    }
-    prisonmp::CustomEvent custom;
-    custom.eventId = 1000;
-    custom.name = "PrisonMP.Game";
-    const std::string payload = "{\"message\":\"hello from the PrisonMP game client\"}";
-    custom.payload.assign(payload.begin(), payload.end());
-    const auto encoded = prisonmp::EncodeCustomEvent(custom);
-    ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
-    if (packet) {
-        enet_peer_send(server, static_cast<enet_uint8>(prisonmp::Channel::Gameplay), packet);
-        Postf("event=game-custom-event-sent name=%s payload-size=%llu", custom.name.c_str(), static_cast<unsigned long long>(custom.payload.size()));
-    }
-}
 
 bool ReadPayloadBytes(const void* payload, std::vector<uint8_t>& output) {
     __try {
@@ -1197,28 +1173,11 @@ bool ReadPayloadBytes(const void* payload, std::vector<uint8_t>& output) {
     }
 }
 
-void SendStockHello(ENetPeer* server) {
-    const uint16_t actor = g_stockActorId.load();
-    if (!server || !g_enetAccepted.load() || actor == 0 || g_stockHelloSent.exchange(true)) {
-        return;
-    }
-    prisonmp::StockHello hello;
-    hello.actorId = actor;
-    hello.role = static_cast<prisonmp::StockRole>(g_stockRole.load());
-    const auto encoded = prisonmp::EncodeStockHello(hello);
-    ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
-    if (packet) {
-        enet_peer_send(server, static_cast<enet_uint8>(prisonmp::Channel::Control), packet);
-        Postf("event=stock-hello-sent actor=%u role=%u", hello.actorId, static_cast<uint8_t>(hello.role));
-    }
-}
-
 // Standalone stock-event forwarding readiness: accepted identity/session/
-// actor plus ENet acceptance in the joined phase - never legacy StockHello,
-// never a fixed actor. Legacy modes keep the StockHello-driven flag.
+// actor plus ENet acceptance in the joined phase, never a fixed actor.
 bool StandaloneForwardingActive() {
     if (!g_runtime.StandaloneSessionEnabled()) {
-        return g_stockForwardingEnabled.load();
+        return false;
     }
     if (!g_standaloneForwardingReady.load()) {
         // Bound only after the accepted stock room callback has completed.
@@ -1227,9 +1186,9 @@ bool StandaloneForwardingActive() {
     const auto identity = g_runtime.Identity();
     const auto role = LocalIsAuthority() ? prisonmp::StockRole::Host : prisonmp::StockRole::Client;
     return prisonmp::DecideStockForwarding(
-               true, role, identity.actorId, identity.sessionId, g_enetAccepted.load(),
-               g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle,
-               false) == prisonmp::ForwardingDecision::Forward;
+               role, identity.actorId, identity.sessionId, g_enetAccepted.load(),
+               g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle) ==
+           prisonmp::ForwardingDecision::Forward;
 }
 
 bool ForwardStockEvent(int id, const void* options, const void* payload) {
@@ -1237,17 +1196,11 @@ bool ForwardStockEvent(int id, const void* options, const void* payload) {
         return false;
     }
     const auto identity = g_runtime.Identity();
-    const bool standalone = g_runtime.StandaloneSessionEnabled();
     const uint16_t actor = g_stockActorId.load();
-    const auto role = standalone
-                          ? (LocalIsAuthority() ? prisonmp::StockRole::Host
-                                                : prisonmp::StockRole::Client)
-                          : static_cast<prisonmp::StockRole>(g_stockRole.load());
-    const uint64_t sessionId = standalone ? identity.sessionId : 0;
+    const auto role = LocalIsAuthority() ? prisonmp::StockRole::Host : prisonmp::StockRole::Client;
     const auto decision = prisonmp::DecideStockForwarding(
-        standalone, role, actor, sessionId, g_enetAccepted.load(),
-        g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle,
-        g_stockHelloSent.load());
+        role, actor, identity.sessionId, g_enetAccepted.load(),
+        g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle);
     if (decision != prisonmp::ForwardingDecision::Forward) {
         return false;
     }
@@ -1288,12 +1241,10 @@ void LogPayload(const char* event, int id, const void* payload, const void* call
 
 using GameStringDestroyFn = void(__fastcall*)(void*);
 GameStringDestroyFn g_gameStringDestroy = nullptr;
-prisonmp::TransportWorker g_transportWorker;
 
-// The transport worker's send slot, on whatever thread the stock interface
-// sends from (the manager's RPC queue thread, or the game thread for direct
-// sends). Each call is one stock event reaching the transport.
-void TransportWorkerForward(int id, const void* options, const void* payload) {
+// A stock event leaving the game, on whatever thread the game sends from
+// (the manager's RPC queue thread, or the game thread for direct sends).
+void InterfaceSend(int32_t id, const void* options, const void* payload) {
     g_actualStockSends.fetch_add(1);
     LogPayload("transport-send", id, payload, _ReturnAddress());
     if (!StandaloneForwardingActive() || !ForwardStockEvent(id, options, payload)) {
@@ -1301,53 +1252,84 @@ void TransportWorkerForward(int id, const void* options, const void* payload) {
     }
 }
 
-void TransportWorkerDestroyString(void* gameString) {
-    if (g_gameStringDestroy) {
-        g_gameStringDestroy(gameString);
-    }
-}
-
-void TransportWorkerNote(const char* event, size_t slot) {
-    Postf("event=transport-worker-%s slot=%zu tid=%lu", event, slot, GetCurrentThreadId());
-}
-
-// Puts PrisonMP's transport worker into the stock interface's worker slot
-// (+0x118), on the game thread: at manager capture, and again after each
-// session reset, whose stock stop empties the slot. The stock interface
-// sends through it and pumps its game-thread job queue (all inbound
-// traffic: stock events, RPC 144 control, speed) only while the slot is set.
-void InstallTransportWorker(void* manager) {
-    void* rawInterface = manager ? *reinterpret_cast<void**>(static_cast<uint8_t*>(manager) + 0x10) : nullptr;
-    if (!rawInterface || !g_gameStringDestroy) {
-        Postf("event=transport-worker-install-failed reason=%s tid=%lu",
-              rawInterface ? "no-string-destroy" : "no-raw-interface", GetCurrentThreadId());
+// Sends and the per-frame pump run while the interface is attached: from
+// manager capture, and again right after each session reset, whose stock
+// stop detaches it.
+void AttachInterface(const char* when) {
+    prisonmp::PrisonMPInterface* iface = g_interface.load();
+    if (!iface) {
+        Postf("event=interface-attach-failed when=%s reason=no-interface tid=%lu", when, GetCurrentThreadId());
         return;
     }
-    if (g_transportWorker.Installed()) {
-        return;
+    if (!iface->Attached()) {
+        iface->Attach();
+        Postf("event=interface-attached when=%s tid=%lu", when, GetCurrentThreadId());
     }
-    prisonmp::TransportWorkerCallbacks callbacks;
-    callbacks.forward = &TransportWorkerForward;
-    callbacks.destroyString = &TransportWorkerDestroyString;
-    callbacks.note = &TransportWorkerNote;
-    g_transportWorker.SetCallbacks(callbacks);
-    if (g_transportWorker.Install(rawInterface)) {
-        g_workerReady = true;
-        Postf("event=transport-worker-installed worker=%p tid=%lu", static_cast<void*>(&g_transportWorker),
-              GetCurrentThreadId());
-    } else {
-        Postf("event=transport-worker-install-failed reason=slot-occupied tid=%lu", GetCurrentThreadId());
-    }
+    g_workerReady = true;
 }
 
-// The stock allocator builds the Photon interface thread and its online
-// client. Nothing in a PrisonMP session may start them.
-void __fastcall InterfaceWorkerInitHook(void* rawInterface, const void* address, void* unused) {
-    if (g_runtime.StandaloneSessionEnabled()) {
-        Postf("event=photon-worker-refused tid=%lu", GetCurrentThreadId());
-        return;
+void RunManagerReset(const char* when);
+thread_local prisonmp::ServiceReentryGuard g_serviceGuard;
+using LocalPlayerNumberFn = int32_t(__fastcall*)(void*);
+std::atomic<int32_t> g_reportedLocalPlayerNumber{INT32_MIN};
+std::atomic<bool> g_roomViewReported{false};
+
+prisonmp::InterfaceCallbacks MakeInterfaceCallbacks() {
+    prisonmp::InterfaceCallbacks callbacks;
+    callbacks.send = &InterfaceSend;
+    callbacks.destroyString = [](void* payload) {
+        if (g_gameStringDestroy) {
+            g_gameStringDestroy(payload);
+        }
+    };
+    // Stock authority checks read the local player number.
+    callbacks.localPlayerNumber = [](int32_t stockValue) {
+        const int32_t reported = prisonmp::StandaloneLocalPlayerNumber(
+            g_standaloneForwardingReady.load(), g_stockActorId.load(), LocalIsAuthority(), stockValue);
+        if (g_reportedLocalPlayerNumber.exchange(reported) != reported) {
+            Postf("event=local-player-number stock=%d reported=%d tid=%lu", stockValue, reported,
+                  GetCurrentThreadId());
+        }
+        return reported;
+    };
+    // The stock RPC1 save-count codec reads the room view.
+    callbacks.roomView = []() -> const void* {
+        if (!g_standaloneForwardingReady.load()) {
+            return nullptr;
+        }
+        if (!g_roomViewReported.exchange(true)) {
+            Postf("event=room-view-standalone tid=%lu", GetCurrentThreadId());
+        }
+        return &prisonmp::StandaloneRoomView();
+    };
+    callbacks.delivered = [](int32_t id, int32_t sender) {
+        Postf("event=receive-dispatch id=%d sender=%d tid=%lu", id, sender, GetCurrentThreadId());
+    };
+    // A session reset asked for while the pump dispatches runs only after
+    // the outermost pump returns.
+    callbacks.serviceBegin = [] { g_serviceGuard.Enter(); };
+    callbacks.serviceEnd = [] {
+        if (g_serviceGuard.Leave()) {
+            RunManagerReset("after-service");
+        }
+    };
+    callbacks.note = [](const char* event, int32_t a, int32_t b) {
+        Postf("event=interface-%s a=%d b=%d tid=%lu", event, a, b, GetCurrentThreadId());
+    };
+    return callbacks;
+}
+
+// The manager's constructor builds the game's network interface here. A
+// PrisonMP session gets PrisonMP's own in the same buffer, so no Photon
+// object, worker, socket or thread exists; a stock launch keeps the stock one.
+void* __fastcall InterfaceConstructorHook(void* buffer) {
+    if (!g_runtime.StandaloneSessionEnabled()) {
+        return g_interfaceConstructor(buffer);
     }
-    g_interfaceWorkerInit(rawInterface, address, unused);
+    auto* iface = new (buffer) prisonmp::PrisonMPInterface(MakeInterfaceCallbacks());
+    g_interface = iface;
+    Postf("event=interface-built at=%p tid=%lu", buffer, GetCurrentThreadId());
+    return static_cast<prisonmp::InterfaceTable*>(iface);
 }
 
 void __fastcall QueuedSendHook(void* self, int id, const void* options, const void* payload) {
@@ -1358,35 +1340,9 @@ void __fastcall QueuedSendHook(void* self, int id, const void* options, const vo
     g_queuedSend(self, id, options, payload);
 }
 
-void __fastcall PhotonSendHook(void* self, int id, const void* options, const void* payload) {
-    const auto summary = SummarizeOptions(options);
-    LogPayload("photon-send", id, payload, _ReturnAddress());
-    Postf("event=photon-options id=%d count=%d target0=%d override=%d valid=%d", id, summary.count, summary.target0, summary.overrideValue, summary.valid ? 1 : 0);
-    const uint32_t expectedThread = *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(self) + 0x80);
-    const bool actualSend = prisonmp::IsQueueThreadPhotonSend(expectedThread, GetCurrentThreadId());
-    if (actualSend) {
-        // Only the queue-thread entry evidences real dispatch: each queued
-        // stock send produces both a game-thread and a queue-thread hook
-        // entry, so counting both makes "actual >= queued" true without any
-        // drain.
-        g_actualStockSends.fetch_add(1);
-    }
-    if (actualSend && StandaloneForwardingActive() && ForwardStockEvent(id, options, payload)) {
-        Postf("event=photon-send-suppressed id=%d tid=%lu", id, GetCurrentThreadId());
-        return;
-    }
-    g_photonSend(self, id, options, payload);
-}
-
 void __fastcall CustomEventHook(void* self, int sender, uint8_t id, const void* content) {
     Postf("event=custom-event id=%u sender=%d tid=%lu caller=%p content=%p", id, sender, GetCurrentThreadId(), _ReturnAddress(), content);
     g_customEvent(self, sender, id, content);
-}
-
-void __fastcall ReceiveDispatchHook(void* self, uint8_t id, int sender, const void* payload) {
-    LogPayload("receive-dispatch", id, payload, _ReturnAddress());
-    Postf("event=receive-sender id=%u sender=%d tid=%lu", id, sender, GetCurrentThreadId());
-    g_receiveDispatch(self, id, sender, payload);
 }
 
 void __fastcall TypedDispatchHook(void* self, int sender, const void* payload) {
@@ -1496,62 +1452,15 @@ void __fastcall GameSpeedCallbackHook(void* unused1, void* unused2, int32_t spee
     }
 }
 
-using InterfaceServiceFn = uint64_t(__fastcall*)(void*, void*, void*, void*);
-InterfaceServiceFn g_interfaceService = nullptr;
-thread_local prisonmp::ServiceReentryGuard g_serviceGuard;
-
 void RunManagerReset(const char* when) {
     void* manager = g_runtime.Manager();
     if (manager && g_managerReset) {
         Postf("event=session-reset when=%s tid=%lu", when, GetCurrentThreadId());
         g_managerReset(manager);
-        if (g_options.mode == prisonmp::StandaloneMode::Connect) {
-            InstallTransportWorker(manager);
+        if (g_runtime.StandaloneSessionEnabled()) {
+            AttachInterface("reset");
         }
     }
-}
-
-// See ServiceReentryGuard: a session reset requested while this stock loop
-// dispatches runs only after the outermost call returns.
-uint64_t __fastcall InterfaceServiceHook(void* self, void* a, void* b, void* c) {
-    g_serviceGuard.Enter();
-    const uint64_t result = g_interfaceService(self, a, b, c);
-    if (g_serviceGuard.Leave()) {
-        RunManagerReset("after-service");
-    }
-    return result;
-}
-
-using LocalPlayerNumberFn = int32_t(__fastcall*)(void*);
-LocalPlayerNumberFn g_localPlayerNumber = nullptr;
-std::atomic<int32_t> g_reportedLocalPlayerNumber{INT32_MIN};
-
-// Stock authority checks read this getter; see StandaloneLocalPlayerNumber.
-int32_t __fastcall LocalPlayerNumberHook(void* self) {
-    const int32_t stock = g_localPlayerNumber(self);
-    const int32_t reported = prisonmp::StandaloneLocalPlayerNumber(
-        g_runtime.StandaloneSessionEnabled() && g_standaloneForwardingReady.load(),
-        g_stockActorId.load(), LocalIsAuthority(), stock);
-    if (g_reportedLocalPlayerNumber.exchange(reported) != reported) {
-        Postf("event=local-player-number stock=%d reported=%d tid=%lu", stock, reported,
-              GetCurrentThreadId());
-    }
-    return reported;
-}
-
-using RoomViewFn = const void*(__fastcall*)(void*);
-RoomViewFn g_roomView = nullptr;
-std::atomic<bool> g_roomViewReported{false};
-
-// The stock RPC1 save-count codec reads this view; see StandaloneRoomView.
-const void* __fastcall RoomViewHook(void* manager) {
-    if (!g_runtime.StandaloneSessionEnabled() || !g_standaloneForwardingReady.load()) {
-        return g_roomView(manager);
-    }
-    if (!g_roomViewReported.exchange(true)) {
-        Postf("event=room-view-standalone tid=%lu", GetCurrentThreadId());
-    }
-    return &prisonmp::StandaloneRoomView();
 }
 
 void __fastcall SaveAckHook(void* self, int sender) {
@@ -1569,17 +1478,8 @@ void __fastcall JoinHook(void* self, const void* a, const void* b, const void* c
     prisonmp::game_mods::BeforeJoin();
     g_join(self, a, b, c);
     EnsureManagerCaptured(self);
-    if (g_options.mode == prisonmp::StandaloneMode::StockCompat) {
-        RegisterCustomRpc(*reinterpret_cast<void**>(static_cast<uint8_t*>(self) + 0x10));
-        g_stockActorId = 1;
-        g_stockRole = static_cast<uint8_t>(prisonmp::StockRole::Host);
-        g_stockHelloSent = false;
-        g_stockForwardingEnabled = g_autoForward.load();
-        SendStockHello(g_serverPeer.load());
-    } else if (g_runtime.StandaloneSessionEnabled()) {
-        if (g_adapter) {
-            g_adapter->OnUserHostingAction();
-        }
+    if (g_runtime.StandaloneSessionEnabled() && g_adapter) {
+        g_adapter->OnUserHostingAction();
     }
 }
 
@@ -1588,17 +1488,8 @@ void __fastcall HostHook(void* self, const void* a, const void* b, const void* c
     prisonmp::game_mods::BeforeJoin();
     g_host(self, a, b, c);
     EnsureManagerCaptured(self);
-    if (g_options.mode == prisonmp::StandaloneMode::StockCompat) {
-        RegisterCustomRpc(*reinterpret_cast<void**>(static_cast<uint8_t*>(self) + 0x10));
-        g_stockActorId = 2;
-        g_stockRole = static_cast<uint8_t>(prisonmp::StockRole::Client);
-        g_stockHelloSent = false;
-        g_stockForwardingEnabled = g_autoForward.load();
-        SendStockHello(g_serverPeer.load());
-    } else if (g_runtime.StandaloneSessionEnabled()) {
-        if (g_adapter) {
-            g_adapter->OnUserJoinAction();
-        }
+    if (g_runtime.StandaloneSessionEnabled() && g_adapter) {
+        g_adapter->OnUserJoinAction();
     }
 }
 
@@ -1628,9 +1519,16 @@ void __fastcall LeaveHook(void* self, bool a, bool b) {
         Postf("event=leave-kept-session reason=map-close-before-world tid=%lu", GetCurrentThreadId());
         return;
     }
+    // Room traffic still queued for the game thread, or admitted by the
+    // network thread just before this, belongs to the world just left; it
+    // must never reach the prison that loads next.
+    if (prisonmp::PrisonMPInterface* iface = g_interface.load()) {
+        const size_t dropped = iface->EndRoom(kCustomRpcId);
+        if (dropped != 0) {
+            Postf("event=room-traffic-dropped reason=left count=%zu tid=%lu", dropped, GetCurrentThreadId());
+        }
+    }
     prisonmp::game_mods::OnWorldLeft();
-    g_stockForwardingEnabled = false;
-    g_stockHelloSent = false;
     g_stockActorId = 0;
     g_stockRole = static_cast<uint8_t>(prisonmp::StockRole::Unknown);
 }
@@ -1827,30 +1725,6 @@ void* __fastcall ManagerConstructorHook(void* self) {
     return result;
 }
 
-void __fastcall RawRoomStartHook(void* self, const void* room, const void* password, bool flagA, bool flagB) {
-    if (g_runtime.StandaloneSessionEnabled()) {
-        Postf("event=photon-room-start-suppressed tid=%lu", GetCurrentThreadId());
-        return;
-    }
-    g_rawRoomStart(self, room, password, flagA, flagB);
-}
-
-void __fastcall RawRoomJoinHook(void* self, const void* room, const void* password) {
-    if (g_runtime.StandaloneSessionEnabled()) {
-        Postf("event=photon-room-join-suppressed tid=%lu", GetCurrentThreadId());
-        return;
-    }
-    g_rawRoomJoin(self, room, password);
-}
-
-void __fastcall RawSetPlayerNameHook(void* self, const void* name) {
-    if (g_runtime.StandaloneSessionEnabled()) {
-        Postf("event=photon-player-name-suppressed tid=%lu", GetCurrentThreadId());
-        return;
-    }
-    g_rawSetPlayerName(self, name);
-}
-
 // Stock SynchronisationError(this, const std::string* cause): observed, then
 // the original runs unchanged (it logs the cause and leaves the session). The
 // cause is queued for the ENet worker, which reports it to the server.
@@ -1975,9 +1849,7 @@ bool InstallHooks() {
     ok &= CreateNamedHook("Host", &HostHook, &g_host);
     ok &= CreateNamedHook("Leave", &LeaveHook, &g_leave);
     ok &= CreateNamedHook("QueuedSend", &QueuedSendHook, &g_queuedSend);
-    ok &= CreateNamedHook("PhotonSend", &PhotonSendHook, &g_photonSend);
     ok &= CreateNamedHook("CustomEvent", &CustomEventHook, &g_customEvent);
-    ok &= CreateNamedHook("ReceiveDispatch", &ReceiveDispatchHook, &g_receiveDispatch);
     ok &= CreateNamedHook("TypedDispatch", &TypedDispatchHook, &g_typedDispatch);
     ok &= CreateNamedHook("SaveCompressSend", &SaveCompressSendHook, &g_saveCompressSend);
     ok &= CreateNamedHook("SaveChunkCount", &SaveChunkCountHook, &g_saveChunkCount);
@@ -1987,13 +1859,7 @@ bool InstallHooks() {
     ok &= CreateNamedHook("GameSpeedCallback", &GameSpeedCallbackHook, &g_gameSpeedCallback);
     ok &= CreateNamedHook("SaveAck", &SaveAckHook, &g_saveAck);
     ok &= CreateNamedHook("ProcessingStarted", &ProcessingStartedHook, &g_processingStarted);
-    ok &= CreateNamedHook("LocalPlayerNumber", &LocalPlayerNumberHook, &g_localPlayerNumber);
-    ok &= CreateNamedHook("InterfaceService", &InterfaceServiceHook, &g_interfaceService);
-    ok &= CreateNamedHook("RoomView", &RoomViewHook, &g_roomView);
     ok &= CreateNamedHook("ManagerConstructor", &ManagerConstructorHook, &g_managerConstructor);
-    ok &= CreateNamedHook("RawRoomStart", &RawRoomStartHook, &g_rawRoomStart);
-    ok &= CreateNamedHook("RawRoomJoin", &RawRoomJoinHook, &g_rawRoomJoin);
-    ok &= CreateNamedHook("RawSetPlayerName", &RawSetPlayerNameHook, &g_rawSetPlayerName);
     ok &= CreateNamedHook("SynchronisationError", &SynchronisationErrorHook, &g_synchronisationError);
     ok &= CreateNamedHook("ManagerIsAuthority", &ManagerIsAuthorityHook, &g_managerIsAuthority);
     ok &= CreateNamedHook("ClockWindowCreate", &ClockWindowCreateHook, &g_clockWindowCreate);
@@ -2003,7 +1869,7 @@ bool InstallHooks() {
     ok &= CreateNamedHook("ClientContrabandUpdate", &ClientContrabandUpdateHook, &g_clientContrabandUpdate);
     ok &= CreateNamedHook("CloseMap", &CloseMapHook, &g_closeMap);
     ok &= CreateNamedHook("CanAutosave", &CanAutosaveHook, &g_canAutosave);
-    ok &= CreateNamedHook("InterfaceWorkerInit", &InterfaceWorkerInitHook, &g_interfaceWorkerInit);
+    ok &= CreateNamedHook("InterfaceConstructor", &InterfaceConstructorHook, &g_interfaceConstructor);
     if (ok) {
         for (size_t site = 0; site < kSpeedControlSites.size(); ++site) {
             uintptr_t address = 0;
@@ -2326,7 +2192,6 @@ void DriveStandaloneSession(ENetPeer* server) {
             g_resourceHost.Reset();
             g_expectedResourceSet = request.expectedResourceSet;
             request.joinPassword = g_options.joinPassword;
-            request.hostKey = request.role == prisonmp::StockRole::Host ? g_options.hostKey : std::string();
             const auto encoded = prisonmp::EncodeSessionRequest(request);
             ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
             if (packet) {
@@ -2663,6 +2528,7 @@ void ShowChatNotice(const char* text) {
 }
 
 void HandleStandaloneReceive(const ENetEvent& event) {
+    const uint64_t roomEpoch = RoomEpoch();
     const auto type = static_cast<prisonmp::MessageType>(event.packet->data[0]);
     if (type == prisonmp::MessageType::HelloAccepted) {
         prisonmp::HelloAccepted accepted;
@@ -2737,8 +2603,10 @@ void HandleStandaloneReceive(const ENetEvent& event) {
         }
     } else if (type == prisonmp::MessageType::StockEvent) {
         prisonmp::StockEvent stock;
-        if (prisonmp::DecodeStockEvent(event.packet->data, event.packet->dataLength, stock) &&
-            AdmitInboundStock(stock)) {
+        if (!prisonmp::AdmitsRoomTraffic(g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle)) {
+            Postf("event=room-traffic-dropped reason=no-session count=1");
+        } else if (prisonmp::DecodeStockEvent(event.packet->data, event.packet->dataLength, stock) &&
+                   AdmitInboundStock(stock)) {
             const bool bulk = event.channelID == static_cast<uint8_t>(prisonmp::Channel::Bulk);
             if (bulk && g_snapshotDriver && stock.rpcId == 1) {
                 // Save count relay: validate the transfer binding, then hand
@@ -2750,20 +2618,20 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 } else if (!g_snapshotDriver->OnSaveCount(g_snapshotDriver->TransferId(), chunks)) {
                     Postf("event=save-count-rejected chunks=%u", chunks);
                 } else {
-                    DispatchStockToGame(static_cast<uint8_t>(stock.rpcId), stock.sourceActor, stock.payload);
+                    DispatchStockToGame(stock.rpcId, stock.sourceActor, stock.payload, roomEpoch);
                     Postf("event=save-count-received chunks=%u second=%u", chunks, second);
                 }
             } else if (bulk) {
                 // Authorization replay and any other save-path traffic: exact
                 // bytes into the stock receiver; never counted as gameplay.
-                DispatchStockToGame(static_cast<uint8_t>(stock.rpcId), stock.sourceActor, stock.payload);
+                DispatchStockToGame(stock.rpcId, stock.sourceActor, stock.payload, roomEpoch);
                 Postf("event=stock-save-path-received id=%u actor=%u payload-size=%llu",
                       stock.rpcId, stock.sourceActor,
                       static_cast<unsigned long long>(stock.payload.size()));
             } else {
                 g_receivedGameplay.fetch_add(1);
                 g_gameplayStream.Add(event.packet->data, event.packet->dataLength);
-                DispatchStockToGame(static_cast<uint8_t>(stock.rpcId), stock.sourceActor, stock.payload);
+                DispatchStockToGame(stock.rpcId, stock.sourceActor, stock.payload, roomEpoch);
                 Postf("event=stock-event-received id=%u actor=%u payload-size=%llu", stock.rpcId, stock.sourceActor,
                       static_cast<unsigned long long>(stock.payload.size()));
             }
@@ -2777,7 +2645,7 @@ void HandleStandaloneReceive(const ENetEvent& event) {
             // exactly as framed (host actor 1 by the identity model).
             if (g_snapshotDriver->OnSaveData(data.transferId, data.chunkIndex, data.chunkCount,
                                              data.payload)) {
-                DispatchStockToGame(3, 1, data.payload);
+                DispatchStockToGame(3, 1, data.payload, roomEpoch);
                 Postf("event=save-chunk-received transfer=%llu index=%u size=%llu",
                       static_cast<unsigned long long>(data.transferId), data.chunkIndex,
                       static_cast<unsigned long long>(data.payload.size()));
@@ -2958,67 +2826,6 @@ void HandleStandaloneReceive(const ENetEvent& event) {
     }
 }
 
-// Returns true when the caller must drop its local server peer (the old
-// legacy behavior on a server Disconnect message).
-bool HandleLegacyReceive(const ENetEvent& event) {
-    const auto type = static_cast<prisonmp::MessageType>(event.packet->data[0]);
-    if (type == prisonmp::MessageType::HelloAccepted) {
-        prisonmp::HelloAccepted accepted;
-        if (prisonmp::DecodeHelloAccepted(event.packet->data, event.packet->dataLength, accepted)) {
-            g_clientId = accepted.clientId;
-            g_autoForward = (accepted.flags & prisonmp::kHandshakeFlagAutoForward) != 0;
-            g_enetAccepted = true;
-            Postf("event=enet-hello-accepted client=%u flags=%u", accepted.clientId, accepted.flags);
-        }
-    } else if (type == prisonmp::MessageType::HeartbeatAck) {
-        prisonmp::HeartbeatAck ack;
-        if (prisonmp::DecodeHeartbeatAck(event.packet->data, event.packet->dataLength, ack)) {
-            Postf("event=enet-heartbeat-ack sequence=%u rtt-ms=%llu", ack.sequence, static_cast<unsigned long long>(prisonmp::CurrentTimeMs() - ack.sentAtMs));
-        }
-    } else if (type == prisonmp::MessageType::CustomEvent) {
-        prisonmp::CustomEvent custom;
-        if (prisonmp::DecodeCustomEvent(event.packet->data, event.packet->dataLength, custom)) {
-            Postf("event=enet-custom-event-received name=%s source=%u payload-size=%llu", custom.name.c_str(), custom.sourceClientId, static_cast<unsigned long long>(custom.payload.size()));
-            if (custom.name == "PrisonMP.Activate") {
-                if (g_stockActorId.load() != 0 && g_stockHelloSent.load() && g_receiveInterface.load()) {
-                    g_stockForwardingEnabled = true;
-                    Postf("event=stock-forwarding-enabled actor=%u", g_stockActorId.load());
-                } else {
-                    Postf("event=stock-forwarding-not-ready");
-                }
-            }
-            if (g_customRpcRegistered.load() && g_receiveInterface.load()) {
-                const std::string value(custom.payload.begin(), custom.payload.end());
-                std::string stockPayload = EncodeGameString(value);
-                g_receiveDispatch(g_receiveInterface.load(), 144, custom.sourceClientId, &stockPayload);
-                Postf("event=enet-custom-event-submitted id=144 source=%u", custom.sourceClientId);
-            } else {
-                Postf("event=enet-custom-event-not-ready name=%s", custom.name.c_str());
-            }
-        }
-    } else if (type == prisonmp::MessageType::StockEvent) {
-        prisonmp::StockEvent stock;
-        if (prisonmp::DecodeStockEvent(event.packet->data, event.packet->dataLength, stock) &&
-            AdmitInboundStock(stock)) {
-            if (g_receiveInterface.load()) {
-                std::string stockPayload(stock.payload.begin(), stock.payload.end());
-                g_receiveDispatch(g_receiveInterface.load(), static_cast<uint8_t>(stock.rpcId), stock.sourceActor, &stockPayload);
-                Postf("event=stock-event-received id=%u actor=%u payload-size=%llu", stock.rpcId, stock.sourceActor, static_cast<unsigned long long>(stock.payload.size()));
-            } else {
-                Postf("event=stock-event-not-ready id=%u", stock.rpcId);
-            }
-        }
-    } else if (type == prisonmp::MessageType::Disconnect) {
-        prisonmp::Disconnect disconnect;
-        if (prisonmp::DecodeDisconnect(event.packet->data, event.packet->dataLength, disconnect)) {
-            Postf("event=enet-server-disconnect reason=%u message=%s", static_cast<uint16_t>(disconnect.reason), disconnect.message.c_str());
-            g_enetAccepted = false;
-            return true;
-        }
-    }
-    return false;
-}
-
 void SendQueuedGameplay(ENetPeer* server) {
     for (const auto& encoded : g_gameplayOutbound.Drain()) {
         ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
@@ -3061,50 +2868,43 @@ void RunEnetClient() {
     constexpr uint64_t kRejoinNoticeEveryMs = 30000;
     bool rejoinNoticed = false;
     uint64_t nextRejoinNotice = 0;
-    const bool standalone = g_runtime.StandaloneSessionEnabled();
     Postf("event=enet-connect-request host=%s port=%u mode=%u", g_options.host.c_str(), g_options.port,
           static_cast<unsigned>(g_options.mode));
     while (!g_stop.load()) {
         if (server) {
             SendQueuedGameplay(server);
-            if (g_options.mode == prisonmp::StandaloneMode::StockCompat) {
-                SendStockHello(server);
-                SendTestEvent(server);
+            prisonmp::game_mods::Poll(g_enetAccepted.load(),
+                                      [server](const std::vector<uint8_t>& encoded) { SendControl(server, encoded); });
+            for (const prisonmp::game_lua::LocalEvent& event : prisonmp::game_lua::DrainEvents()) {
+                g_resourceHost.OnLocalEvent(event.name, event.args);
             }
-            if (standalone) {
-                prisonmp::game_mods::Poll(g_enetAccepted.load(),
-                                          [server](const std::vector<uint8_t>& encoded) { SendControl(server, encoded); });
-                for (const prisonmp::game_lua::LocalEvent& event : prisonmp::game_lua::DrainEvents()) {
-                    g_resourceHost.OnLocalEvent(event.name, event.args);
-                }
-                prisonmp::lab::Poll();
-                g_resourceHost.Tick();
-                PollNui();
-                PollKeyBindings();
-                WatchGameClock(server);
-                for (const prisonmp::game_watch::GameEvent& found : prisonmp::game_watch::Drain()) {
-                    SendControl(server, prisonmp::EncodeScriptEvent(
-                                            prisonmp::MakeSimulatorGameEvent(found.name, found.values)));
-                    Postf("event=game-watch-event name=%s values=%zu", found.name.c_str(), found.values.size());
-                }
-                std::vector<prisonmp::UiHit> clicks;
-                {
-                    std::lock_guard<std::mutex> guard(g_uiLock);
-                    clicks.swap(g_uiClicks);
-                }
-                for (const prisonmp::UiHit& hit : clicks) {
-                    Postf("event=ui-click resource=%s panel=%s button=%s", hit.resource.c_str(), hit.panel.c_str(),
-                          hit.button.c_str());
-                    g_resourceHost.OnLocalEvent(hit.event, {prisonmp::ScriptString(hit.panel), prisonmp::ScriptString(hit.button)});
-                }
-                for (const prisonmp::game_lua::SimulatorResult& result : prisonmp::game_lua::DrainSimulatorResults()) {
-                    SendControl(server, prisonmp::EncodeScriptEvent(prisonmp::MakeSimulatorResult(result.id, result.args)));
-                }
-                DriveStandaloneSession(server);
-                DriveSnapshotTransfer(server);
-                EnforceServerSpeed();
+            prisonmp::lab::Poll();
+            g_resourceHost.Tick();
+            PollNui();
+            PollKeyBindings();
+            WatchGameClock(server);
+            for (const prisonmp::game_watch::GameEvent& found : prisonmp::game_watch::Drain()) {
+                SendControl(server, prisonmp::EncodeScriptEvent(
+                                        prisonmp::MakeSimulatorGameEvent(found.name, found.values)));
+                Postf("event=game-watch-event name=%s values=%zu", found.name.c_str(), found.values.size());
             }
-            if (standalone && g_runtime.ReconnectTestEnabled() && g_adapter &&
+            std::vector<prisonmp::UiHit> clicks;
+            {
+                std::lock_guard<std::mutex> guard(g_uiLock);
+                clicks.swap(g_uiClicks);
+            }
+            for (const prisonmp::UiHit& hit : clicks) {
+                Postf("event=ui-click resource=%s panel=%s button=%s", hit.resource.c_str(), hit.panel.c_str(),
+                      hit.button.c_str());
+                g_resourceHost.OnLocalEvent(hit.event, {prisonmp::ScriptString(hit.panel), prisonmp::ScriptString(hit.button)});
+            }
+            for (const prisonmp::game_lua::SimulatorResult& result : prisonmp::game_lua::DrainSimulatorResults()) {
+                SendControl(server, prisonmp::EncodeScriptEvent(prisonmp::MakeSimulatorResult(result.id, result.args)));
+            }
+            DriveStandaloneSession(server);
+            DriveSnapshotTransfer(server);
+            EnforceServerSpeed();
+            if (g_runtime.ReconnectTestEnabled() && g_adapter &&
                 g_adapter->Phase() == prisonmp::SessionPhase::Joined && server &&
                 g_reconnectTestSchedule.PollDue(prisonmp::CurrentTimeMs())) {
                 // Flush queued reliable packets first: enet_peer_disconnect
@@ -3144,17 +2944,12 @@ void RunEnetClient() {
             }
             case ENET_EVENT_TYPE_RECEIVE:
                 if (event.packet->data && event.packet->dataLength > 0 && event.packet->dataLength <= prisonmp::kMaxPacketBytes) {
-                    if (standalone) {
-                        HandleStandaloneReceive(event);
-                        // Only an accepted hello starts the delays over: a
-                        // server that refuses this game as it connects is
-                        // asked less and less often.
-                        if (g_enetAccepted.load()) {
-                            idleReconnect.Reset();
-                        }
-                    } else if (HandleLegacyReceive(event)) {
-                        server = nullptr;
-                        g_serverPeer = nullptr;
+                    HandleStandaloneReceive(event);
+                    // Only an accepted hello starts the delays over: a server
+                    // that refuses this game as it connects is asked less and
+                    // less often.
+                    if (g_enetAccepted.load()) {
+                        idleReconnect.Reset();
                     }
                 }
                 enet_packet_destroy(event.packet);
@@ -3168,7 +2963,7 @@ void RunEnetClient() {
                 }
                 server = nullptr;
                 g_serverPeer = nullptr;
-                if (standalone) {
+                {
                     prisonmp::ControlMessage dropped;
                     dropped.kind = prisonmp::ControlKind::TransportDropped;
                     SubmitControlMessage(dropped);
@@ -3179,7 +2974,7 @@ void RunEnetClient() {
             }
         }
         const uint64_t now = prisonmp::CurrentTimeMs();
-        if (!server && standalone && g_adapter && g_adapter->PollReconnectTransport(now)) {
+        if (!server && g_adapter && g_adapter->PollReconnectTransport(now)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
             if (peer) {
                 // A dead server fails the attempt in a few seconds instead of
@@ -3196,8 +2991,8 @@ void RunEnetClient() {
                 SubmitControlMessage(dropped);
             }
         }
-        const bool rejoining = standalone && g_adapter && g_adapter->Rejoining();
-        if (!server && standalone && g_adapter && g_adapter->WantsIdleTransport() &&
+        const bool rejoining = g_adapter && g_adapter->Rejoining();
+        if (!server && g_adapter && g_adapter->WantsIdleTransport() &&
             idleReconnect.PollDue(now, rejoining ? prisonmp::kRejoinReconnectMaxDelayMs
                                                  : prisonmp::kIdleReconnectMaxDelayMs)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
@@ -3223,7 +3018,7 @@ void RunEnetClient() {
         rejoinNoticed = rejoining;
         // The join timeout runs with or without a transport, so a request
         // that can never reach the server still ends in the failure dialog.
-        if (standalone && g_adapter && g_adapter->Tick(now)) {
+        if (g_adapter && g_adapter->Tick(now)) {
             prisonmp::ControlMessage timeout;
             timeout.kind = prisonmp::ControlKind::SessionRejected;
             timeout.reason = prisonmp::DisconnectReason::Timeout;
@@ -3231,7 +3026,7 @@ void RunEnetClient() {
                 Postf("event=session-request-timeout nonce-awaiting tid=%lu", GetCurrentThreadId());
             }
         }
-        if (server && standalone && g_enetAccepted.load()) {
+        if (server && g_enetAccepted.load()) {
             if (prisonmp::MaySendChat(true, true, g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle,
                                       g_runtime.Identity().sessionId)) {
                 SendQueuedChat(server);
@@ -3250,7 +3045,7 @@ void RunEnetClient() {
             }
             nextHeartbeat = now + 1000;
         }
-        if (server && standalone && g_enetAccepted.load() && g_stockErrorPending.exchange(false)) {
+        if (server && g_enetAccepted.load() && g_stockErrorPending.exchange(false)) {
             prisonmp::SyncReport report;
             report.gameplayCount = g_gameplayStream.count;
             report.gameplayDigest = g_gameplayStream.digest;
@@ -3443,8 +3238,6 @@ void WireAdapterDependencies() {
         EnsureJoinerManagerQueues(role);
     };
     deps.resetSessionState = [] {
-        g_stockForwardingEnabled = false;
-        g_stockHelloSent = false;
         g_stockActorId = 0;
         g_localAuthority = false;
         g_serverSpeed = 1;
@@ -3516,8 +3309,7 @@ DWORD __stdcall TraceThread(void*) {
         Postf("event=mode-parse-failed error=%s", parseError.c_str());
         g_options = prisonmp::StandaloneOptions{};
     }
-    prisonmp::game_mods::SetLaunchMode(g_options.mode == prisonmp::StandaloneMode::Host ||
-                                       g_options.mode == prisonmp::StandaloneMode::Connect);
+    prisonmp::game_mods::SetLaunchMode(g_options.mode == prisonmp::StandaloneMode::Connect);
     Postf("event=modes mode=%u reconnect-test=%d endpoint=%s:%u",
           static_cast<unsigned>(g_options.mode), g_options.reconnectTest ? 1 : 0,
           g_options.host.c_str(), g_options.port);

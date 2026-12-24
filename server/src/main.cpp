@@ -24,8 +24,7 @@ int main(int argc, char** argv) {
         std::cerr << error << '\n';
         std::cerr << "usage: prisonmp_server [--config PATH] [--write-contract PATH] "
                      "[--duration-seconds N] [--listen-host HOST] [--listen-port N] "
-                     "[--max-players N] [--server-name NAME] [--mode standalone|stock_compat] "
-                     "[--log-path PATH] [--auto-forward] [--save-chunk-delay-ms N] "
+                     "[--max-players N] [--server-name NAME] [--log-path PATH] "
                      "[--test-tokens-base N] [--test-reconnect-grace-ms N]\n";
         return 1;
     }

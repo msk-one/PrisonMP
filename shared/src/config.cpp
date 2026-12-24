@@ -225,13 +225,13 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
             }
             config.maxPlayers = static_cast<int>(players);
         } else if (key == "mode") {
-            if (value == "standalone") {
-                config.mode = ServerMode::Standalone;
-            } else if (value == "stock_compat") {
-                config.mode = ServerMode::StockCompat;
-            } else {
-                error = LinePrefix(lineNumber) + "unknown mode '" + std::string(value) +
-                        "' (expected standalone or stock_compat)";
+            if (value == "stock_compat") {
+                error = LinePrefix(lineNumber) +
+                        "mode=stock_compat is no longer supported (use mode=standalone or remove the line)";
+                return false;
+            }
+            if (value != "standalone") {
+                error = LinePrefix(lineNumber) + "unknown mode '" + std::string(value) + "' (expected standalone)";
                 return false;
             }
         } else if (key == "join_password" || key == "host_key") {
@@ -446,10 +446,6 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                           config.listenHost.rfind("127.", 0) == 0;
     if (!loopback && (config.joinPassword.empty() || config.hostKey.empty())) {
         error = "public listen_host requires join_password and host_key";
-        return false;
-    }
-    if (!loopback && config.mode != ServerMode::Standalone) {
-        error = "public listen_host requires mode=standalone";
         return false;
     }
     if (!loopback && config.stockRpcPolicy != StockRpcPolicyMode::Enforce) {

@@ -9,9 +9,12 @@
 #include "prisonmp/config.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -102,6 +105,35 @@ PRISONMP_TEST(identity_proofs_are_per_server_and_stable) {
     Check(first == again);
     std::ofstream(dir / "bad.key") << "not hex\n";
     Check(!prisonmp::LoadOrCreateSecret(dir / "bad.key", again, error));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+// Servers started at the same moment in one folder share its secret files.
+PRISONMP_TEST(secret_created_by_several_servers_at_once_is_the_same_for_all) {
+    const fs::path dir = TempPath("secret-race");
+    for (int round = 0; round < 50; ++round) {
+        const fs::path path = dir / (std::to_string(round) + ".key");
+        std::array<std::array<uint8_t, 32>, 8> secrets{};
+        std::array<std::string, 8> errors;
+        std::atomic<bool> go{false};
+        std::vector<std::thread> servers;
+        for (size_t i = 0; i < secrets.size(); ++i) {
+            servers.emplace_back([&, i] {
+                while (!go) {
+                }
+                prisonmp::LoadOrCreateSecret(path, secrets[i], errors[i]);
+            });
+        }
+        go = true;
+        for (std::thread& server : servers) {
+            server.join();
+        }
+        for (size_t i = 0; i < secrets.size(); ++i) {
+            Check(errors[i].empty());
+            Check(secrets[i] == secrets[0]);
+        }
+    }
     std::error_code ec;
     fs::remove_all(dir, ec);
 }

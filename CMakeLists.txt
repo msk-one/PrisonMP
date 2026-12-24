@@ -107,7 +107,7 @@ target_include_directories(prisonmp_client_options PUBLIC client/include)
 add_library(prisonmp_game_session STATIC
     client/src/game_session.cpp
     client/src/game_snapshot.cpp
-    client/src/transport_worker.cpp
+    client/src/game_interface.cpp
     client/src/game_resources.cpp
     client/src/chat_model.cpp
     client/src/ui_model.cpp
@@ -203,7 +203,7 @@ if(BUILD_TESTING)
         tests/test_ui_model.cpp
         tests/test_launcher_core.cpp
         tests/test_game_session.cpp
-        tests/test_transport_worker.cpp
+        tests/test_game_interface.cpp
         tests/test_game_snapshot.cpp
         tests/test_stock_save.cpp
         tests/test_world_directory.cpp

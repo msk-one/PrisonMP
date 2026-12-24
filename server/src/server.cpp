@@ -221,10 +221,6 @@ const char* RoleText(StockRole role) {
     return role == StockRole::Host ? "host" : "client";
 }
 
-const char* ModeText(ServerMode mode) {
-    return mode == ServerMode::StockCompat ? "stock_compat" : "standalone";
-}
-
 // Names the server reserves for its own internal resource lifecycle/control
 // events. Neither clients nor resources may emit them.
 bool IsReservedInternalEventName(const std::string& name) {
@@ -276,8 +272,6 @@ bool ParseServerCommandLine(int argc, char** argv, ServerCommandLine& out, std::
     std::string configPath;
     std::string writeContractPath;
     uint32_t durationSeconds = 0;
-    bool autoForward = false;
-    uint32_t saveChunkDelayMs = 0;
     uint32_t snapshotChunkDelayMs = 0;
     uint64_t testTokensBase = 0;
     uint64_t testReconnectGraceMs = 0;
@@ -290,8 +284,6 @@ bool ParseServerCommandLine(int argc, char** argv, ServerCommandLine& out, std::
     int maxPlayers = 0;
     bool hasServerName = false;
     std::string serverName;
-    bool hasMode = false;
-    ServerMode mode = ServerMode::Standalone;
     bool hasLogPath = false;
     std::string logPath;
 
@@ -345,29 +337,20 @@ bool ParseServerCommandLine(int argc, char** argv, ServerCommandLine& out, std::
             if (!RequireValue(argc, argv, i, "--mode", value, error)) {
                 return false;
             }
-            if (value == "standalone") {
-                mode = ServerMode::Standalone;
-            } else if (value == "stock_compat") {
-                mode = ServerMode::StockCompat;
-            } else {
+            if (value == "stock_compat") {
+                error = "--mode stock_compat is no longer supported";
+                return false;
+            }
+            if (value != "standalone") {
                 error = "invalid --mode: " + std::string(value);
                 return false;
             }
-            hasMode = true;
         } else if (arg == "--log-path") {
             if (!RequireValue(argc, argv, i, "--log-path", value, error)) {
                 return false;
             }
             hasLogPath = true;
             logPath = std::string(value);
-        } else if (arg == "--auto-forward") {
-            autoForward = true;
-        } else if (arg == "--save-chunk-delay-ms") {
-            if (!RequireValue(argc, argv, i, "--save-chunk-delay-ms", value, error) ||
-                !ParseUnsigned(value, saveChunkDelayMs)) {
-                error = error.empty() ? "invalid --save-chunk-delay-ms" : error;
-                return false;
-            }
         } else if (arg == "--snapshot-chunk-delay-ms") {
             if (!RequireValue(argc, argv, i, "--snapshot-chunk-delay-ms", value, error) ||
                 !ParseUnsigned(value, snapshotChunkDelayMs)) {
@@ -413,9 +396,6 @@ bool ParseServerCommandLine(int argc, char** argv, ServerCommandLine& out, std::
         }
         out.config.serverName = serverName;
     }
-    if (hasMode) {
-        out.config.mode = mode;
-    }
     if (hasLogPath) {
         out.config.logPath = logPath;
     }
@@ -425,8 +405,6 @@ bool ParseServerCommandLine(int argc, char** argv, ServerCommandLine& out, std::
     }
     out.writeContractPath = writeContractPath;
     out.durationSeconds = durationSeconds;
-    out.autoForward = autoForward;
-    out.saveChunkDelayMs = saveChunkDelayMs;
     out.snapshotChunkDelayMs = snapshotChunkDelayMs;
     out.testTokensBase = testTokensBase;
     out.testReconnectGraceMs = testReconnectGraceMs;
@@ -458,10 +436,6 @@ bool ValidateServerBootstrap(const ServerCommandLine& command, std::vector<Resou
     if (!LoadServerWorld(command.config, world, error)) {
         return false;
     }
-    if (world.Loaded() && command.config.mode != ServerMode::Standalone) {
-        error = "world= needs mode=standalone";
-        return false;
-    }
     if (!command.config.logPath.empty()) {
         std::ofstream probe(command.config.logPath, std::ios::app);
         if (!probe.good()) {
@@ -484,7 +458,7 @@ bool WriteServerContract(const ServerCommandLine& command, const ResourceManager
     out << "  \"protocolVersion\": " << kProtocolVersion << ",\n";
     out << "  \"buildId\": " << kBuildId << ",\n";
     out << "  \"serverName\": \"" << JsonEscape(command.config.serverName) << "\",\n";
-    out << "  \"mode\": \"" << ModeText(command.config.mode) << "\",\n";
+    out << "  \"mode\": \"standalone\",\n";
     out << "  \"resourceProtocol\": " << kResourceProtocolVersion << ",\n";
     out << "  \"resourceSet\": \"" << HexDigest(resources.SetHash()) << "\",\n";
     out << "  \"resources\": [";
@@ -614,10 +588,10 @@ int Server::Run() {
     g_interceptServer = this;
     host_->intercept = &Server::InterceptDatagram;
     const uint64_t started = CurrentTimeMs();
-    Logf("event=server-listen host=%s port=%u max-players=%d mode=%s join-password=%d host-key=%d "
+    Logf("event=server-listen host=%s port=%u max-players=%d mode=standalone join-password=%d host-key=%d "
          "speed=%d sync-check-seconds=%u",
          command_.config.listenHost.c_str(), command_.config.listenPort,
-         command_.config.maxPlayers, ModeText(command_.config.mode),
+         command_.config.maxPlayers,
          command_.config.joinPassword.empty() ? 0 : 1, command_.config.hostKey.empty() ? 0 : 1,
          serverSpeed_, command_.config.syncCheckSeconds);
     Logf("event=connection-limits address-pending-max=%u address-connects-per-minute=%u address-joins-per-minute=%u "
@@ -682,7 +656,7 @@ int Server::Run() {
             SendMasterHeartbeat(now, false);
             nextHeartbeatMs_ = now + kMasterHeartbeatMs;
         }
-        if (syncIntervalMs != 0 && command_.config.mode == ServerMode::Standalone && now >= nextSyncRound) {
+        if (syncIntervalMs != 0 && now >= nextSyncRound) {
             RunSyncRound();
             nextSyncRound = now + syncIntervalMs;
         }
@@ -758,7 +732,7 @@ void Server::AdmitTransport(ClientState& client) {
     const uint16_t id = IdFor(client);
     size_t pending = 0;
     for (const auto& [otherId, other] : clients_) {
-        if (otherId != id && other.ipIdentifier == client.ipIdentifier && !other.rejected && !other.stockReady &&
+        if (otherId != id && other.ipIdentifier == client.ipIdentifier && !other.rejected &&
             SessionFor(other) == nullptr) {
             ++pending;
         }
@@ -851,14 +825,14 @@ void Server::OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet
         OnCustomEvent(client, packet);
         break;
     case MessageType::StockHello:
-        OnStockHello(client, packet);
+        OnStockHello(client);
         break;
     case MessageType::StockEvent: {
         StockEvent peek;
         const bool saveRpc = DecodeStockEvent(packet->data, packet->dataLength, peek) &&
                              (peek.rpcId == kSaveChunkCountRpcId || peek.rpcId == kSaveDataChunkRpcId ||
                               peek.rpcId == kSaveAckRpcId);
-        if (command_.config.mode == ServerMode::Standalone && !saveRpc) {
+        if (!saveRpc) {
             const SessionRecord* record = SessionFor(client);
             const bool host = record && record->role == StockRole::Host;
             const double events = host ? kHostStockEventsPerSecond : kPlayerStockEventsPerSecond;
@@ -945,20 +919,18 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     HelloAccepted accepted;
     accepted.clientId = id;
     accepted.serverTimeMs = CurrentTimeMs();
-    accepted.flags = command_.autoForward ? kHandshakeFlagAutoForward : 0;
+    accepted.flags = 0;
     accepted.serverName = command_.config.serverName;
     accepted.serverId = serverId_;
     Send(client, Channel::Control, EncodeHelloAccepted(accepted), true);
-    if (command_.config.mode == ServerMode::Standalone) {
-        // Every standalone client gets the mod set, even an empty one: the
-        // game must report the set it scanned before it gets a session.
-        for (const std::vector<uint8_t>& chunk : modManifestChunks_) {
-            Send(client, Channel::Bulk, chunk, true);
-        }
-        Logf("event=mod-manifest-sent transport=%u set=%s mods=%zu files=%zu bytes=%llu", id,
-             HexDigest(modSetHash_).c_str(), mods_.mods.size(), modIndex_.size(),
-             static_cast<unsigned long long>(ModSetBytes(mods_)));
+    // Every client gets the mod set, even an empty one: the game must report
+    // the set it scanned before it gets a session.
+    for (const std::vector<uint8_t>& chunk : modManifestChunks_) {
+        Send(client, Channel::Bulk, chunk, true);
     }
+    Logf("event=mod-manifest-sent transport=%u set=%s mods=%zu files=%zu bytes=%llu", id,
+         HexDigest(modSetHash_).c_str(), mods_.mods.size(), modIndex_.size(),
+         static_cast<unsigned long long>(ModSetBytes(mods_)));
 }
 
 void Server::OnHeartbeat(ClientState& client, const ENetPacket* packet) {
@@ -996,13 +968,11 @@ void Server::OnCustomEvent(ClientState& client, const ENetPacket* packet) {
         Reject(client, DisconnectReason::Malformed, "reserved internal event name");
         return;
     }
-    // Standalone custom events stay inside the session world: only a Ready
-    // session may send one and only Ready sessions receive it (a loading
-    // joiner gets it through its hold queue). stock_compat keeps the
-    // sessionless diagnostic broadcast.
-    const bool standalone = command_.config.mode == ServerMode::Standalone;
+    // Custom events stay inside the session world: only a Ready session may
+    // send one and only Ready sessions receive it (a loading joiner gets it
+    // through its hold queue).
     const SessionRecord* sender = SessionFor(client);
-    if (standalone && (!sender || sender->state != SessionState::Ready)) {
+    if (!sender || sender->state != SessionState::Ready) {
         Reject(client, DisconnectReason::Malformed, "custom event requires a ready session");
         return;
     }
@@ -1014,7 +984,7 @@ void Server::OnCustomEvent(ClientState& client, const ENetPacket* packet) {
             continue;
         }
         const SessionRecord* otherRecord = SessionFor(other);
-        if (standalone && (!otherRecord || otherRecord->state != SessionState::Ready)) {
+        if (!otherRecord || otherRecord->state != SessionState::Ready) {
             continue;
         }
         Send(other, Channel::Gameplay, encoded, true);
@@ -1025,36 +995,13 @@ void Server::OnCustomEvent(ClientState& client, const ENetPacket* packet) {
          static_cast<unsigned long long>(custom.payload.size()), recipients);
 }
 
-void Server::OnStockHello(ClientState& client, const ENetPacket* packet) {
-    if (command_.config.mode != ServerMode::StockCompat) {
-        Reject(client, DisconnectReason::Malformed,
-               "stock hello requires stock_compat mode");
-        return;
-    }
-    StockHello hello;
-    if (!DecodeStockHello(packet->data, packet->dataLength, hello)) {
-        Reject(client, DisconnectReason::Malformed, "invalid stock hello");
-        return;
-    }
-    for (const auto& [otherId, other] : clients_) {
-        if (other.stockReady && other.stockActor == hello.actorId) {
-            Reject(client, DisconnectReason::Malformed, "duplicate stock actor");
-            return;
-        }
-    }
-    client.stockActor = hello.actorId;
-    client.stockRole = hello.role;
-    client.stockReady = true;
-    Logf("event=stock-hello transport=%u actor=%u role=%u", IdFor(client), hello.actorId,
-         static_cast<uint8_t>(hello.role));
+// Only clients of the removed stock-compat mode send StockHello.
+void Server::OnStockHello(ClientState& client) {
+    Reject(client, DisconnectReason::Malformed, "stock hello is not supported");
 }
 
 void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
     const uint16_t id = IdFor(client);
-    if (command_.config.mode == ServerMode::StockCompat) {
-        OnStockEventLegacy(client, packet);
-        return;
-    }
     const SessionRecord* record = SessionFor(client);
     if (!record || record->state != SessionState::Ready) {
         const uint16_t actorId = record ? record->actorId : uint16_t{0};
@@ -1765,7 +1712,7 @@ void Server::OnCheckpointUpload(ClientState& client, const ENetPacket* packet) {
     };
     if (piece.offset == 0) {
         const SessionRecord* record = SessionFor(client);
-        if (command_.config.mode != ServerMode::Standalone || !world_.Loaded()) {
+        if (!world_.Loaded()) {
             refuse("no-world");
             return;
         }
@@ -2585,69 +2532,8 @@ void Server::ReleaseDeferredNonHost() {
     }
 }
 
-void Server::OnStockEventLegacy(ClientState& client, const ENetPacket* packet) {
-    const uint16_t id = IdFor(client);
-    if (!client.stockReady) {
-        Reject(client, DisconnectReason::Malformed, "stock event before stock hello");
-        return;
-    }
-    StockEvent stock;
-    if (!DecodeStockEvent(packet->data, packet->dataLength, stock) || stock.sourceActor != client.stockActor) {
-        Reject(client, DisconnectReason::Malformed, "invalid stock event or source actor");
-        return;
-    }
-    for (uint16_t i = 0; i < stock.targetCount; ++i) {
-        if (stock.targetActors[i] <= 0) {
-            Reject(client, DisconnectReason::Malformed, "invalid stock target actor");
-            return;
-        }
-    }
-    const auto encoded = EncodeStockEvent(stock);
-    uint32_t recipients = 0;
-    const uint64_t now = CurrentTimeMs();
-    for (auto& [otherId, other] : clients_) {
-        if (!other.stockReady) {
-            continue;
-        }
-        bool sendToOther = stock.targetCount == 0 && otherId != id;
-        if (stock.targetCount != 0) {
-            sendToOther = false;
-            for (uint16_t i = 0; i < stock.targetCount; ++i) {
-                if (stock.targetActors[i] == other.stockActor) {
-                    sendToOther = true;
-                    break;
-                }
-            }
-        }
-        if (!sendToOther) {
-            continue;
-        }
-        if (stock.rpcId == kSaveDataChunkRpcId && command_.saveChunkDelayMs != 0) {
-            // Timestamped diagnostic: schedule the forward instead of
-            // blocking the loop, so heartbeats/timeouts keep being serviced.
-            scheduledSends_.push_back(ScheduledSend{
-                now + command_.saveChunkDelayMs, otherId, Channel::Gameplay, encoded, 0});
-            Logf("event=save-chunk-delay-scheduled transport=%u actor=%u due-in-ms=%u",
-                 otherId, stock.sourceActor, command_.saveChunkDelayMs);
-            continue;
-        }
-        Send(other, Channel::Gameplay, encoded, true);
-        ++recipients;
-    }
-    Logf("event=stock-event transport=%u actor=%u rpc=%u target-count=%u payload-size=%llu recipients=%u",
-         id, stock.sourceActor, stock.rpcId, stock.targetCount,
-         static_cast<unsigned long long>(stock.payload.size()), recipients);
-}
-
 void Server::OnSessionRequest(ClientState& client, const ENetPacket* packet) {
     const uint16_t id = IdFor(client);
-    // stock_compat and standalone sessions never mix: a stock_compat server
-    // refuses standalone sessions before any resource delivery, exactly as a
-    // standalone server refuses StockHello.
-    if (command_.config.mode == ServerMode::StockCompat) {
-        Reject(client, DisconnectReason::Malformed, "session request requires standalone mode");
-        return;
-    }
     SessionRequest request;
     if (!DecodeSessionRequest(packet->data, packet->dataLength, request)) {
         Reject(client, DisconnectReason::Malformed, "invalid session request");
@@ -2726,8 +2612,7 @@ void Server::ContinueSessionRequest(ClientState& client, const SessionRequest& r
 
 void Server::OnModFileRequest(ClientState& client, const ENetPacket* packet) {
     ModFileRequest request;
-    if (!DecodeModFileRequest(packet->data, packet->dataLength, request) ||
-        command_.config.mode != ServerMode::Standalone) {
+    if (!DecodeModFileRequest(packet->data, packet->dataLength, request)) {
         Reject(client, DisconnectReason::Malformed, "invalid mod file request");
         return;
     }
@@ -2758,8 +2643,7 @@ void Server::OnModFileRequest(ClientState& client, const ENetPacket* packet) {
 void Server::OnModsInstalled(ClientState& client, const ENetPacket* packet) {
     const uint16_t id = IdFor(client);
     ModsInstalled installed;
-    if (!DecodeModsInstalled(packet->data, packet->dataLength, installed) ||
-        command_.config.mode != ServerMode::Standalone) {
+    if (!DecodeModsInstalled(packet->data, packet->dataLength, installed)) {
         Reject(client, DisconnectReason::Malformed, "invalid mods installed");
         return;
     }
@@ -3386,7 +3270,7 @@ void Server::CheckTimeouts(uint64_t now) {
 
 void Server::CheckSessionDeadlines(uint64_t now) {
     const uint32_t seconds = command_.config.sessionDeadlineSeconds;
-    if (seconds == 0 || command_.config.mode != ServerMode::Standalone) {
+    if (seconds == 0) {
         return;
     }
     for (auto& [id, client] : clients_) {

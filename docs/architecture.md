@@ -45,7 +45,7 @@ sequenceDiagram
 2. **Mods.** The server sends its mod set. The game downloads what it is
    missing, enables exactly that set for this run and reports it active
    ([mods.md](mods.md)). The server holds the session until then.
-3. **Session request.** Join password (and host key for a host), the
+3. **Session request.** Join password, the
    player's `license:` proof and claimed SteamID. Bans are checked here
    (`ip:` bans already when the game connects).
 4. **Resources.** Client scripts and HTML files arrive in hashed chunks;
@@ -156,13 +156,21 @@ signature in `shared/include/prisonmp/game_signatures.h`, verified when
 the game starts; any mismatch leaves PrisonMP off and the game plays
 stock. The main hooks:
 
-- the network manager's room, send and receive paths, which become
-  PrisonMP's transport. The game's network interface reaches the network
-  through one worker object; the proxy puts its own worker there, so the
-  game's online client is never started and no stock online connection,
-  socket or thread exists from game start to close. The online library's
-  static data is still set up when the game starts, since the game
-  executable is never modified;
+- the network interface. The game's network manager builds one interface
+  object and reaches the network only through it. In a PrisonMP session
+  the proxy builds its own interface in that place, so the game's online
+  client is never constructed and no stock online connection, socket or
+  thread exists from game start to close. PrisonMP's interface keeps the
+  game's message handlers, hands every outgoing game message to the
+  server connection and delivers incoming ones on the game thread in
+  arrival order. Messages still waiting when the game leaves a session are
+  dropped. A game started without PrisonMP keeps the stock interface. The
+  online library's static data is still set up when the game starts, since
+  the game executable is never modified;
+- the network manager's join and leave. A join goes through the manager's
+  own join entry, which records the player and room names, resets the
+  session state and opens the joining screen; the room request it makes
+  reaches PrisonMP's interface, and the server's answer completes it;
 - the save build, load and map close, for snapshots and checkpoints;
 - the mod scan, so the server's mod set is enabled for the session only;
 - the frame (SwapBuffers), where chat, panels and HTML pages are drawn;

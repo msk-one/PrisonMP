@@ -1,10 +1,13 @@
 #include "prisonmp/access_control.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <set>
 #include <sstream>
 #include <system_error>
+#include <thread>
 
 namespace prisonmp {
 
@@ -13,6 +16,34 @@ namespace {
 constexpr char kProofLabel[] = "prisonmp-identity-v1";
 constexpr char kLicenseLabel[] = "prisonmp-license-v1";
 constexpr char kIpLabel[] = "prisonmp-ip-v1";
+
+// The first line of a secret file, false when there is no file. A file that
+// another process is creating right now is empty for a moment, so an empty one
+// gets a second to fill.
+bool ReadSecretText(const std::filesystem::path& path, std::string& text) {
+    for (int attempt = 0;; ++attempt) {
+        std::ifstream in(path, std::ios::binary);
+        std::error_code ec;
+        if (!in && !std::filesystem::exists(path, ec)) {
+            return false;
+        }
+        std::getline(in, text);
+        if (!text.empty() || attempt == 100) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+// Opens a new file for writing, null when it already exists.
+std::FILE* CreateNewFile(const std::filesystem::path& path) {
+#ifdef _WIN32
+    std::FILE* file = nullptr;
+    return _wfopen_s(&file, path.c_str(), L"wbx") == 0 ? file : nullptr;
+#else
+    return std::fopen(path.c_str(), "wbx");
+#endif
+}
 
 bool IsWordChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
@@ -116,43 +147,48 @@ bool ValidIdentifier(std::string_view identifier) {
 }
 
 bool LoadOrCreateSecret(const std::filesystem::path& path, std::array<uint8_t, 32>& secret, std::string& error) {
-    std::ifstream in(path, std::ios::binary);
-    if (in) {
-        std::string text;
-        std::getline(in, text);
-        while (!text.empty() && (text.back() == '\r' || text.back() == ' ')) {
-            text.pop_back();
+    std::string text;
+    if (!ReadSecretText(path, text)) {
+        if (!SecureRandomBytes(secret.data(), secret.size())) {
+            error = "no random bytes for " + path.u8string();
+            return false;
         }
-        if (text.size() != secret.size() * 2) {
+        std::error_code ec;
+        if (path.has_parent_path()) {
+            std::filesystem::create_directories(path.parent_path(), ec);
+        }
+        if (std::FILE* file = CreateNewFile(path)) {
+            Sha256Digest asDigest{};
+            std::copy(secret.begin(), secret.end(), asDigest.begin());
+            const std::string line = DigestHex(asDigest) + '\n';
+            const bool written = std::fwrite(line.data(), 1, line.size(), file) == line.size();
+            if (std::fclose(file) != 0 || !written) {
+                error = "cannot write " + path.u8string();
+                return false;
+            }
+            return true;
+        }
+        // Another process created it first: its secret is the one to use.
+        if (!ReadSecretText(path, text)) {
+            error = "cannot write " + path.u8string();
+            return false;
+        }
+    }
+    while (!text.empty() && (text.back() == '\r' || text.back() == ' ')) {
+        text.pop_back();
+    }
+    if (text.size() != secret.size() * 2) {
+        error = "malformed secret file " + path.u8string();
+        return false;
+    }
+    for (size_t i = 0; i < secret.size(); ++i) {
+        const int high = HexValue(text[2 * i]);
+        const int low = HexValue(text[2 * i + 1]);
+        if (high < 0 || low < 0) {
             error = "malformed secret file " + path.u8string();
             return false;
         }
-        for (size_t i = 0; i < secret.size(); ++i) {
-            const int high = HexValue(text[2 * i]);
-            const int low = HexValue(text[2 * i + 1]);
-            if (high < 0 || low < 0) {
-                error = "malformed secret file " + path.u8string();
-                return false;
-            }
-            secret[i] = static_cast<uint8_t>(high * 16 + low);
-        }
-        return true;
-    }
-    if (!SecureRandomBytes(secret.data(), secret.size())) {
-        error = "no random bytes for " + path.u8string();
-        return false;
-    }
-    std::error_code ec;
-    if (path.has_parent_path()) {
-        std::filesystem::create_directories(path.parent_path(), ec);
-    }
-    Sha256Digest asDigest{};
-    std::copy(secret.begin(), secret.end(), asDigest.begin());
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << DigestHex(asDigest) << '\n';
-    if (!out.good()) {
-        error = "cannot write " + path.u8string();
-        return false;
+        secret[i] = static_cast<uint8_t>(high * 16 + low);
     }
     return true;
 }

@@ -21,24 +21,23 @@ struct StandaloneOptions {
     std::string host = "127.0.0.1";
     uint16_t port = kDefaultPort;
     std::string joinPassword;
-    std::string hostKey;
     // Requested player name, already cleaned; empty lets the server pick.
     std::string playerName;
     // The SteamID64 the launcher read (claimed, not proven); 0 when unknown.
     uint64_t steamId = 0;
 };
 
-// Parses --prisonmp-host, --prisonmp-connect=HOST:PORT,
-// --prisonmp-password=VALUE, --prisonmp-host-key=VALUE (host mode only),
+// Parses --prisonmp-connect=HOST:PORT, --prisonmp-password=VALUE,
 // --prisonmp-name=NAME (cleaned, never an error), --prisonmp-steamid=ID (a
 // value that is not a SteamID64 is ignored) and the test-only
 // --prisonmp-reconnect-test (which requires connect mode).
-// Unknown --prisonmp-* flags, duplicate flags, and conflicting modes fail
-// closed with an error message; foreign arguments are ignored.
+// Unknown --prisonmp-* flags, the removed --prisonmp-host and
+// --prisonmp-host-key, and duplicate flags fail closed with an error
+// message; foreign arguments are ignored.
 bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOptions& out, std::string& error);
 
-// Turns prisonmp.ini (key=value lines, # comments; keys mode=host|connect|off,
-// server=HOST:PORT, password, host_key, name) into the equivalent --prisonmp-*
+// Turns prisonmp.ini (key=value lines, # comments; keys mode=connect|off,
+// server=HOST:PORT, password, name) into the equivalent --prisonmp-*
 // arguments, so the file and the command line share ParseStandaloneOptions.
 bool ProxyIniArguments(std::string_view text, std::vector<std::string>& out, std::string& error);
 
@@ -130,14 +129,8 @@ bool ValidateSessionAccept(StockRole pendingRole, uint32_t pendingNonce, const C
 // Validates a server HelloAccepted for the standalone receive path. Rejects
 // wrong protocol version, wrong build, and a zero client id without falsely
 // accepting; a rejected hello never sets the accepted flag or adopts a client
-// id. Used by the standalone branch only; the legacy stock-compat path keeps
-// its own behavior.
+// id.
 bool ValidateStandaloneHelloAccepted(const HelloAccepted& accepted);
-
-// True only for the actual queue-thread PhotonSend entry: each queued stock
-// send produces both a game-thread and a queue-thread hook entry, and only
-// the queue-thread entry evidences real dispatch (the drain gate).
-bool IsQueueThreadPhotonSend(uint32_t expectedThreadId, uint32_t currentThreadId);
 
 // Stock authority is "single-player, or local Photon actor == 1" and the
 // local actor getter returns -1 unless the (suppressed) stock room join ran.
@@ -211,19 +204,21 @@ enum class StockLeaveSource : uint8_t {
 bool MaySendChat(bool peerPresent, bool enetAccepted, SessionPhase phase, uint64_t sessionId);
 
 enum class ForwardingDecision : uint8_t {
-    Forward,      // forward the stock event over PrisonMP and suppress stock
-    StockFallback // call the original stock path
+    Forward,  // send the stock event to the server
+    Drop      // not in a session yet (or any more): the event goes nowhere
 };
 
-// Stock-event forwarding readiness. Standalone modes require the server-
-// assigned identity (validated SessionAccepted: role, actor 1..8, nonzero
-// session), an accepted ENet handshake, and the joined phase reached only
-// after the stock room callback - never legacy StockHello, never a fixed
-// actor. Legacy stock_compat keeps its StockHello requirement and ignores
-// standalone identity. Anything missing fails closed to StockFallback.
-ForwardingDecision DecideStockForwarding(bool standaloneMode, StockRole role, uint16_t actor,
-                                         uint64_t sessionId, bool enetAccepted, SessionPhase phase,
-                                         bool legacyHelloSent);
+// Stock-event forwarding readiness: the server-assigned identity (validated
+// SessionAccepted: role, actor 1..8, nonzero session), an accepted ENet
+// handshake, and the joined phase reached only after the stock room
+// callback, never a fixed actor. Anything missing fails closed to Drop.
+ForwardingDecision DecideStockForwarding(StockRole role, uint16_t actor, uint64_t sessionId, bool enetAccepted,
+                                         SessionPhase phase);
+
+// Stock events from the room reach the game only while it has a session
+// (joining, joined or about to rejoin it). Once the player has left, for
+// example by loading their own prison, they would land in that prison.
+bool AdmitsRoomTraffic(SessionPhase phase);
 
 // Exactly-one test-controlled reconnect: armed once after the accepted room
 // callback; PollDue returns true a single time when the short delay elapses.
