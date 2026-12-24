@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
-project(PrisonMP LANGUAGES C CXX)
+# The one place the version lives: logs, the launcher and the admin panel show
+# it, and a release tag has to be "v" plus this version.
+project(PrisonMP VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -84,6 +86,7 @@ add_library(prisonmp_shared STATIC
     shared/src/script_json.cpp
 )
 target_include_directories(prisonmp_shared PUBLIC shared/include)
+target_compile_definitions(prisonmp_shared PUBLIC PRISONMP_VERSION="${PROJECT_VERSION}")
 target_link_libraries(prisonmp_shared PRIVATE prisonmp_zlib)
 if(WIN32)
     target_link_libraries(prisonmp_shared PUBLIC bcrypt winhttp)
@@ -188,6 +191,7 @@ if(BUILD_TESTING)
         tests/test_config.cpp
         tests/test_address_limits.cpp
         tests/test_log_time.cpp
+        tests/test_version.cpp
         tests/test_protocol.cpp
         tests/test_protocol_fuzz.cpp
         tests/test_netem.cpp
