@@ -65,6 +65,7 @@ Source: "{#Package}\start-server.bat"; DestDir: "{app}"; Flags: ignoreversion; C
 Source: "{#Package}\admin-panel.bat"; DestDir: "{app}"; Flags: ignoreversion; Components: server
 Source: "{#Package}\scripts\start-server.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; Components: server
 Source: "{#Package}\scripts\admin-panel.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; Components: server
+Source: "join-server.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; Components: server
 Source: "{#Package}\server.conf.example"; DestDir: "{app}"; Flags: ignoreversion; Components: server
 Source: "{#Package}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs; Components: server
 Source: "{#Package}\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs; Components: server
@@ -85,7 +86,7 @@ Name: "{group}\PrisonMP server list"; Filename: "{#Site}"
 Name: "{group}\Troubleshooting"; Filename: "{#Repo}/blob/v{#Version}/docs/troubleshooting.md"
 Name: "{group}\Collect logs for a report"; Filename: "{app}\collect-logs.bat"; WorkingDir: "{app}"
 Name: "{group}\Set up and start my server"; Filename: "{app}\start-server.bat"; WorkingDir: "{app}"; Components: server
-Name: "{group}\Join my server"; Filename: "{app}\PrisonMP Launcher.exe"; Parameters: "prisonmp://127.0.0.1:27150"; WorkingDir: "{app}"; Components: server
+Name: "{group}\Join my server"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\join-server.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\PrisonMP Launcher.exe"; Flags: runminimized; Components: server
 Name: "{group}\My server's admin panel"; Filename: "{app}\admin-panel.bat"; WorkingDir: "{app}"; Components: server
 Name: "{group}\My server's folder"; Filename: "{app}"; Components: server
 Name: "{group}\Uninstall PrisonMP"; Filename: "{uninstallexe}"
