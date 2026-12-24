@@ -140,8 +140,15 @@ public:
     bool Attached() const;
     uint32_t OwnerThread() const;
     size_t Pending() const;
-    // Drops every queued message except those for one id; returns how many.
-    size_t DropQueuedExcept(int32_t keepId);
+    // Room traffic carries the epoch read before its session check.
+    uint64_t RoomEpoch() const;
+    // Ends the current room on the owner thread: room traffic carrying an
+    // older epoch is refused from now on, and every queued message except
+    // those for keepId is dropped. Returns how many were dropped.
+    size_t EndRoom(int32_t keepId);
+    // Dispatch for room traffic; false, with nothing delivered or queued,
+    // once the room it was admitted for has ended.
+    bool DispatchRoom(int32_t id, int32_t sender, std::string payload, uint64_t epoch);
     bool HasHandler(int32_t id) const;
     int32_t CurrentRpc() const;
     bool CallbackSet(size_t index) const;

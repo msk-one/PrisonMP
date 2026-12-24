@@ -107,6 +107,7 @@ struct PrisonMPInterface::State {
     bool attached = false;
     int32_t currentRpc = -1;
     bool roomOpen = false;
+    uint64_t roomEpoch = 0;
     std::map<int32_t, RpcHandler> handlers;
     std::mutex inboundMutex;
     std::deque<Inbound> inbound;
@@ -146,8 +147,14 @@ size_t PrisonMPInterface::Pending() const {
     return state_->inbound.size();
 }
 
-size_t PrisonMPInterface::DropQueuedExcept(int32_t keepId) {
+uint64_t PrisonMPInterface::RoomEpoch() const {
     std::lock_guard<std::mutex> lock(state_->inboundMutex);
+    return state_->roomEpoch;
+}
+
+size_t PrisonMPInterface::EndRoom(int32_t keepId) {
+    std::lock_guard<std::mutex> lock(state_->inboundMutex);
+    ++state_->roomEpoch;
     const size_t before = state_->inbound.size();
     std::deque<State::Inbound> kept;
     for (auto& message : state_->inbound) {
@@ -172,6 +179,22 @@ void PrisonMPInterface::Dispatch(int32_t id, int32_t sender, std::string payload
         return;
     }
     Deliver(id, sender, std::move(payload));
+}
+
+bool PrisonMPInterface::DispatchRoom(int32_t id, int32_t sender, std::string payload, uint64_t epoch) {
+    {
+        std::lock_guard<std::mutex> lock(state_->inboundMutex);
+        if (epoch != state_->roomEpoch) {
+            Note("room-traffic-refused", id, sender);
+            return false;
+        }
+        if (!OnOwnerThread()) {
+            state_->inbound.push_back(State::Inbound{id, sender, std::move(payload)});
+            return true;
+        }
+    }
+    Deliver(id, sender, std::move(payload));
+    return true;
 }
 
 void PrisonMPInterface::Deliver(int32_t id, int32_t sender, std::string payload) {

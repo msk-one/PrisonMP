@@ -256,22 +256,60 @@ PRISONMP_TEST(game_interface_stop_keeps_queued_messages_for_the_next_attach) {
     Check(seen.size() == 1 && seen[0] == "kept");
 }
 
-PRISONMP_TEST(game_interface_drops_queued_room_traffic_but_keeps_control) {
+// Ending the room drops room traffic still queued for the owner thread but
+// keeps control messages.
+PRISONMP_TEST(game_interface_ending_the_room_drops_queued_room_traffic_but_keeps_control) {
     Recorder recorder;
     PrisonMPInterface iface(CallbacksFor(recorder));
     iface.Attach();
     std::vector<std::string> seen;
     RawRegister(iface, 9, [&seen](int, std::string payload) { seen.push_back("9 " + payload); });
     RawRegister(iface, 144, [&seen](int, std::string payload) { seen.push_back("144 " + payload); });
-    std::thread network([&iface] {
-        iface.Dispatch(9, 1, "a");
+    const uint64_t epoch = iface.RoomEpoch();
+    std::thread network([&iface, epoch] {
+        Check(iface.DispatchRoom(9, 1, "a", epoch));
         iface.Dispatch(144, 0, "control");
-        iface.Dispatch(9, 1, "b");
+        Check(iface.DispatchRoom(9, 1, "b", epoch));
     });
     network.join();
-    Check(iface.DropQueuedExcept(144) == 2);
+    Check(iface.EndRoom(144) == 2);
     iface.Service();
     Check(seen.size() == 1 && seen[0] == "144 control");
+}
+
+// The network thread reads the epoch before it checks that a session is
+// active. A message that passed that check just before the game left is
+// refused once the room has ended, whether it is queued from another thread
+// or delivered on the owner thread, so it can never reach the next prison.
+PRISONMP_TEST(game_interface_refuses_room_traffic_admitted_before_the_room_ended) {
+    Recorder recorder;
+    PrisonMPInterface iface(CallbacksFor(recorder));
+    iface.Attach();
+    std::vector<std::string> seen;
+    RawRegister(iface, 9, [&seen](int, std::string payload) { seen.push_back("9 " + payload); });
+    RawRegister(iface, 144, [&seen](int, std::string payload) { seen.push_back("144 " + payload); });
+    const uint64_t admitted = iface.RoomEpoch();
+    Check(iface.EndRoom(144) == 0);
+    Check(iface.RoomEpoch() != admitted);
+    bool late = true;
+    std::thread network([&iface, &late, admitted] {
+        late = iface.DispatchRoom(9, 1, "late", admitted);
+        iface.Dispatch(144, 0, "control");
+    });
+    network.join();
+    Check(!late);
+    Check(iface.Pending() == 1);
+    Check(!iface.DispatchRoom(9, 1, "late-here", admitted));
+    Check(seen.empty());
+    Check(Noted(recorder, "room-traffic-refused 9"));
+    iface.Service();
+    Check(seen.size() == 1 && seen[0] == "144 control");
+    const uint64_t next = iface.RoomEpoch();
+    std::thread again([&iface, next] { Check(iface.DispatchRoom(9, 2, "next", next)); });
+    again.join();
+    Check(iface.DispatchRoom(9, 3, "next-here", next));
+    iface.Service();
+    Check(seen.size() == 3 && seen[1] == "9 next-here" && seen[2] == "9 next");
 }
 
 PRISONMP_TEST(game_interface_room_answers) {
