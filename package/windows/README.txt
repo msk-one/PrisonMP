@@ -60,8 +60,7 @@ the page's own Close button gives them back.
 
 In game
 - Press Enter to chat, Enter again to send, Esc to cancel. Chat and join
-  and leave notices show at the left edge of the game window (windowed or
-  borderless; not in exclusive fullscreen).
+  and leave notices show at the left edge of the game window.
 - Your name is your Steam name. The server shows "Name (2)" when two
   players share one, and Player N when there is none.
 - Game speed is the same for everyone. The clock has no speed or pause
@@ -86,6 +85,9 @@ game files, removes prisonmp.ini, turns off prisonmp:// links and puts
 back any of your own mods a crashed session left set aside.
 
 Notes
+- The programs are not code signed, so Windows may warn when you start them
+  (More info, then Run anyway). SHA256SUMS in the release has the checksums
+  of the zips.
 - The host key in server.conf only belongs on the host's PC. Never share it.
 - Logs: the server's are in the logs folder here, the game's and the
   launcher's in %LOCALAPPDATA%\PrisonMP\logs.

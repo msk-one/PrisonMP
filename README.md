@@ -19,20 +19,31 @@ server you host yourself.
 - **Server list.** Public servers appear at [hub.prison.mp](https://hub.prison.mp);
   `prisonmp://` links join straight from the browser.
 
-Status: 0.1, the first public release. See [CHANGELOG.md](CHANGELOG.md).
+Status: 0.1.0, the first public release. See [CHANGELOG.md](CHANGELOG.md).
+
+## Download
+
+Get the [latest release](https://github.com/msk-one/PrisonMP/releases/latest):
+
+- `PrisonMP-<version>-windows-x64.zip` is all you need to play and host.
+- `PrisonMP-<version>-windows-x64-nui.zip` is optional, for servers that show
+  HTML pages. Unpack it next to the launcher.
+
+To check the zips against `SHA256SUMS` from the same release, run
+`Get-FileHash PrisonMP-*.zip | ForEach-Object { Select-String $_.Hash SHA256SUMS }`
+in PowerShell: it prints a line for every zip that matches. The binaries are
+not code signed, so Windows may warn when you start them.
 
 ## Playing
 
-1. Download the latest Windows release and unpack it somewhere it can stay.
+1. [Download](#download) the main zip and unpack it somewhere it can stay.
 2. Run `PrisonMP Launcher.exe` once. It registers `prisonmp://` links.
 3. Pick a server on [hub.prison.mp](https://hub.prison.mp) and press Join.
 
 The launcher finds the game, checks it is the supported build, installs
 PrisonMP into it and starts the game straight into the session.
 `uninstall.bat` (or `--uninstall`) restores the stock files and your own
-mods. Some servers show HTML pages; those need the separate `-nui.zip` from
-the same release unpacked next to the launcher. `SHA256SUMS` in the release has the
-checksums of both zips.
+mods.
 
 ## Hosting
 
@@ -69,8 +80,9 @@ ctest --test-dir build -C Release -LE slow -j 6 --output-on-failure
 `NAME-nui.zip` next to it when the optional HTML page host is built. That
 host needs CEF: `tools/fetch_cef.ps1`, then configure `build-nui` with
 `-DPRISONMP_CEF_ROOT=...` and build `prisonmp_nui`. CI builds both zips on
-every push and pull request, and a `v*` tag publishes them with
-`SHA256SUMS` as a release.
+every push and pull request. The version is set once, in `CMakeLists.txt`.
+Pushing the tag `v` plus that version publishes both zips and `SHA256SUMS`
+as a release, with `docs/releases/<tag>.md` as its text.
 
 Linux builds the server, launcher, test client and unit tests (the game
 proxy is Windows only):

@@ -18,8 +18,21 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $match = Select-String -Path CMakeLists.txt -Pattern '^project\(PrisonMP VERSION (\d+\.\d+\.\d+) '
+          if (-not $match) { throw 'no version in CMakeLists.txt' }
+          $version = 'v' + $match.Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $version) {
+              throw "tag $env:GITHUB_REF_NAME does not match $version in CMakeLists.txt"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
       - name: Build
@@ -50,7 +63,7 @@ jobs:
         run: cmake --build build-nui --config Release --target prisonmp_nui --parallel
       - name: Package
         shell: pwsh
-        run: ./tools/package.ps1 -Name "PrisonMP-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}-windows-x64" -RequireNui
+        run: ./tools/package.ps1 -Name "PrisonMP-${{ (github.ref_type == 'tag' || inputs.release_dry_run) && steps.version.outputs.version || github.sha }}-windows-x64" -RequireNui
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -64,7 +77,11 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.windows.outputs.version }}
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -77,18 +94,21 @@ jobs:
           cd dist
           ls -l
           test "$(ls *.zip | wc -l)" -eq 2
-          ls *-windows-x64.zip *-windows-x64-nui.zip
+          ls "PrisonMP-$VERSION-windows-x64.zip" "PrisonMP-$VERSION-windows-x64-nui.zip"
           sha256sum -c SHA256SUMS
+          test -s "../docs/releases/$VERSION.md"
       - name: Publish
         if: github.ref_type == 'tag' && !inputs.release_dry_run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" dist/* --repo "${{ github.repository }}" --title "PrisonMP ${{ github.ref_name }}" --generate-notes
+        run: gh release create "$VERSION" dist/* --verify-tag --title "PrisonMP $VERSION" --notes-file "docs/releases/$VERSION.md"
       - name: Dry run
         if: github.ref_type != 'tag' || inputs.release_dry_run
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release list --repo "${{ github.repository }}" --limit 1
-          echo "Dry run on ${{ github.ref_name }}: a v* tag publishes these files:"
-          ls dist
+          gh release list --limit 1
+          {
+            echo "Dry run: the tag $VERSION publishes the release \"PrisonMP $VERSION\" with these files and this text."
+            echo
+            sed 's/^/    /' dist/SHA256SUMS
+            echo "    SHA256SUMS"
+            echo
+            cat "docs/releases/$VERSION.md"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
