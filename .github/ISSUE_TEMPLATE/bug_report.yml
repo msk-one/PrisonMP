@@ -46,14 +46,14 @@ body:
     attributes:
       label: Log zip
       description: |
-        Run `collect-logs.bat` in your PrisonMP folder, soon after the problem. It puts one zip on your Desktop: drag it in here.
+        Soon after the problem, open **Collect logs for a report** in the Start menu under PrisonMP, or run `collect-logs.bat` in your PrisonMP folder if you use the zip. It puts one zip on your Desktop: drag it in here.
         It takes out passwords, keys and addresses. If your release has no `collect-logs.bat`, attach the newest files from `%LOCALAPPDATA%\PrisonMP\logs`, and look through them first.
   - type: input
     id: version
     attributes:
       label: PrisonMP version
-      description: The number in the name of the zip you downloaded.
-      placeholder: "0.1.1"
+      description: The number in the name of the file you downloaded. Windows shows it too, under Apps.
+      placeholder: "0.1.2"
     validations:
       required: true
   - type: input

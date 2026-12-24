@@ -19,31 +19,39 @@ server you host yourself.
 - **Server list.** Public servers appear at [hub.prison.mp](https://hub.prison.mp);
   `prisonmp://` links join straight from the browser.
 
-Status: 0.1.1, an early release. See [CHANGELOG.md](CHANGELOG.md).
+Status: 0.1.2, an early release. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 
 Get the [latest release](https://github.com/msk-one/PrisonMP/releases/latest):
 
-- `PrisonMP-<version>-windows-x64.zip` is all you need to play and host.
-- `PrisonMP-<version>-windows-x64-nui.zip` is optional, for servers that show
-  HTML pages. Unpack it next to the launcher.
+**`PrisonMP-Setup-<version>.exe` is all you need.** It installs for your
+Windows user, without administrator rights, and sets up join links and HTML
+pages. Choose "Play and host a server" in it to run your own server too.
 
-To check the zips against `SHA256SUMS` from the same release, run
-`Get-FileHash PrisonMP-*.zip | ForEach-Object { Select-String $_.Hash SHA256SUMS }`
-in PowerShell: it prints a line for every zip that matches. The binaries are
-not code signed, so Windows may warn when you start them.
+Without an installer, for example for a server PC:
+
+- `PrisonMP-<version>-windows-x64.zip` has everything to play and host.
+- `PrisonMP-<version>-windows-x64-nui.zip` adds HTML pages for players, for
+  servers that show them. Unpack it next to the launcher.
+
+To check a download against `SHA256SUMS` from the same release, run
+`Get-FileHash PrisonMP-* | ForEach-Object { Select-String $_.Hash SHA256SUMS }`
+in PowerShell: it prints a line for every file that matches. The binaries are
+not code signed, so Windows may warn when you start the installer or the
+launcher.
 
 ## Playing
 
-1. [Download](#download) the main zip and unpack it somewhere it can stay.
-2. Run `PrisonMP Launcher.exe` once. It registers `prisonmp://` links.
-3. Pick a server on [hub.prison.mp](https://hub.prison.mp) and press Join.
+1. [Download](#download) the installer and run it.
+2. Pick a server on [hub.prison.mp](https://hub.prison.mp) and press Join.
 
-The launcher finds the game, checks it is the supported build, installs
-PrisonMP into it and starts the game straight into the session.
-`uninstall.bat` (or `--uninstall`) restores the stock files and your own
-mods.
+PrisonMP finds the game, checks it is the supported build, installs itself
+into it and starts the game straight into the session. Uninstalling it in the
+Windows settings restores the stock files and your own mods.
+
+With the zip: unpack it somewhere it can stay and run `PrisonMP Launcher.exe`
+once, which registers the join links. `uninstall.bat` takes it all out again.
 
 Something not working? [Troubleshooting](docs/troubleshooting.md) covers what
 first-time players and hosts run into.
@@ -54,15 +62,16 @@ PrisonMP is young, and what you run into decides what we work on next. Tell
 us what broke, what confused you and what you miss:
 [open a report or a suggestion](https://github.com/msk-one/PrisonMP/issues/new/choose).
 
-For a problem, run `collect-logs.bat` in your PrisonMP folder first. It puts
-one zip with the logs of your last sessions on your Desktop, without
+For a problem, open **Collect logs for a report** in the Start menu first
+(`collect-logs.bat` in the zip). It puts one zip with the logs of your last sessions on your Desktop, without
 passwords, keys or addresses, and sends nothing. Attach it to the report.
 Security problems go [here](SECURITY.md) instead.
 
 ## Hosting
 
-Run `install.bat`, choose **h** and whether players need a password, then run
-`start-server.bat` and forward UDP port 27150. You can
+Choose "Play and host a server" in the installer, open **Set up and start my
+server** in the Start menu and forward UDP port 27150. With the zip, run
+`start-server.bat`. It asks whether players need a password. You can
 [switch](docs/hosting.md#password-or-open) between a password and an open
 server later. Everything else, from worlds and checkpoints to mods,
 resources, admins and the full `server.conf` reference, is in
@@ -95,10 +104,12 @@ ctest --test-dir build -C Release -LE slow -j 6 --output-on-failure
 `tools/package.ps1 -Name NAME` builds the release zip in `out/`, and
 `NAME-nui.zip` next to it when the optional HTML page host is built. That
 host needs CEF: `tools/fetch_cef.ps1`, then configure `build-nui` with
-`-DPRISONMP_CEF_ROOT=...` and build `prisonmp_nui`. CI builds both zips on
+`-DPRISONMP_CEF_ROOT=...` and build `prisonmp_nui`. With the host built and
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) on the PC it builds the
+installer too, from `package/installer/PrisonMP.iss`. CI builds all three on
 every push and pull request. The version is set once, in `CMakeLists.txt`.
-Pushing the tag `v` plus that version publishes both zips and `SHA256SUMS`
-as a release, with `docs/releases/<tag>.md` as its text.
+Pushing the tag `v` plus that version publishes the installer, both zips and
+`SHA256SUMS` as a release, with `docs/releases/<tag>.md` as its text.
 
 Linux builds the server, launcher, test client and unit tests (the game
 proxy is Windows only):
