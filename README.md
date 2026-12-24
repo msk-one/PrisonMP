@@ -45,6 +45,20 @@ PrisonMP into it and starts the game straight into the session.
 `uninstall.bat` (or `--uninstall`) restores the stock files and your own
 mods.
 
+Something not working? [Troubleshooting](docs/troubleshooting.md) covers what
+first-time players and hosts run into.
+
+## Feedback
+
+PrisonMP is young, and what you run into decides what we work on next. Tell
+us what broke, what confused you and what you miss:
+[open a report or a suggestion](https://github.com/msk-one/PrisonMP/issues/new/choose).
+
+For a problem, run `collect-logs.bat` in your PrisonMP folder first. It puts
+one zip with the logs of your last sessions on your Desktop, without
+passwords, keys or addresses, and sends nothing. Attach it to the report.
+Security problems go [here](SECURITY.md) instead.
+
 ## Hosting
 
 Run `install.bat`, choose **h**, then `start-server.bat`, and forward UDP

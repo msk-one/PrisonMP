@@ -31,7 +31,7 @@ foreach ($resource in 'hello', 'world_rules', 'quiet_shift', 'warden_duel', 'war
     Copy-Tracked "resources/$resource" "$stage\resources\$resource"
 }
 New-Item -ItemType Directory -Force -Path "$stage\docs" | Out-Null
-foreach ($doc in 'hosting.md', 'server-admin.md', 'mods.md', 'security.md', 'resource-guide.md', 'resource-api.md') {
+foreach ($doc in 'troubleshooting.md', 'hosting.md', 'server-admin.md', 'mods.md', 'security.md', 'resource-guide.md', 'resource-api.md') {
     Copy-Item "$root\docs\$doc" "$stage\docs\"
 }
 Copy-Tracked 'worlds' "$stage\worlds"
@@ -40,6 +40,9 @@ Copy-Tracked 'package/windows' $stage
 foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'server.conf.example') {
     Copy-Item (Join-Path $root $file) $stage
 }
+# collect-logs.bat puts this line in its report.
+$version = (Select-String -Path "$root\CMakeLists.txt" -Pattern '^project\(PrisonMP VERSION (\d+\.\d+\.\d+) ').Matches[0].Groups[1].Value
+Set-Content -LiteralPath "$stage\version.txt" -Encoding ASCII -Value "$version ($((git -C $root rev-parse --short HEAD).Trim()))"
 # The NUI host is its own download (about 175 MB zipped, 360 MB unpacked): a
 # prisonmp_nui folder that players unpack into the PrisonMP folder. install
 # and the launcher copy it to %LOCALAPPDATA%\PrisonMP\nui for the proxy.

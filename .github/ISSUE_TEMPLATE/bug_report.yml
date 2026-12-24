@@ -1,0 +1,64 @@
+name: Something went wrong
+description: A crash, a join that fails, players seeing different things, or anything else that is off.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Short is fine, and one problem per report is easiest to follow.
+        Everything here is public, so leave out passwords and addresses.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What you did, what you saw, and about when (with your time zone). Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Were you playing or hosting?
+      options:
+        - Playing on someone else's server
+        - Hosting the server and playing
+        - Hosting the server only
+    validations:
+      required: true
+  - type: dropdown
+    id: joined
+    attributes:
+      label: How did you join?
+      options:
+        - Join button on hub.prison.mp
+        - A prisonmp:// link from someone
+        - install.bat, then Steam
+        - I did not get that far
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log zip
+      description: |
+        Run `collect-logs.bat` in your PrisonMP folder, soon after the problem. It puts one zip on your Desktop: drag it in here.
+        It takes out passwords, keys and addresses. If your release has no `collect-logs.bat`, attach the newest files from `%LOCALAPPDATA%\PrisonMP\logs`, and look through them first.
+  - type: input
+    id: version
+    attributes:
+      label: PrisonMP version
+      description: The number in the name of the zip you downloaded.
+      placeholder: "0.1.1"
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Game build
+      description: "In Steam: right-click Prison Architect, Properties, Updates, Build ID. The log zip has it too."
+      placeholder: "10630057"
