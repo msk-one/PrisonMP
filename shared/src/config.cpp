@@ -118,6 +118,21 @@ bool ListensOnLoopback(const ServerConfig& config) {
     return config.listenHost == "localhost" || config.listenHost == "::1" || config.listenHost.rfind("127.", 0) == 0;
 }
 
+bool ValidatePublicServer(const ServerConfig& config, std::string& error) {
+    if (ListensOnLoopback(config)) {
+        return true;
+    }
+    if (config.joinPassword.empty() && !config.openServer) {
+        error = "public listen_host requires join_password, or open_server=1 to let anyone join without one";
+        return false;
+    }
+    if (config.stockRpcPolicy != StockRpcPolicyMode::Enforce) {
+        error = "public listen_host requires stock_rpc_policy=enforce";
+        return false;
+    }
+    return true;
+}
+
 bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& error) {
     ServerConfig config;
     std::set<std::string> seenKeys;
@@ -246,9 +261,18 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
             });
             if (value.empty() || value.size() > kMaxJoinSecretBytes || !printable) {
                 error = LinePrefix(lineNumber) + "join_password must be 1-64 printable characters without spaces";
+                if (value.empty()) {
+                    error += " (for a server without a password remove the line and set open_server=1)";
+                }
                 return false;
             }
             config.joinPassword = std::string(value);
+        } else if (key == "open_server") {
+            if (value != "0" && value != "1") {
+                error = LinePrefix(lineNumber) + "open_server must be 0 or 1";
+                return false;
+            }
+            config.openServer = value == "1";
         } else if (key == "stock_rpc_policy") {
             if (value == "observe") {
                 config.stockRpcPolicy = StockRpcPolicyMode::Observe;
@@ -447,13 +471,11 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
         error = "missing config_version (expected config_version=1)";
         return false;
     }
-    const bool loopback = ListensOnLoopback(config);
-    if (!loopback && config.joinPassword.empty()) {
-        error = "public listen_host requires join_password";
+    if (config.openServer && !config.joinPassword.empty()) {
+        error = "open_server=1 and join_password contradict each other: remove one of them";
         return false;
     }
-    if (!loopback && config.stockRpcPolicy != StockRpcPolicyMode::Enforce) {
-        error = "public listen_host requires stock_rpc_policy=enforce";
+    if (!ValidatePublicServer(config, error)) {
         return false;
     }
     for (const PendingResourceSetting& setting : pendingSettings) {

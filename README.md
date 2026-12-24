@@ -61,8 +61,10 @@ Security problems go [here](SECURITY.md) instead.
 
 ## Hosting
 
-Run `install.bat`, choose **h**, then `start-server.bat`, and forward UDP
-port 27150. Everything else, from worlds and checkpoints to mods,
+Run `install.bat`, choose **h** and whether players need a password, then run
+`start-server.bat` and forward UDP port 27150. You can
+[switch](docs/hosting.md#password-or-open) between a password and an open
+server later. Everything else, from worlds and checkpoints to mods,
 resources, admins and the full `server.conf` reference, is in
 [docs/hosting.md](docs/hosting.md).
 

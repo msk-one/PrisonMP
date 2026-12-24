@@ -403,6 +403,9 @@ bool ParseServerCommandLine(int argc, char** argv, ServerCommandLine& out, std::
         error = "listen host must not be empty";
         return false;
     }
+    if (!ValidatePublicServer(out.config, error)) {
+        return false;
+    }
     out.writeContractPath = writeContractPath;
     out.durationSeconds = durationSeconds;
     out.snapshotChunkDelayMs = snapshotChunkDelayMs;
@@ -598,6 +601,9 @@ int Server::Run() {
          "session-deadline-seconds=%u",
          command_.config.addressLimits.pendingMax, command_.config.addressLimits.connectsPerMinute,
          command_.config.addressLimits.joinsPerMinute, command_.config.sessionDeadlineSeconds);
+    if (command_.config.openServer) {
+        Logf("event=open-server detail=anyone who reaches this server can join, no password is asked");
+    }
     if (command_.config.speedControlIgnored) {
         Logf("event=config-ignored key=speed_control reason=speed-is-fixed");
     }

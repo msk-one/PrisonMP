@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- Join a server that has no password with one click: nothing is asked, also with 0.1.0 and 0.1.1.
+- `install.bat` accepts an empty password for a server that has none.
+
+Server owners:
+- A public server can run without a password: set `open_server=1` and remove `join_password`. A server with neither, or with a blank password, still refuses to start. [What an open server gives up](docs/security.md#open-servers) and what still protects it.
+- `install.bat` asks whether players need a password or anyone can join. Password is the default.
+- `--listen-host` on the command line follows the same rules as `listen_host`: a public address needs a password or `open_server=1`.
+
 ## 0.1.1
 
 Multiplayer:

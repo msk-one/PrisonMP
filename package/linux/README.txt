@@ -16,8 +16,10 @@ Join from the server list
 If you move this folder, run ./prisonmp-launcher again.
 
 Host (runs the server and the world)
-1. Run ./start-server.sh and keep that terminal open. The first run creates
-   server.conf with a join password and prints it.
+1. Run ./start-server.sh and keep that terminal open. The first run asks
+   whether players need a password or anyone can join, creates server.conf
+   and prints the password if there is one. To switch later, keep exactly one
+   of join_password=PASSWORD and open_server=1 in server.conf.
 2. Open UDP port 27150 in your firewall and router (or use a LAN or VPN).
 3. To appear in the server list, set public_listing=1 in server.conf and
    restart the server.

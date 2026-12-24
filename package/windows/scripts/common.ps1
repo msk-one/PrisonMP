@@ -33,20 +33,28 @@ function Get-ServerConfigValue([string]$Key) {
     Get-SettingValue $ServerConfigPath $Key
 }
 
-# Writes server.conf once, with a fresh join password. A public listener needs
-# one, stock_rpc_policy=enforce and a world= to play on.
-function Initialize-ServerConfig {
+# Writes server.conf once: with a fresh join password, or with -Open for anyone
+# to join. A public listener needs one of the two, stock_rpc_policy=enforce and
+# a world= to play on.
+function Initialize-ServerConfig([switch]$Open) {
     if (Test-Path $ServerConfigPath) { return }
     $logs = Join-Path $PackageRoot 'logs'
     New-Item -ItemType Directory -Force -Path $logs | Out-Null
+    $access = if ($Open) {
+        '# Anyone can join. For a password instead, replace the next line with join_password=YOURPASSWORD.',
+        'open_server=1'
+    } else {
+        '# Players need this password. To let anyone join, replace the next line with open_server=1.',
+        "join_password=$(New-Secret)"
+    }
     $lines = @(
         'config_version=1',
         'server_name=PrisonMP',
         'listen_host=0.0.0.0',
         'listen_port=27150',
         'max_players=8',
-        'mode=standalone',
-        "join_password=$(New-Secret)",
+        'mode=standalone'
+    ) + $access + @(
         'stock_rpc_policy=enforce',
         '# Seconds between desync probes (0 turns them off). Findings are desync-suspect lines in the log.',
         'sync_check_seconds=15',
@@ -79,6 +87,21 @@ function Initialize-ServerConfig {
         'failure_conditions=0'
     )
     Set-Content -LiteralPath $ServerConfigPath -Value $lines -Encoding ASCII
+}
+
+# What a player needs to know to get in, for the server window and install.
+function Get-JoinPasswordText {
+    $password = Get-ServerConfigValue 'join_password'
+    if ($password) { "Join password: $password" }
+    elseif ((Get-ServerConfigValue 'open_server') -eq '1') { 'No join password: anyone can join.' }
+    else { 'No join password in server.conf.' }
+}
+
+# The lines of prisonmp.ini that send the game to a server.
+function Get-ConnectIni([string]$Server, [string]$Password) {
+    'mode=connect'
+    "server=$($Server.Trim())"
+    if ("$Password".Trim()) { "password=$($Password.Trim())" }
 }
 
 function Find-GameDir {

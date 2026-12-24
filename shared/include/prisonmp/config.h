@@ -25,6 +25,9 @@ struct ServerConfig {
     uint16_t listenPort = 27150;
     int maxPlayers = 8;
     std::string joinPassword;
+    // open_server=1: the operator wants a public server without a password. A
+    // public server that has neither does not start.
+    bool openServer = false;
     // No game hosts any more, so nothing needs a host key. The old host_key
     // key is read and ignored so existing server.conf files still start.
     bool hostKeyIgnored = false;
@@ -92,6 +95,9 @@ struct ServerConfig {
 
 // Whether only this PC can reach the server. Any other listen_host is public.
 bool ListensOnLoopback(const ServerConfig& config);
+// What a public server must have before it listens, once the command line has
+// had its say about the listen host. Always true on loopback.
+bool ValidatePublicServer(const ServerConfig& config, std::string& error);
 bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& error);
 bool LoadServerConfig(const std::filesystem::path& path, ServerConfig& out, std::string& error);
 

@@ -8,9 +8,12 @@ listen_port=27150
 max_players=8
 mode=standalone
 
-# Required for any listen_host other than loopback: 1-64 printable characters,
-# no spaces. Players need it to join.
+# Who can join. Any listen_host other than loopback needs exactly one of these:
+# join_password is 1-64 printable characters without spaces, and players type it
+# to join. open_server=1 lets anyone join without a password; read "Open
+# servers" in docs/security.md first.
 # join_password=
+# open_server=1
 
 # Clients may only send the stock RPCs the server expects. enforce is the
 # default and required off loopback; observe only logs (for debugging).

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include "test_support.h"
@@ -231,6 +232,59 @@ PRISONMP_TEST(config_public_listener_requires_join_password) {
     std::string error;
     Check(ParseServerConfig(base + "join_password=abc\nstock_rpc_policy=enforce\n", config, error));
     Check(!config.hostKeyIgnored);
+}
+
+// A public server without a password has to be meant: open_server=1 says so. A
+// forgotten or blank password never opens one.
+PRISONMP_TEST(config_open_server_is_an_explicit_choice) {
+    const std::string base = "config_version=1\nlisten_host=0.0.0.0\n";
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig(base + "open_server=1\n", config, error));
+    Check(config.openServer && config.joinPassword.empty());
+    Check(config.stockRpcPolicy == prisonmp::StockRpcPolicyMode::Enforce && config.addressLimits.pendingMax == 16);
+    Check(ParseServerConfig(base + "join_password=abc\n", config, error) && !config.openServer);
+    Check(ParseServerConfig(base + "open_server=0\njoin_password=abc\n", config, error) && !config.openServer);
+    Check(ParseServerConfig("config_version=1\nopen_server=1\n", config, error) && config.openServer);
+
+    Check(FailsWith(base, "open_server=1 to let anyone join"));
+    Check(FailsWith(base + "open_server=0\n", "public listen_host requires join_password"));
+    Check(FailsWith(base + "join_password=\n", "remove the line and set open_server=1"));
+    Check(FailsWith(base + "join_password=\nopen_server=1\n", "join_password must be 1-64"));
+    Check(FailsWith(base + "open_server=1\njoin_password=abc\n", "contradict"));
+    Check(FailsWith(base + "open_server=yes\n", "open_server must be 0 or 1"));
+    Check(FailsWith(base + "open_server=1\nstock_rpc_policy=observe\n", "requires stock_rpc_policy=enforce"));
+}
+
+// The command line can turn a loopback config into a public one.
+PRISONMP_TEST(config_public_rules_hold_for_a_changed_listen_host) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error));
+    Check(prisonmp::ValidatePublicServer(config, error));
+    config.listenHost = "0.0.0.0";
+    Check(!prisonmp::ValidatePublicServer(config, error));
+    config.openServer = true;
+    Check(prisonmp::ValidatePublicServer(config, error));
+    config.stockRpcPolicy = prisonmp::StockRpcPolicyMode::Observe;
+    Check(!prisonmp::ValidatePublicServer(config, error));
+}
+
+// server.conf.example is public and becomes a working config with either line.
+PRISONMP_TEST(config_example_starts_with_a_password_or_open) {
+    std::ifstream in(std::string(PRISONMP_SOURCE_ROOT) + "/server.conf.example", std::ios::binary);
+    const std::string example((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Check(FailsWith(example, "public listen_host requires join_password"));
+    const auto with = [&example](const std::string& line, const std::string& value) {
+        std::string text = example;
+        const size_t at = text.find("\n# " + line + "\n");
+        Check(at != std::string::npos);
+        return text.replace(at + 1, line.size() + 2, line + value);
+    };
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig(with("join_password=", "abc"), config, error) && config.joinPassword == "abc");
+    Check(ParseServerConfig(with("open_server=1", ""), config, error) && config.openServer);
 }
 
 // A server.conf from before still has a host key: it starts, whatever the

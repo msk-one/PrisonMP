@@ -9,10 +9,11 @@ from source).
 ## Quick start (Windows package)
 
 1. Unpack the release somewhere it can stay.
-2. Run `install.bat` and choose **h**. It writes `server.conf` with a
-   random join password.
+2. Run `install.bat` and choose **h**. It asks whether players need a
+   password (the default, it makes one up) or anyone can join, and writes
+   `server.conf`.
 3. Run `start-server.bat` and keep the window open. It prints the join
-   password.
+   password if there is one.
 4. Forward UDP port 27150 on your router to this PC, or play over a LAN or
    VPN.
 5. To appear on the server list at hub.prison.mp, set `public_listing=1`
@@ -22,6 +23,22 @@ from source).
 
 The window is the server console (commands below). `admin-panel.bat`
 opens the web admin panel ([server-admin.md](server-admin.md)).
+
+## Password or open
+
+A public server has a join password, or it is open and anyone can join with
+one click. To switch, edit `server.conf` and restart the server:
+
+- **To open it,** delete the `join_password=` line and add `open_server=1`.
+- **To close it,** delete the `open_server=1` line and add
+  `join_password=` with a password of your choice.
+
+It must be exactly one of the two. With neither, or with a blank password, the
+server does not start, so it is never open by mistake. Players in the room
+when you add a password need it to come back after the restart. Read
+[what an open server gives up](security.md#open-servers) before you open one.
+
+If your own game joins through `install.bat`, run it again after a switch.
 
 ## The world
 
@@ -102,7 +119,8 @@ so a typo stops the server instead of being ignored.
 | `server_name` | `PrisonMP` | shown in the server list, up to 63 bytes |
 | `listen_host`, `listen_port` | `127.0.0.1`, `27150` | UDP address to listen on; use `0.0.0.0` for the internet |
 | `max_players` | `8` | 1-8 |
-| `join_password` | none | required off loopback; 1-64 printable characters, no spaces |
+| `join_password` | none | what players type to join; 1-64 printable characters, no spaces. A public server needs this or `open_server=1` |
+| `open_server` | `0` | `1` lets anyone join without a password ([password or open](#password-or-open)) |
 | `mode` | `standalone` | `standalone` is the only mode; `stock_compat` is no longer supported and fails at startup |
 | `stock_rpc_policy` | `enforce` | `enforce` drops players who send game messages their role may not; `observe` only logs (loopback only) |
 | `sync_check_seconds` | `15` | desync probe interval, 0-3600, 0 off |
@@ -217,8 +235,9 @@ Windows only for now.
 
 ## Security checklist
 
-- Off loopback the server requires a join password and
-  `stock_rpc_policy=enforce`, and refuses to start otherwise.
+- Off loopback the server requires `stock_rpc_policy=enforce` and either a
+  join password or `open_server=1`, and refuses to start otherwise.
+- An open server lets everyone in. [What that means](security.md#open-servers).
 - Keep the admin panel on `127.0.0.1`; reach it remotely through a VPN or
   an SSH tunnel.
 - Traffic is not encrypted. See [security.md](security.md).

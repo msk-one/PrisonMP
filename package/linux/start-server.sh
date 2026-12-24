@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts the PrisonMP server in this terminal. Type status or quit here.
-# The first run writes server.conf with a fresh join password.
+# The first run asks whether players need a password and writes server.conf.
+# Without a terminal to ask in it takes a password.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 conf="$root/server.conf"
@@ -10,9 +11,18 @@ secret() {
 }
 
 if [ ! -f "$conf" ]; then
+    answer=
+    if [ -t 0 ]; then
+        printf 'Should players need a password, or can anyone join? [p/o, Enter for password] '
+        read -r answer || answer=
+    fi
+    case "$answer" in
+    [oO]*) access='s|^# open_server=1$|open_server=1|' ;;
+    *) access="s|^# join_password=$|join_password=$(secret)|" ;;
+    esac
     mkdir -p "$root/logs"
     umask 077
-    sed -e "s|^# join_password=$|join_password=$(secret)|" \
+    sed -e "$access" \
         -e "s|^log_path=.*|log_path=$root/logs/server.log|" \
         -e "s|^resource_root=.*|resource_root=$root/resources|" \
         -e "s|^world=.*|world=$root/worlds/default.prison|" \
@@ -22,5 +32,10 @@ fi
 
 port=$(sed -n 's/^listen_port=//p' "$conf")
 echo "PrisonMP server on UDP port $port. Open that port in your firewall and router for friends outside your network."
-echo "Join password: $(sed -n 's/^join_password=//p' "$conf")"
+password=$(sed -n 's/^join_password=//p' "$conf")
+if [ -n "$password" ]; then
+    echo "Join password: $password"
+elif grep -q '^open_server=1' "$conf"; then
+    echo "No join password: anyone can join."
+fi
 exec "$root/bin/prisonmp_server" --config "$conf"

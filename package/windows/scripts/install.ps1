@@ -1,12 +1,13 @@
 # Installs the PrisonMP proxy into Prison Architect and writes prisonmp.ini.
 # Interactive by default; every prompt can be answered with a parameter:
-#   install.ps1 -Mode host
-#   install.ps1 -Mode connect -Server 203.0.113.7:27150 -Password <password>
+#   install.ps1 -Mode host [-Access password|open]
+#   install.ps1 -Mode connect -Server 203.0.113.7:27150 -Password <password, or '' for none>
 param(
     [string]$GameDir,
     [ValidateSet('host', 'connect')][string]$Mode,
     [string]$Server,
-    [string]$Password
+    [string]$Password,
+    [ValidateSet('password', 'open')][string]$Access
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -32,14 +33,20 @@ if (-not $Mode) {
     $Mode = if ($answer -match '^\s*h') { 'host' } else { 'connect' }
 }
 if ($Mode -eq 'host') {
-    Initialize-ServerConfig
+    if (Test-Path $ServerConfigPath) {
+        Write-Host 'server.conf is there already and stays as it is.'
+    } elseif (-not $Access) {
+        $answer = Read-Host 'Should players need a password, or can anyone join? [p/o, Enter for password]'
+        $Access = if ($answer -match '^\s*o') { 'open' } else { 'password' }
+    }
+    Initialize-ServerConfig -Open:($Access -eq 'open')
     # The server runs the prison; the host's own game joins it like everyone else.
-    $ini = @('mode=connect', "server=127.0.0.1:$(Get-ServerConfigValue 'listen_port')", "password=$(Get-ServerConfigValue 'join_password')")
+    $ini = @(Get-ConnectIni "127.0.0.1:$(Get-ServerConfigValue 'listen_port')" (Get-ServerConfigValue 'join_password'))
 } else {
     if (-not $Server) { $Server = Read-Host 'Server address (for example 203.0.113.7:27150)' }
     if ($Server -notmatch ':\d+$') { $Server = "$($Server.Trim()):27150" }
-    if (-not $Password) { $Password = Read-Host 'Join password' }
-    $ini = @('mode=connect', "server=$($Server.Trim())", "password=$($Password.Trim())")
+    if (-not $PSBoundParameters.ContainsKey('Password')) { $Password = Read-Host 'Join password (just press Enter if the server has none)' }
+    $ini = @(Get-ConnectIni $Server $Password)
 }
 Copy-Item -LiteralPath (Join-Path $PackageRoot 'proxy\pops_api.dll') -Destination $pops -Force
 $playerName = Get-SteamPersonaName
@@ -61,7 +68,7 @@ Write-Host "PrisonMP installed in $GameDir ($Mode)."
 Write-Host $nuiNote
 if ($Mode -eq 'host') {
     Write-Host 'Next: run start-server, then launch Prison Architect from Steam. It joins the server''s prison.'
-    Write-Host "Friends join with your address, port 27150 (UDP), and password: $(Get-ServerConfigValue 'join_password')"
+    Write-Host "Friends join with your address and port $(Get-ServerConfigValue 'listen_port') (UDP). $(Get-JoinPasswordText)"
 } else {
     Write-Host 'Next: launch Prison Architect from Steam once the host''s server is running.'
 }

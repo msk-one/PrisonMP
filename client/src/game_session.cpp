@@ -309,7 +309,8 @@ bool ProxyIniArguments(std::string_view text, std::vector<std::string>& out, std
         error = "prisonmp.ini: unknown mode '" + mode->second + "' (expected connect or off)";
         return false;
     }
-    if (const auto password = values.find("password"); password != values.end()) {
+    // An open server has no password, so an empty one is none.
+    if (const auto password = values.find("password"); password != values.end() && !password->second.empty()) {
         out.push_back("--prisonmp-password=" + password->second);
     }
     if (const auto name = values.find("name"); name != values.end()) {
