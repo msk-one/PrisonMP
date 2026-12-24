@@ -38,9 +38,9 @@ opens the web admin panel ([server-admin.md](server-admin.md)).
 - The game's failure conditions are off in the prison the server serves,
   whatever the save says, so a riot, deaths or bankruptcy cannot end it.
   A world or checkpoint that has already failed starts playable again: the
-  server drops the failure the game recorded (the log says
-  `event=world-failure-cleared`). The prison's own warnings, riots and
-  debts stay as they were. Set `failure_conditions=1` to keep the save's
+  server drops the failure the game recorded and the CEO's calls about it
+  that were still waiting (the log says `event=world-failure-cleared`).
+  The prison's own riots and debts stay as they were. Set `failure_conditions=1` to keep the save's
   own setting, failed prisons included.
 - `world save PATH` on the console writes the current world as a normal
   `.prison` file you can open in single player.

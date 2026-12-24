@@ -14,13 +14,61 @@ namespace {
 // already caps.
 constexpr uintmax_t kSnapshotFileMaxBytes = 64ull * 1024 * 1024 + 64;
 
+// The CEO's calls about a failure: 0x752220 queues
+// "victory_adviserwarning_<condition>" and 0x751EC0
+// "victory_advisernotice_<condition>" as adviser speeches
+// (AdviserSystem.Speeches), each behind an incoming-call ring. With failure
+// conditions off they are stale, and a prison brought back would still ring
+// with the call that the contract is revoked. Returns how many went.
+int32_t DropFailureCalls(Directory& root) {
+    Directory* adviser = root.FindSubdir("AdviserSystem");
+    Directory* speeches = adviser ? adviser->FindSubdir("Speeches") : nullptr;
+    if (speeches == nullptr) {
+        return 0;
+    }
+    const auto failureCall = [](const Directory& speech) {
+        const DirectoryData* caption = speech.FindData("CaptionId");
+        return caption != nullptr && caption->type == DirectoryType::String &&
+               caption->stringValue.rfind("victory_adviser", 0) == 0;
+    };
+    const auto ring = [](const Directory& speech) {
+        const DirectoryData* caption = speech.FindData("CaptionId");
+        const DirectoryData* incoming = speech.FindData("IsIncoming");
+        return incoming != nullptr && incoming->type == DirectoryType::Bool && incoming->boolValue &&
+               (caption == nullptr || caption->stringValue.empty());
+    };
+    if (std::none_of(speeches->subdirs.begin(), speeches->subdirs.end(), failureCall)) {
+        return 0;
+    }
+    std::vector<Directory> kept;
+    int32_t dropped = 0;
+    for (size_t i = 0; i < speeches->subdirs.size(); ++i) {
+        Directory& speech = speeches->subdirs[i];
+        if (failureCall(speech)) {
+            ++dropped;
+        } else if (!(ring(speech) && i + 1 < speeches->subdirs.size() && failureCall(speeches->subdirs[i + 1]))) {
+            kept.push_back(std::move(speech));
+        }
+    }
+    for (size_t i = 0; i < kept.size(); ++i) {
+        kept[i].name = "[i " + std::to_string(i) + "]";
+    }
+    speeches->subdirs = std::move(kept);
+    for (DirectoryData& item : speeches->data) {
+        if (item.name == "Size" && item.type == DirectoryType::Int) {
+            item.intValue = static_cast<int32_t>(speeches->subdirs.size());
+        }
+    }
+    return dropped;
+}
+
 // FailureConditions (World+0x4615, false when absent: 0x7B404D) gates every
 // failure trigger (0x751EC0, 0x752220 and the riot tick at 0x7538D8).
 // Victory.FailureCondition (Victory+0x45C, -1 when absent) is the failure
 // already reached; the failure screen (0x756A2F) shows whenever it is set,
-// whatever the switch says, so a failed world needs both. Returns whether
-// anything changed.
-bool SwitchFailureConditionsOff(Directory& root, int32_t& cleared) {
+// whatever the switch says, so a failed world needs both, and the CEO's
+// calls about it go too. Returns whether anything changed.
+bool SwitchFailureConditionsOff(Directory& root, int32_t& cleared, int32_t& calls) {
     bool changed = false;
     const auto flag = std::find_if(root.data.begin(), root.data.end(),
                                    [](const DirectoryData& item) { return item.name == "FailureConditions"; });
@@ -44,12 +92,13 @@ bool SwitchFailureConditionsOff(Directory& root, int32_t& cleared) {
             changed = true;
         }
     }
-    return changed;
+    calls = DropFailureCalls(root);
+    return changed || calls != 0;
 }
 
 // A checkpoint is re-encoded only when the switch changed it.
 bool ApplyFailureConditions(const ServerConfig& config, ServerWorld& world, std::string& error) {
-    if (config.failureConditions || !SwitchFailureConditionsOff(world.root, world.clearedFailure)) {
+    if (config.failureConditions || !SwitchFailureConditionsOff(world.root, world.clearedFailure, world.clearedCalls)) {
         return true;
     }
     world.stats = CountDirectory(world.root);

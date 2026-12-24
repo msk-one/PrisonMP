@@ -186,7 +186,42 @@ const char kFailedSave[] =
     "        BEGIN Riot       END\r\n"
     "        BEGIN TooManyDeaths Value 1  State Warning  END\r\n"
     "    END\r\n"
+    "END\r\n"
+    "BEGIN AdviserSystem \r\n"
+    "    BEGIN PlayedMessageHashes Size 0  END\r\n"
+    "    BEGIN Speeches   \r\n"
+    "        Size                 5  \r\n"
+    "        BEGIN \"[i 0]\"      AdvisorId 2  CaptionId grant_intro  IsIncoming false  IsSurvey false  END\r\n"
+    "        BEGIN \"[i 1]\"      AdvisorId 1  CaptionId (empty)  IsIncoming true  IsSurvey false  END\r\n"
+    "        BEGIN \"[i 2]\"      AdvisorId 1  CaptionId victory_adviserwarning_Riot1  IsIncoming false  IsSurvey false  END\r\n"
+    "        BEGIN \"[i 3]\"      AdvisorId 1  CaptionId (empty)  IsIncoming true  IsSurvey false  END\r\n"
+    "        BEGIN \"[i 4]\"      AdvisorId 1  CaptionId victory_advisernotice_Riot1  IsIncoming false  IsSurvey false  END\r\n"
+    "    END\r\n"
     "END\r\n";
+
+// The adviser's queued speeches as "caption/incoming" in order, and whether
+// Size and the "[i N]" names agree with them.
+std::string QueuedSpeeches(const prisonmp::Directory& root, bool& consistent) {
+    consistent = false;
+    const prisonmp::Directory* adviser = root.FindSubdir("AdviserSystem");
+    const prisonmp::Directory* speeches = adviser ? adviser->FindSubdir("Speeches") : nullptr;
+    if (speeches == nullptr) {
+        return "none";
+    }
+    const prisonmp::DirectoryData* size = speeches->FindData("Size");
+    consistent = size != nullptr && size->type == prisonmp::DirectoryType::Int &&
+                 size->intValue == static_cast<int32_t>(speeches->subdirs.size());
+    std::string out;
+    for (size_t i = 0; i < speeches->subdirs.size(); ++i) {
+        const prisonmp::Directory& speech = speeches->subdirs[i];
+        consistent = consistent && speech.name == "[i " + std::to_string(i) + "]";
+        const prisonmp::DirectoryData* caption = speech.FindData("CaptionId");
+        const prisonmp::DirectoryData* incoming = speech.FindData("IsIncoming");
+        out += (out.empty() ? "" : " ") + (caption ? caption->stringValue : std::string("?")) + "/" +
+               (incoming && incoming->boolValue ? "in" : "out");
+    }
+    return out;
+}
 
 prisonmp::Directory SnapshotRoot(const prisonmp::ServerWorld& world) {
     std::vector<uint8_t> raw;
@@ -258,6 +293,57 @@ PRISONMP_TEST(world_store_keeps_the_worlds_failure_conditions_when_asked) {
     Check(prisonmp::LoadServerWorld(config, world, error));
     Check(world.clearedFailure == -1);
     Check(FailedAsSaved(world.root) && FailedAsSaved(SnapshotRoot(world)));
+    bool consistent = false;
+    Check(QueuedSpeeches(SnapshotRoot(world), consistent) ==
+          "grant_intro/out /in victory_adviserwarning_Riot1/out /in victory_advisernotice_Riot1/out");
+    Check(consistent && world.clearedCalls == 0);
+    std::filesystem::remove(path);
+}
+
+// The game queues its CEO's riot warning and the "contract revoked" call as
+// adviser speeches, each behind an incoming-call ring; a world brought back
+// from failure keeps every other speech.
+PRISONMP_TEST(world_store_drops_the_failure_calls_the_game_queued) {
+    const std::filesystem::path path = TempWorld("prisonmp_test_failed_world_calls.prison", kFailedSave);
+    prisonmp::ServerConfig config;
+    config.worldPath = path.string();
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    prisonmp::ServerWorld world;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    Check(world.clearedFailure == 14 && world.clearedCalls == 2);
+    bool consistent = false;
+    Check(QueuedSpeeches(world.root, consistent) == "grant_intro/out" && consistent);
+    Check(QueuedSpeeches(SnapshotRoot(world), consistent) == "grant_intro/out" && consistent);
+
+    // Nothing else queued: nothing changes.
+    const std::filesystem::path tiny = TempWorld("prisonmp_test_tiny_world_calls.prison", kTinySave);
+    config.worldPath = tiny.string();
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    Check(world.clearedCalls == 0 && QueuedSpeeches(world.root, consistent) == "none");
+
+    // Other speeches only: the world is served as saved.
+    const std::string calmText = std::string(kTinySave) +
+        "BEGIN AdviserSystem \r\n"
+        "    BEGIN Speeches   \r\n"
+        "        Size                 2  \r\n"
+        "        BEGIN \"[i 0]\"      AdvisorId 1  CaptionId (empty)  IsIncoming true  IsSurvey false  END\r\n"
+        "        BEGIN \"[i 1]\"      AdvisorId 2  CaptionId grant_intro  IsIncoming false  IsSurvey false  END\r\n"
+        "    END\r\n"
+        "END\r\n";
+    const std::filesystem::path calm = TempWorld("prisonmp_test_calm_world_calls.prison", calmText);
+    config.worldPath = calm.string();
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    prisonmp::Directory calmRoot;
+    prisonmp::WorldSnapshot calmSnapshot;
+    Check(prisonmp::ParsePlainTextDirectory(calmText, calmRoot, error));
+    Check(prisonmp::BuildWorldSnapshot(calmRoot, calmSnapshot, error));
+    Check(world.clearedCalls == 0 && world.snapshot.sha256 == calmSnapshot.sha256);
+    Check(QueuedSpeeches(SnapshotRoot(world), consistent) == "/in grant_intro/out" && consistent);
+    std::filesystem::remove(calm);
+    std::filesystem::remove(tiny);
     std::filesystem::remove(path);
 }
 
@@ -287,10 +373,11 @@ PRISONMP_TEST(world_store_brings_a_failed_checkpoint_back) {
     prisonmp::ServerWorld booted;
     Check(prisonmp::LoadServerWorld(config, booted, error));
     Check(booted.source == "checkpoint" && booted.contentMask == 0x0102 && booted.note.empty());
-    Check(booted.clearedFailure == 14 && booted.snapshot.sha256 != failed.snapshot.sha256);
+    Check(booted.clearedFailure == 14 && booted.clearedCalls == 2 && booted.snapshot.sha256 != failed.snapshot.sha256);
     Check(FailureConditionsOff(booted.root) && FailureConditionsOff(SnapshotRoot(booted)));
     Check(!booted.snapshot.chunks.empty() && booted.snapshot.chunks.front().size() == booted.snapshot.block.size());
-    Check(booted.stats.directories == failed.stats.directories);
+    // Two calls and their two rings are the only directories that go.
+    Check(booted.stats.directories + 4 == failed.stats.directories);
 
     // Once off, the checkpoint the simulator saves back is served as is.
     prisonmp::ServerWorld again;

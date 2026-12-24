@@ -29,7 +29,7 @@ Server owners:
 - Every line of the server log and of a game's log starts with `ts=` and the UTC time to the millisecond, so logs from the server and several PCs sort into one timeline.
 - The server console accepts piped input that starts with a UTF-8 byte order mark.
 - The server log is no longer emptied at start: each start adds an `event=server-start` line and goes on at the end of the file.
-- The game's failure conditions are off in the prison a server serves, so an unmanaged riot no longer ends it for everyone, and a world or checkpoint that had already failed starts playable again. `failure_conditions=1` keeps the save's own setting.
+- The game's failure conditions are off in the prison a server serves, so an unmanaged riot no longer ends it for everyone, and a world or checkpoint that had already failed starts playable again, without the CEO's waiting call that the contract is revoked. `failure_conditions=1` keeps the save's own setting.
 
 ## 0.1.0 (first public test release)
 

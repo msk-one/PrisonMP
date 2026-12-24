@@ -26,6 +26,8 @@ struct ServerWorld {
     // The failure (Victory.FailureCondition) the world had reached when the
     // server switched failure conditions off at boot; -1 for none.
     int32_t clearedFailure = -1;
+    // The CEO's failure calls (warning and notice) still queued then.
+    int32_t clearedCalls = 0;
 
     bool Loaded() const { return !snapshot.block.empty(); }
 };
