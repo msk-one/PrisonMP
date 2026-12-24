@@ -24,6 +24,9 @@ namespace fs = std::filesystem;
 const std::string kIdentityKey(64, 'a');
 const std::string kAdminToken(64, 'b');
 const std::string kIpKey(64, 'c');
+// How the lines of the launcher's log and of a game's log start.
+const std::string kStamp = "2026-03-01 18:04:05 ";
+const std::string kTs = "ts=2026-03-01T18:04:05.123Z ";
 
 void Write(const fs::path& path, const std::string& content) {
     fs::create_directories(path.parent_path());
@@ -107,24 +110,27 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
     Write(pc.package / "proxy" / "pops_api.dll", "proxy");
     Write(pc.package / "version.txt", "9.8.7 (abc1234)\n");
     Write(pc.logs / "launcher.log",
-          "event=launcher-start version=9.8.7 protocol=13\r\n"
-          "event=join-start server=203.0.113.7:27150 dry-run=0\r\n"
-          "event=launcher-error message=The server play.kowalski.example:27150 did not answer. no reply from "
+          kStamp + "event=launcher-start version=9.8.7 protocol=13\r\n"
+          + kStamp + "event=join-start server=203.0.113.7:27150 dry-run=0\r\n"
+          + kStamp + "event=launcher-error message=The server play.kowalski.example:27150 did not answer. no reply from "
           "play.kowalski.example:27150\r\n"
-          "event=launcher-error message=The server kowalski-pc:27150 did not answer. cannot resolve kowalski-pc\r\n"
-          "event=mods-restored path=C:\\Users\\Jan Kowalski\\AppData\\Local\\Introversion\\Prison Architect\\mods\r\n");
+          + kStamp + "event=launcher-error message=The server kowalski-pc:27150 did not answer. cannot resolve kowalski-pc\r\n"
+          + kStamp + "event=mods-restored path=C:\\Users\\Jan Kowalski\\AppData\\Local\\Introversion\\Prison Architect\\mods\r\n");
     Write(pc.logs / "prisonmp-41.log",
-          "event=trace-start pid=41 version=9.8.7\r\n"
-          "event=modes mode=3 endpoint=203.0.113.7:27150\r\n"
-          "event=enet-connect-request host=play.kowalski.example port=27150 mode=3\r\n"
-          "event=enet-resolve-failed host=play.kowalski.example\r\n"
-          "event=nui path=D:\\x5cUsers\\x5cOther Name\\x5cAppData\r\n"
-          "event=resource-log resource=hello side=client message=Welcome Jan K\r\n"
+          kTs + "event=trace-start pid=41 version=9.8.7\r\n"
+          + kTs + "event=modes mode=3 endpoint=203.0.113.7:27150\r\n"
+          + kTs + "event=enet-connect-request host=play.kowalski.example port=27150 mode=3\r\n"
+          + kTs + "event=enet-resolve-failed host=play.kowalski.example\r\n"
+          + kTs + "event=nui path=D:\\x5cUsers\\x5cOther Name\\x5cAppData\r\n"
+          + kTs + "event=resource-log resource=hello side=client message=Welcome Jan K\r\n"
           "and Jan K again\r\n\r\nJan K wrote this too\r\n"
-          "event=nui-console 1 https://hello/index.html:7 Jan K opened the page\r\n"
-          "event=made-up steam=76561197960287930 lan=192.168.1.20 loop=127.0.0.1\r\n"
-          "event=made-up value=friend-pass\r\nevent=made-up value=hunter-seven\r\nevent=made-up value=" + kAdminToken +
-              "\r\nevent=made-up value=" + kIdentityKey + "\r\nevent=session-ready actor=2\r\n");
+          + kTs + "event=nui-console 1 https://hello/index.html:7 Jan K opened the page\r\n"
+          + kTs + "event=resource-client-failed resource=hello reason=client/main.lua:3: unknown player Jan K\r\n"
+          "stack traceback: Jan K\r\n"
+          + kTs + "event=made-up steam=76561197960287930 lan=192.168.1.20 loop=127.0.0.1\r\n"
+          + kTs + "event=made-up value=friend-pass\r\n" + kTs +
+              "event=made-up value=hunter-seven\r\n" + kTs + "event=made-up value=" + kAdminToken +
+              "\r\n" + kTs + "event=made-up value=" + kIdentityKey + "\r\n" + kTs + "event=session-ready actor=2\r\n");
     Write(pc.logs / "nui-host-42.log", "[42:1:WARNING] started\n");
     Write(pc.logs / "notes.txt", "my own notes\n");
     Write(pc.logs / "prisonmp-41.dmp", "memory\n");
@@ -148,7 +154,8 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
     // What helps is still there, and one address reads the same everywhere.
     const std::string& game = files.at("prisonmp-41.log");
     Check(Has(game, "event=trace-start pid=41 version=9.8.7") && Has(game, "event=session-ready actor=2"));
-    Check(Has(game, "resource=hello side=client message=<text>\r\nevent=nui-console 1 <text>\r\nevent=made-up steam="));
+    Check(Has(game, "resource=hello side=client message=<text>\r\n" + kTs + "event=nui-console 1 <text>\r\n" + kTs +
+                        "event=resource-client-failed resource=hello reason=<text>\r\n" + kTs + "event=made-up steam="));
     Check(Has(game, "loop=127.0.0.1") && Has(game, "lan=<local-address-"));
     Check(Has(game, "event=enet-resolve-failed host=<server-name-"));
     const std::string& launcher = files.at("launcher.log");
@@ -171,15 +178,15 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
 
 PRISONMP_TEST(collect_logs_takes_the_newest_sessions_and_trims_big_logs) {
     PlayerPc pc("newest");
-    std::string big = "event=first\n";
+    std::string big = kTs + "event=first\n" + kTs + "event=resource-log resource=hello side=client message=a long list\n";
     while (big.size() < 11u * 1024 * 1024) {
-        big += "event=filler line-of-a-long-session-line-of-a-long-session-line-of-a-long-session\n";
+        big += "Jan K is on this list, which goes on for longer than the part that is left out\n";
     }
-    big += "event=last\n";
+    big += kTs + "event=last\n";
     const auto now = fs::file_time_type::clock::now();
     for (int i = 1; i <= 8; ++i) {
         const fs::path log = pc.logs / ("prisonmp-" + std::to_string(i) + ".log");
-        Write(log, i == 1 ? big : "event=trace-start pid=" + std::to_string(i) + "\n");
+        Write(log, i == 1 ? big : kTs + "event=trace-start pid=" + std::to_string(i) + "\n");
         fs::last_write_time(log, now - std::chrono::hours(i));
     }
 
@@ -190,8 +197,10 @@ PRISONMP_TEST(collect_logs_takes_the_newest_sessions_and_trims_big_logs) {
     }
     const std::string& trimmed = files.at("prisonmp-1.log");
     Check(trimmed.size() < 9u * 1024 * 1024 + 100);
-    Check(trimmed.rfind("event=first\n", 0) == 0 && Has(trimmed, "\nevent=last\n"));
+    Check(trimmed.rfind(kTs + "event=first\n", 0) == 0 && Has(trimmed, "\n" + kTs + "event=last\n"));
     Check(Has(trimmed, " MB left out here]"));
+    // The end starts in the middle of a text that a script printed.
+    Check(!Has(trimmed, "Jan K"));
 }
 
 // No game, no logs, no server: the report still says so.

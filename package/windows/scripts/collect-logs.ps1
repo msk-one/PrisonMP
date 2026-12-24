@@ -4,8 +4,8 @@
 #
 # The zip is made to be attached to a public issue. Only the files named below
 # go in, and before that these come out: addresses, the Windows user name in
-# paths, Steam ids, text printed by a server's scripts and pages, and every line that
-# holds a password or key found on this PC. server.log stays out, because it
+# paths, Steam ids, what a server's scripts and pages print, and every line
+# that holds a password or key found on this PC. server.log stays out, because it
 # has the chat and names of other players.
 param([string]$GameDir, [string]$OutputDir)
 $ErrorActionPreference = 'Stop'
@@ -31,20 +31,26 @@ function Read-Part($Stream, [long]$Offset, [long]$Count) {
     [System.Text.Encoding]::UTF8.GetString($bytes, 0, $read)
 }
 
+# Only the lines that start like a log line of this file ($Start). The others
+# are the rest of a text that ran over several lines, which can be anything.
+function Select-Records([string]$Text, [string]$Start) {
+    [regex]::Replace($Text, "(?m)^(?!$Start).*\n?", '')
+}
+
 # The text of a log a running game may still be writing. Out of a big one only
 # whole lines from its start and its end.
-function Read-Log([string]$Path) {
+function Read-Log([string]$Path, [string]$Start) {
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
     $stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
     try {
         $length = $stream.Length
-        if ($length -le $HeadBytes + $TailBytes) { return Read-Part $stream 0 $length }
+        if ($length -le $HeadBytes + $TailBytes) { return Select-Records (Read-Part $stream 0 $length) $Start }
         $head = Read-Part $stream 0 $HeadBytes
         $tail = Read-Part $stream ($length - $TailBytes) $TailBytes
     } finally { $stream.Dispose() }
     $left = [math]::Round(($length - $HeadBytes - $TailBytes) / 1MB, 1)
-    $head.Substring(0, $head.LastIndexOf([char]10) + 1) + "[$left MB left out here]" + [Environment]::NewLine +
-        $tail.Substring($tail.IndexOf([char]10) + 1)
+    (Select-Records $head.Substring(0, $head.LastIndexOf([char]10) + 1) $Start) + "[$left MB left out here]" +
+        [Environment]::NewLine + (Select-Records $tail.Substring($tail.IndexOf([char]10) + 1) $Start)
 }
 
 # Every password and key this PC's PrisonMP files hold.
@@ -95,8 +101,8 @@ function Protect-Text([string]$Text, [string[]]$Secrets) {
         $Text = [regex]::Replace($Text, $line, '')
     }
     $Text = [regex]::Replace($Text, '(?i)(password|host[-_]?key|token)=(?![01]\b)[^\s"&]+', '$1=<removed>')
-    # What scripts and pages printed, over several lines when they did.
-    $Text = [regex]::Replace($Text, '(event=resource-log [^\r\n]*?\bmessage=|event=nui-console \d+ )[^\r\n]*(?:\r?\n(?!ts=|event=|error=|\z)[^\r\n]*)*', '$1<text>')
+    # What scripts and pages printed, and the errors they raised.
+    $Text = [regex]::Replace($Text, '(event=resource-log [^\r\n]*?\bmessage=|event=nui-console \d+ |event=resource-client-failed [^\r\n]*?\breason=)[^\r\n]*', '$1<text>')
     if ($env:USERPROFILE) {
         $separator = '(?:\\x5c|[\\/])+'
         $userDir = ($env:USERPROFILE -split '[\\/]+' | ForEach-Object { [regex]::Escape($_) }) -join $separator
@@ -176,15 +182,18 @@ try {
     $info = @(Get-SetupInfo $iniPath)
     $logs = @()
     if (Test-Path -LiteralPath $LogDir) {
-        foreach ($group in @(@('^launcher\.log$', 1), @('^prisonmp-\d+\.log$', $SessionCount), @('^nui-host-\d+\.log$', $SessionCount))) {
+        # The name, how many of the newest, and how each of its lines starts.
+        foreach ($group in @(@('^launcher\.log$', 1, '\d{4}-\d\d-\d\d '), @('^prisonmp-\d+\.log$', $SessionCount, 'ts=\d{4}-'),
+                @('^nui-host-\d+\.log$', $SessionCount, '\[\d+:'))) {
             $logs += @(Get-ChildItem -LiteralPath $LogDir -File | Where-Object { $_.Name -match $group[0] } |
-                Sort-Object LastWriteTime -Descending | Select-Object -First $group[1])
+                Sort-Object LastWriteTime -Descending | Select-Object -First $group[1] |
+                Add-Member -NotePropertyName LineStart -NotePropertyValue $group[2] -PassThru)
         }
     }
     $info += if ($logs) { 'Logs in this zip (UTC time of the last line, size on disk):' } else { 'Logs: none found. PrisonMP has not run for this Windows user.' }
     foreach ($log in $logs) {
         $note = ''
-        try { [System.IO.File]::WriteAllText((Join-Path $stage $log.Name), (Protect-Text (Read-Log $log.FullName) $secrets), $utf8) }
+        try { [System.IO.File]::WriteAllText((Join-Path $stage $log.Name), (Protect-Text (Read-Log $log.FullName $log.LineStart) $secrets), $utf8) }
         catch { $note = ", could not be read: $($_.Exception.Message)" }
         $info += "  $($log.Name): $($log.LastWriteTimeUtc.ToString('yyyy-MM-dd HH:mm:ss')), $([math]::Ceiling($log.Length / 1KB)) KB$note"
     }
