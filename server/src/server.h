@@ -36,8 +36,6 @@ struct ServerCommandLine {
     ServerConfig config;
     std::string writeContractPath;
     uint32_t durationSeconds = 0;   // 0 = run until signalled
-    bool autoForward = false;       // legacy stock_compat diagnostic
-    uint32_t saveChunkDelayMs = 0;  // legacy stock_compat diagnostic
     uint32_t snapshotChunkDelayMs = 0; // test-only coordinated snapshot diagnostic
     uint64_t testTokensBase = 0;    // 0 = OS RNG tokens; nonzero = deterministic test tokens
     uint64_t testReconnectGraceMs = 0; // 0 = kReconnectGraceMs; tests shorten it
@@ -92,9 +90,6 @@ private:
         TokenBucket stockBytes;
         std::set<uint32_t> rpcPolicyLogged;
         uint64_t sessionId = 0;
-        uint16_t stockActor = 0;
-        StockRole stockRole = StockRole::Unknown;
-        bool stockReady = false;
         // Count and rolling digest of reliable gameplay-channel messages
         // forwarded to this client; snapshot Pause carries the count as the
         // barrier sequence and sync probes carry both.
@@ -255,9 +250,8 @@ private:
     void OnHello(ClientState& client, const ENetPacket* packet);
     void OnHeartbeat(ClientState& client, const ENetPacket* packet);
     void OnCustomEvent(ClientState& client, const ENetPacket* packet);
-    void OnStockHello(ClientState& client, const ENetPacket* packet);
+    void OnStockHello(ClientState& client);
     void OnStockEvent(ClientState& client, const ENetPacket* packet);
-    void OnStockEventLegacy(ClientState& client, const ENetPacket* packet);
     // Coordinated snapshot: validates a joining client's
     // AuthoriseConnection (RPC 5) targeting the ready host and either begins
     // a transfer (pause barrier, preserved authorization payload) or queues

@@ -12,11 +12,6 @@
 
 namespace prisonmp {
 
-enum class ServerMode {
-    Standalone,
-    StockCompat,
-};
-
 // Inferred per-RPC payload bounds and joiner role rules: logged (observe) or
 // rejected (enforce). Unregistered RPC ids are rejected in both.
 enum class StockRpcPolicyMode {
@@ -31,7 +26,6 @@ struct ServerConfig {
     int maxPlayers = 8;
     std::string joinPassword;
     std::string hostKey;
-    ServerMode mode = ServerMode::Standalone;
     StockRpcPolicyMode stockRpcPolicy = StockRpcPolicyMode::Enforce;
     // Seconds between desync probes of every ready client; 0 disables them.
     uint32_t syncCheckSeconds = 15;

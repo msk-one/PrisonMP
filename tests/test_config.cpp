@@ -13,7 +13,6 @@ namespace {
 using prisonmp::LoadServerConfig;
 using prisonmp::ParseServerConfig;
 using prisonmp::ServerConfig;
-using prisonmp::ServerMode;
 
 const char kFullConfig[] =
     "config_version=1\n"
@@ -48,7 +47,6 @@ PRISONMP_TEST(config_accepts_standalone_defaults) {
     Check(config.serverName == "PrisonMP");
     Check(config.listenHost == "127.0.0.1");
     Check(config.listenPort == 27150 && config.maxPlayers == 8);
-    Check(config.mode == ServerMode::Standalone);
     Check(config.logPath.empty() && config.resourceRoot.empty());
     Check(config.resources.empty() && config.resourceSettings.empty());
 }
@@ -62,7 +60,6 @@ PRISONMP_TEST(config_accepts_full_configuration) {
     Check(config.listenPort == 28000);
     Check(config.maxPlayers == 4);
     Check(config.joinPassword == "open-sesame" && config.hostKey == "k3y!");
-    Check(config.mode == ServerMode::Standalone);
     Check(config.logPath == "logs/server.log");
     Check(config.resourceRoot == "resources");
     Check(config.resources.size() == 2);
@@ -211,11 +208,16 @@ PRISONMP_TEST(config_rejects_control_characters) {
                     "control"));
 }
 
-PRISONMP_TEST(config_accepts_stock_compat_on_loopback) {
+// The stock-compat mode is gone: an old server.conf that still asks for it
+// fails with a message that says what to change, and mode=standalone keeps
+// working.
+PRISONMP_TEST(config_rejects_stock_compat_with_a_clear_error) {
+    Check(FailsWith("config_version=1\nmode=stock_compat\n",
+                    "line 2: mode=stock_compat is no longer supported (use mode=standalone or remove the line)"));
+    Check(FailsWith("config_version=1\nlisten_host=127.0.0.5\nmode=stock_compat\n", "no longer supported"));
     ServerConfig config;
     std::string error;
-    Check(ParseServerConfig("config_version=1\nmode=stock_compat\n", config, error));
-    Check(config.mode == ServerMode::StockCompat);
+    Check(ParseServerConfig("config_version=1\nmode=standalone\n", config, error));
     Check(ParseServerConfig("config_version=1\nlisten_host=127.0.0.5\n", config, error));
     Check(ParseServerConfig("config_version=1\nlisten_host=localhost\n", config, error));
 }
@@ -226,8 +228,6 @@ PRISONMP_TEST(config_public_listener_requires_join_password_and_host_key) {
     Check(FailsWith(base + "join_password=abc\n", "requires join_password and host_key"));
     Check(FailsWith(base + "host_key=abc\n", "requires join_password and host_key"));
     Check(FailsWith("config_version=1\nlisten_host=203.0.113.7\n", "requires join_password and host_key"));
-    Check(FailsWith(base + "join_password=abc\nhost_key=def\nstock_rpc_policy=enforce\nmode=stock_compat\n",
-                    "public listen_host requires mode=standalone"));
     ServerConfig config;
     std::string error;
     Check(ParseServerConfig(base + "join_password=abc\nhost_key=def\nstock_rpc_policy=enforce\n", config, error));
@@ -306,7 +306,7 @@ PRISONMP_TEST(config_rejects_bad_join_secrets) {
 
 PRISONMP_TEST(config_rejects_bad_mode) {
     Check(FailsWith("config_version=1\nmode=lan\n", "mode"));
-    Check(FailsWith("config_version=1\nmode=stockcompat\n", "mode"));
+    Check(FailsWith("config_version=1\nmode=stockcompat\n", "unknown mode 'stockcompat' (expected standalone)"));
 }
 
 PRISONMP_TEST(config_accepts_boundary_values) {

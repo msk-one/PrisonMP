@@ -34,7 +34,7 @@ page is the map.
 | 5 | CustomEvent | both | small named events |
 | 6 | Disconnect | both | a reason code and text |
 | 7 | StockEvent | both | one stock game RPC with its source and targets |
-| 8 | StockHello | game to server | the game's stock actor and role |
+| 8 | StockHello | game to server | reserved; the server refuses it with Malformed |
 | 9 | SessionRequest | game to server | role, join password, host key, identity proof, SteamID, reconnect token |
 | 10, 11, 12 | SessionAccepted, SessionEnded, SessionReady | both | the actor (1-8), session end with a reason, ready after the world loads |
 | 13, 18 | SnapshotControl, SnapshotData | both | world snapshot pacing and data |

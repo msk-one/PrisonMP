@@ -15,7 +15,6 @@ namespace prisonmp {
 constexpr uint16_t kProtocolVersion = 13;
 constexpr uint32_t kBuildId = 10630057;
 constexpr uint32_t kMagic = 0x504D5031;
-constexpr uint32_t kHandshakeFlagAutoForward = 1;
 constexpr size_t kMaxPacketBytes = 64 * 1024;
 constexpr size_t kMaxCustomEventBytes = 16 * 1024;
 constexpr size_t kMaxStockPayloadBytes = 60 * 1024;

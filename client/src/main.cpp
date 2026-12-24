@@ -207,8 +207,8 @@ struct Options {
     bool corruptResourceChunk = false;
     std::string resourceFault;
     uint64_t abortAfterChunk = 0;
-    // Test-only mode-mixing probe: send a stock_compat StockHello for this
-    // actor instead of any standalone or legacy traffic.
+    // Test-only: send a StockHello for this actor, which servers refuse,
+    // instead of any session traffic.
     uint64_t stockHelloActor = 0;
     // Writes each verified client entry to DIR/<resource>.client.lua.
     std::string resourceDumpDir;

@@ -757,33 +757,21 @@ void ScenarioMalformedPacketRejected() {
     Check(server.output.find("event=session-ready session=1 actor=1") != std::string::npos);
 }
 
-// Scenario: stock_compat and standalone sessions cannot mix. A standalone
-// server refuses StockHello; a stock_compat server refuses SessionRequest
-// before any resource delivery or session assignment.
-void ScenarioModesCannotMix() {
-    {
-        ServerGuard server;
-        StartRunningServer(server, "modes-standalone", 8, {});
-        std::vector<std::string> args = BaseConnectorArgs(3);
-        args.insert(args.end(), {"--name", "stock-client", "--stock-hello", "1", "--expect-reject"});
-        ConnectorRun run = ExpectConnectorRejected(server.dir, "stockhello", args, "reason=3");
-        Check(run.output.find("message=stock hello requires stock_compat mode") != std::string::npos);
-        StopServer(server);
-        Check(server.output.find("event=stock-hello") == std::string::npos);
-    }
-    {
-        ServerGuard server;
-        StartRunningServer(server, "modes-compat", 8, {}, {"--mode", "stock_compat"});
-        std::vector<std::string> args = BaseConnectorArgs(3);
-        args.insert(args.end(), {"--name", "standalone-host", "--standalone-host", "--expect-reject"});
-        ConnectorRun run = ExpectConnectorRejected(server.dir, "standalone-on-compat", args, "reason=3");
-        Check(run.output.find("message=session request requires standalone mode") != std::string::npos);
-        Check(run.output.find("event=resource-manifest-received") == std::string::npos);
-        Check(run.output.find("event=session-accepted") == std::string::npos);
-        StopServer(server);
-        Check(server.output.find("mode=stock_compat") != std::string::npos);
-        Check(server.output.find("event=session-assigned") == std::string::npos);
-    }
+// Scenario: the server only runs standalone sessions. A StockHello from an
+// old stock-compat client is refused before any resource delivery or
+// session assignment.
+void ScenarioStockHelloRefused() {
+    ServerGuard server;
+    StartRunningServer(server, "stock-hello-refused", 8, {});
+    std::vector<std::string> args = BaseConnectorArgs(3);
+    args.insert(args.end(), {"--name", "stock-client", "--stock-hello", "1", "--expect-reject"});
+    ConnectorRun run = ExpectConnectorRejected(server.dir, "stockhello", args, "reason=3");
+    Check(run.output.find("message=stock hello is not supported") != std::string::npos);
+    Check(run.output.find("event=session-accepted") == std::string::npos);
+    StopServer(server);
+    Check(server.output.find("mode=standalone") != std::string::npos);
+    Check(server.output.find("event=stock-hello ") == std::string::npos);
+    Check(server.output.find("event=session-assigned") == std::string::npos);
 }
 
 // Scenario: a disconnected player's actor stays reserved for the grace window
@@ -1194,7 +1182,7 @@ const NamedScenario kSessionScenarios[] = {
     {"write-contract", ScenarioWriteContract},
     {"pending-authorization", ScenarioPendingAuthorization},
     {"malformed-packet", ScenarioMalformedPacketRejected},
-    {"modes-cannot-mix", ScenarioModesCannotMix},
+    {"stock-hello-refused", ScenarioStockHelloRefused},
     {"grace-expiry", ScenarioGraceExpiryAndFreshProcess},
     {"server-query-and-listing", ScenarioServerQueryAndListing},
     {"presence-and-chat", ScenarioPresenceAndChat},

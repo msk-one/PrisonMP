@@ -100,7 +100,7 @@ so a typo stops the server instead of being ignored.
 | `max_players` | `8` | 1-8 |
 | `join_password` | none | required off loopback; 1-64 printable characters, no spaces |
 | `host_key` | none | required off loopback; keep it on the server PC |
-| `mode` | `standalone` | `standalone`; `stock_compat` is for development only |
+| `mode` | `standalone` | `standalone` is the only mode; `stock_compat` is no longer supported and fails at startup |
 | `stock_rpc_policy` | `enforce` | `enforce` drops players who send game messages their role may not; `observe` only logs (loopback only) |
 | `sync_check_seconds` | `15` | desync probe interval, 0-3600, 0 off |
 | `public_listing` | `0` | `1` lists the server on the hub |
