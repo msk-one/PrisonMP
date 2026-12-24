@@ -10,7 +10,7 @@ from source).
 
 1. Unpack the release somewhere it can stay.
 2. Run `install.bat` and choose **h**. It writes `server.conf` with a
-   random join password and host key.
+   random join password.
 3. Run `start-server.bat` and keep the window open. It prints the join
    password.
 4. Forward UDP port 27150 on your router to this PC, or play over a LAN or
@@ -27,6 +27,10 @@ opens the web admin panel ([server-admin.md](server-admin.md)).
 
 - `world=` names a `.prison` save. The package ships a clean Medium prison
   in `worlds/default.prison`. Any save from your game works.
+- A public server (`listen_host` off loopback) needs `world=` for anyone to
+  play on it: every game joins the server's prison and none brings its own.
+  Without it the server starts, logs `event=world-missing` and turns games
+  away.
 - The first player to join loads the world from the server and becomes the
   simulator. Later players load the simulator's live prison.
 - The server checkpoints the live prison every `checkpoint_seconds`
@@ -99,14 +103,13 @@ so a typo stops the server instead of being ignored.
 | `listen_host`, `listen_port` | `127.0.0.1`, `27150` | UDP address to listen on; use `0.0.0.0` for the internet |
 | `max_players` | `8` | 1-8 |
 | `join_password` | none | required off loopback; 1-64 printable characters, no spaces |
-| `host_key` | none | required off loopback; keep it on the server PC |
 | `mode` | `standalone` | `standalone` is the only mode; `stock_compat` is no longer supported and fails at startup |
 | `stock_rpc_policy` | `enforce` | `enforce` drops players who send game messages their role may not; `observe` only logs (loopback only) |
 | `sync_check_seconds` | `15` | desync probe interval, 0-3600, 0 off |
 | `public_listing` | `0` | `1` lists the server on the hub |
 | `master_server` | `hub.prison.mp:27160` | the list server |
 | `address_pending_max`, `address_connects_per_minute`, `address_joins_per_minute`, `session_deadline_seconds` | `16`, `120`, `8`, `120` | what one address may do before it holds a session ([connection limits](#connection-limits)) |
-| `world` | none | the `.prison` the server owns |
+| `world` | none | the `.prison` the server owns; a public server needs it ([the world](#the-world)) |
 | `content_mask` | `0` | DLC content a joiner must enable, a 15-bit mask |
 | `failure_conditions` | `0` | `1` keeps the world's own failure conditions; `0` switches them off and brings a failed prison back |
 | `checkpoint_seconds` | `300` | 0-86400, 0 keeps only console and shutdown checkpoints |
@@ -139,7 +142,7 @@ Leave them alone unless the log tells you otherwise.
 | `address_pending_max` | `16` | 8-64 | open connections without a session: games starting up, downloading mods or back in their own prison |
 | `address_connects_per_minute` | `120` | 30-6000 | connection attempts; a minute's worth may come at once |
 | `address_joins_per_minute` | `8` | 2-600 | joins, each of which sends the resources and the world, or mod files; five minutes' worth (40) may come at once |
-| `session_deadline_seconds` | `120` | 10-3600 | how long a connection may stay without a session; downloading mod files or resources from the server stops the clock |
+| `session_deadline_seconds` | `120` | 10-3600 | how long a connection may stay without a session; downloading mod files or resources from the server stops the clock, and a game that finished loading its mods gets the whole time once more |
 
 `0` turns a limit off. The server prints the values it runs with at start
 (`event=connection-limits`). A handover, or a world load that failed, makes
@@ -164,7 +167,8 @@ event=handshakes-expired count=60 addresses=1 most=ip:5d0c...
   for the other two.
 - `session-deadline`: a connection was dropped because it held no session
   for too long. One of these every two minutes from an address is normal:
-  a game that left for its own prison stays connected and comes back.
+  a game that left for its own prison stays connected and comes back. So
+  does a game that is slow to start; it joins once it is ready.
 - `handshakes-expired`: connection attempts that never finished. Their
   address can be forged, so do not ban on this line alone.
 
@@ -197,9 +201,10 @@ delete the file while the server is stopped when you want a fresh one;
 the next start creates it again.
 
 The server window and the admin panel show the same lines. The log never
-contains secrets, tokens or players' addresses, so it is safe to share when
-asking for help. Games and the launcher log to
-`%LOCALAPPDATA%\PrisonMP\logs`; a game's log (`prisonmp-<pid>.log`) starts
+contains secrets, tokens or players' addresses, but it does have players'
+names, their chat, and the reasons for kicks and bans. When you ask for help
+in public, share the lines around the problem and remove those. Games and
+the launcher log to `%LOCALAPPDATA%\PrisonMP\logs`; a game's log (`prisonmp-<pid>.log`) starts
 every line with the same `ts=`, so the server's and the players' lines sort
 into one timeline. To find things, search for the key, for example
 `event=checkpoint-saved`.
@@ -212,7 +217,7 @@ Windows only for now.
 
 ## Security checklist
 
-- Off loopback the server requires a join password, a host key and
+- Off loopback the server requires a join password and
   `stock_rpc_policy=enforce`, and refuses to start otherwise.
 - Keep the admin panel on `127.0.0.1`; reach it remotely through a VPN or
   an SSH tunnel.

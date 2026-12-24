@@ -588,11 +588,11 @@ int Server::Run() {
     g_interceptServer = this;
     host_->intercept = &Server::InterceptDatagram;
     const uint64_t started = CurrentTimeMs();
-    Logf("event=server-listen host=%s port=%u max-players=%d mode=standalone join-password=%d host-key=%d "
+    Logf("event=server-listen host=%s port=%u max-players=%d mode=standalone join-password=%d "
          "speed=%d sync-check-seconds=%u",
          command_.config.listenHost.c_str(), command_.config.listenPort,
          command_.config.maxPlayers,
-         command_.config.joinPassword.empty() ? 0 : 1, command_.config.hostKey.empty() ? 0 : 1,
+         command_.config.joinPassword.empty() ? 0 : 1,
          serverSpeed_, command_.config.syncCheckSeconds);
     Logf("event=connection-limits address-pending-max=%u address-connects-per-minute=%u address-joins-per-minute=%u "
          "session-deadline-seconds=%u",
@@ -600,6 +600,9 @@ int Server::Run() {
          command_.config.addressLimits.joinsPerMinute, command_.config.sessionDeadlineSeconds);
     if (command_.config.speedControlIgnored) {
         Logf("event=config-ignored key=speed_control reason=speed-is-fixed");
+    }
+    if (command_.config.hostKeyIgnored) {
+        Logf("event=config-ignored key=host_key reason=no-game-hosts");
     }
     if (command_.config.publicListing) {
         listingToken_ = MakeTokenGenerator(0)();
@@ -2543,9 +2546,19 @@ void Server::OnSessionRequest(ClientState& client, const ENetPacket* packet) {
         Reject(client, DisconnectReason::Malformed, "duplicate session request");
         return;
     }
-    // Secrets are never logged; host and password failures read the same.
-    if (!SecretMatches(command_.config.joinPassword, request.joinPassword) ||
-        (request.role == StockRole::Host && !SecretMatches(command_.config.hostKey, request.hostKey))) {
+    // A server with its own world is the only host: every game joins. This
+    // comes before the secrets, so a game that asks to host reads why.
+    if (request.role == StockRole::Host && world_.Loaded()) {
+        Reject(client, DisconnectReason::HostConflict, "this server runs its own world; join it");
+        return;
+    }
+    if (request.role == StockRole::Host && !ListensOnLoopback(command_.config)) {
+        Reject(client, DisconnectReason::PermissionDenied,
+               "no game hosts on this server; its owner must set world= in server.conf");
+        return;
+    }
+    // The password is never logged.
+    if (!SecretMatches(command_.config.joinPassword, request.joinPassword)) {
         Reject(client, DisconnectReason::AuthFailed, ReasonText(DisconnectReason::AuthFailed));
         return;
     }
@@ -2560,11 +2573,6 @@ void Server::OnSessionRequest(ClientState& client, const ENetPacket* packet) {
     if (const BanEntry* ban = bans_.Find(client.identifiers, &bannedIdentifier)) {
         Logf("event=ban-refused transport=%u identifier=%s", id, bannedIdentifier.c_str());
         Reject(client, DisconnectReason::Banned, "banned: " + ban->reason);
-        return;
-    }
-    // A server with its own world is the only host: every game joins.
-    if (request.role == StockRole::Host && world_.Loaded()) {
-        Reject(client, DisconnectReason::HostConflict, "this server runs its own world; join it");
         return;
     }
     if (request.resourceProtocol != kResourceProtocolVersion) {
@@ -2664,6 +2672,10 @@ void Server::OnModsInstalled(ClientState& client, const ENetPacket* packet) {
         return;
     }
     client.modsActive = true;
+    // The game is past its slowest part and joins once its menu is up: it gets
+    // the whole deadline for that. Once per connection, so a stranger gains
+    // one more deadline at most.
+    client.sessionlessSinceMs = CurrentTimeMs();
     Logf("event=mods-active transport=%u set=%s mods=%zu", id, HexDigest(modSetHash_).c_str(), mods_.mods.size());
     if (client.sessionHeldForMods) {
         client.sessionHeldForMods = false;
@@ -3689,6 +3701,9 @@ void Server::RunConsoleLine(const std::string& rawLine) {
 void Server::LogWorld() {
     if (!world_.Loaded()) {
         Logf("event=world source=none");
+        if (!ListensOnLoopback(command_.config)) {
+            Logf("event=world-missing detail=nobody can play here until world= in server.conf names a .prison file");
+        }
         return;
     }
     if (!world_.note.empty()) {

@@ -1,16 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 Multiplayer:
 - PrisonMP now provides the game's network interface itself, so none of the game's online client code is built in a session. A game started without PrisonMP keeps its stock online client.
+- A game that takes more than two minutes to start joins the server. It could end up connected but without a prison until you restarted it.
 - Game messages that arrived just before you left a server are dropped instead of reaching the prison you load next.
 
 Players:
+- `collect-logs.bat` puts the logs of your last sessions and a short description of your setup into one zip on your Desktop, for a problem report. Passwords, keys and addresses are taken out, and nothing is sent.
+- A [troubleshooting page](docs/troubleshooting.md) for the problems first-time players and hosts run into, also in the package's docs folder.
+- `install.bat` and the other scripts work when you start them from a PowerShell 7 window.
 - `mode=host` in prisonmp.ini, `--prisonmp-host` and `--prisonmp-host-key` are no longer supported: every game joins a server with `mode=connect`, as `install.bat` and the launcher already set up. An old file or flag fails with a message that says so, and the game plays stock.
 
 Server owners:
 - `mode=stock_compat` in server.conf and `--mode stock_compat` are no longer supported, and the server stops with an error that says so. Remove the line or set `mode=standalone`.
+- A public server needs `world=` in server.conf for anyone to play on it. The package and server.conf.example set it. Without it the server starts, says so in the log (`event=world-missing`) and refuses games that ask to host.
+- `host_key` in server.conf is no longer used, and a public server no longer asks for it. A server.conf that has the line still works: the server ignores it and says so in the log. You can delete the line.
+- A game that asks to host on a server with a world is told to join it, also when it sends no password. It used to get a password error.
 - Several servers started at once in one folder no longer fail with "malformed secret file": the first one creates each secret file and the others use it.
 
 ## 0.1.0

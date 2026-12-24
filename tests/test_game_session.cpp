@@ -988,14 +988,76 @@ PRISONMP_TEST(game_session_adapter_resource_progress_outside_a_request_arms_noth
     Check(fixture.adapter->Tick(45001));
 }
 
+// The first join survives its connection: a request that has not gone out
+// waits for the next one, and one that has goes out again a few times. Only
+// then does the join fail with the dialog.
 PRISONMP_TEST(game_session_adapter_transport_drop_while_awaiting_normal_mode) {
     AdapterFixture fixture;
+    SessionRequest request;
+    fixture.adapter->OnTransportConnected();
     fixture.adapter->OnBeginManagedJoin();
-    fixture.adapter->OnTransportDropped();
+    for (int round = 0; round < 5; ++round) {
+        fixture.adapter->OnTransportDropped();
+    }
+    for (uint32_t sent = 0; sent <= prisonmp::kFirstJoinRetries; ++sent) {
+        Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+        Check(fixture.adapter->WantsIdleTransport());
+        Check(fixture.calls.roomResults.empty());
+        fixture.adapter->OnTransportConnected();
+        Check(fixture.adapter->PollSessionRequest(request));
+        Check(request.reconnectToken == 0 && request.requestNonce == (sent == 0 ? kNonce1 : kNonce2));
+        Check(!fixture.adapter->PollSessionRequest(request));
+        fixture.adapter->OnTransportDropped();
+    }
     Check(fixture.adapter->Phase() == SessionPhase::Idle);
     Check(fixture.calls.roomResults.size() == 1);
     Check(fixture.calls.resetCalls == 1);
     Check(!fixture.adapter->PollReconnectTransport(500));
+}
+
+// A game that took minutes to start: the server dropped its connection while
+// the game thread was still busy, and the network thread is connected again.
+// The game thread then reads the begin and the old drop, one after the other.
+PRISONMP_TEST(game_session_adapter_late_drop_notice_leaves_the_join_alone) {
+    for (const bool requestSentFirst : {false, true}) {
+        AdapterFixture fixture;
+        fixture.adapter->OnTransportConnected();
+        const uint32_t dropped = fixture.adapter->Transport();
+        fixture.adapter->OnTransportConnected();
+        fixture.adapter->OnBeginManagedJoin();
+        SessionRequest request;
+        if (requestSentFirst) {
+            Check(fixture.adapter->PollSessionRequest(request));
+        }
+        fixture.adapter->OnTransportDropped(dropped);
+        Check(fixture.adapter->Phase() == SessionPhase::AwaitingAccepted);
+        Check(fixture.adapter->PollSessionRequest(request) == !requestSentFirst);
+        Check(request.requestNonce == kNonce1);
+        fixture.adapter->OnSessionAccepted(AcceptedNotice(StockRole::Client, kNonce1, 2, kToken));
+        Check(fixture.adapter->Phase() == SessionPhase::Joined);
+        Check(fixture.calls.resetCalls == 0);
+        Check(fixture.calls.roomResults.size() == 1 && std::get<1>(fixture.calls.roomResults[0]) == 0);
+
+        // The connection the session is on still counts.
+        fixture.adapter->OnTransportDropped(fixture.adapter->Transport());
+        Check(fixture.adapter->PollReconnectTransport(1000));
+    }
+}
+
+// The join is still bounded in time while the server stays away.
+PRISONMP_TEST(game_session_adapter_first_join_without_a_server_times_out) {
+    AdapterFixture fixture;
+    SessionRequest request;
+    fixture.adapter->OnTransportConnected();
+    fixture.adapter->OnBeginManagedJoin();
+    Check(!fixture.adapter->Tick(1000));
+    Check(fixture.adapter->PollSessionRequest(request));
+    fixture.adapter->OnTransportDropped();
+    Check(!fixture.adapter->Tick(16000));
+    Check(fixture.adapter->Tick(16001));
+    fixture.adapter->OnSessionRejected(DisconnectReason::Timeout);
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.roomResults.size() == 1);
 }
 
 PRISONMP_TEST(game_session_adapter_reconnect_drop_while_awaiting_fails_terminal) {
@@ -1986,16 +2048,32 @@ PRISONMP_TEST(game_proxy_enet_calls_stay_on_network_thread) {
 PRISONMP_TEST(game_session_control_transport_dropped_roundtrip) {
     ControlMessage dropped;
     dropped.kind = ControlKind::TransportDropped;
+    dropped.transport = 70000;
     std::vector<uint8_t> encoded;
     Check(EncodeControlMessage(dropped, encoded));
     ControlMessage decoded;
     Check(DecodeControlMessage(encoded.data(), encoded.size(), decoded));
     Check(decoded.kind == ControlKind::TransportDropped);
+    Check(decoded.transport == 70000);
+}
+
+// The server's Timeout only says that the connection held no session for too
+// long. Every other reason answers the join.
+PRISONMP_TEST(game_session_server_timeout_does_not_refuse_the_join) {
+    Check(!prisonmp::RefusesJoin(DisconnectReason::Timeout));
+    for (const DisconnectReason reason : {DisconnectReason::AuthFailed, DisconnectReason::ServerFull, DisconnectReason::Banned,
+                                          DisconnectReason::ModMismatch, DisconnectReason::ServerShutdown}) {
+        Check(prisonmp::RefusesJoin(reason));
+    }
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(source.find("!prisonmp::RefusesJoin(disconnect.reason)") != std::string::npos);
+    Check(source.find("dropped.transport = g_adapter ? g_adapter->Transport() : 0;") != std::string::npos);
+    Check(source.find("g_adapter->OnTransportConnected();") != std::string::npos);
 }
 
 PRISONMP_TEST(game_proxy_transport_drop_runs_on_game_thread) {
     const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
-    const std::string direct = "g_adapter->OnTransportDropped();";
+    const std::string direct = "g_adapter->OnTransportDropped(message.transport);";
     const size_t directAt = source.find(direct);
     Check(directAt != std::string::npos);
     Check(source.find(direct, directAt + 1) == std::string::npos);

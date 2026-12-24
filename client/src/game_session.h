@@ -79,6 +79,10 @@ constexpr uint32_t kAutoReconnectConnectTimeoutMs = 4000;
 constexpr uint64_t kIdleReconnectFirstDelayMs = 1000;
 constexpr uint64_t kIdleReconnectMaxDelayMs = 15000;
 
+// A first join whose connection drops before the server answered goes out
+// again on the next connection, this many times.
+constexpr uint32_t kFirstJoinRetries = 3;
+
 // A game that was in the room and lost its session to something that clears
 // on its own (the server restarted, the link dropped for longer than a
 // reclaim lasts, the reclaim was refused, the room was full for a moment)
@@ -113,6 +117,9 @@ struct ControlMessage {
     SnapshotControl snapshot{};
     // Valid for ControlKind::ApplyJoinerSpeed, 0..kMaxStockGameSpeed.
     int32_t speed = 0;
+    // Valid for ControlKind::TransportDropped: the number of the connection
+    // that dropped (GameSessionAdapter::Transport).
+    uint32_t transport = 0;
 };
 
 constexpr size_t kMaxControlPayloadBytes = 1024;
@@ -183,6 +190,11 @@ bool MaySubmitBeginManagedJoin(bool enetAccepted, bool managerCaptured, bool wor
 // reconnect-with-token-pending never emits the request on a peer whose
 // handshake has not completed.
 bool MaySendSessionTraffic(bool peerPresent, bool enetAccepted);
+
+// False for the server's Timeout: it dropped a connection that held no session
+// for too long, such as that of a game that took minutes to start. The join
+// was not refused and goes out again on the next connection.
+bool RefusesJoin(DisconnectReason reason);
 
 enum class SessionPhase : uint8_t {
     Idle,
@@ -296,6 +308,12 @@ public:
     void OnSessionAccepted(const ControlMessage& notice);
     void OnSessionEnded(const ControlMessage& notice);
     void OnSessionRejected(DisconnectReason reason);
+    // The connection with this number dropped. A game thread that was busy
+    // reads this late, when the game may already ask for its session on the
+    // next connection; that request is not touched.
+    void OnTransportDropped(uint32_t transport);
+    // The same for the latest connection.
+    void OnTransportDropped();
     void OnUserHostingAction();
     void OnUserJoinAction();
     // Returns false when the leave is not the player leaving: a map close
@@ -322,7 +340,9 @@ public:
     // Returns true when a reclaim connect is due: the single test-mode
     // reconnect, or an ordinary joiner's next backed-off attempt.
     bool PollReconnectTransport(uint64_t nowMs);
-    void OnTransportDropped();
+    // Counts this game's connections to the server, on the transport thread.
+    void OnTransportConnected();
+    uint32_t Transport() const;
     // Returns true once when the next join attempt of a rejoin is due. Call
     // it only while the transport is accepted: the delay runs from there.
     // The caller then submits BeginManagedJoin, as for the first join.
@@ -374,6 +394,10 @@ private:
     StockRole role_ = StockRole::Unknown;
     uint32_t nonce_ = 0;
     bool requestDue_ = false;
+    uint32_t transport_ = 0;
+    // The connection the last session request went out on.
+    uint32_t requestTransport_ = 0;
+    uint32_t firstJoinRetries_ = 0;
     bool hostReadyDue_ = false;
     bool leaveDue_ = false;
     SessionEnded leave_;

@@ -15,7 +15,7 @@ If you move this folder, run "PrisonMP Launcher.exe" again.
 
 Host (runs the server and the world)
 1. Run install.bat and choose h. This creates server.conf with a join
-   password and a host key, and points your game at your server.
+   password and points your game at your server.
 2. Run start-server.bat and keep that window open. It prints the password.
 3. Forward UDP port 27150 on your router to this PC (or use a LAN or VPN).
 4. To appear in the server list, set public_listing=1 in server.conf and
@@ -71,6 +71,7 @@ In game
   prison now) in the server window.
 
 Docs (the docs folder)
+- troubleshooting.md: what to do when something does not work.
 - hosting.md: worlds and checkpoints, console commands and every
   server.conf setting.
 - server-admin.md: admins, permissions, kicks, bans and the admin panel.
@@ -80,6 +81,14 @@ Docs (the docs folder)
   SECURITY.md says how to report a vulnerability.
 - resource-guide.md and resource-api.md: writing your own resources.
 
+Something not working?
+- docs\troubleshooting.md has the usual causes: Windows and antivirus
+  warnings, the game build, Join doing nothing, servers that do not answer,
+  port forwarding.
+- To report a problem, run collect-logs.bat. It puts one zip with your last
+  logs on your Desktop, without passwords, keys or addresses, and sends
+  nothing. Attach it at https://github.com/msk-one/PrisonMP/issues
+
 Play stock again: close the game and run uninstall.bat. It restores the
 game files, removes prisonmp.ini, turns off prisonmp:// links and puts
 back any of your own mods a crashed session left set aside.
@@ -88,6 +97,5 @@ Notes
 - The programs are not code signed, so Windows may warn when you start them
   (More info, then Run anyway). SHA256SUMS in the release has the checksums
   of the zips.
-- The host key in server.conf only belongs on the host's PC. Never share it.
 - Logs: the server's are in the logs folder here, the game's and the
   launcher's in %LOCALAPPDATA%\PrisonMP\logs.

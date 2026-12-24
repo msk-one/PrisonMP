@@ -1,5 +1,9 @@
 # PrisonMP documentation
 
+## Players
+
+- [Troubleshooting](troubleshooting.md): Windows warnings, the antivirus, the game build, joining, port forwarding, uninstalling, reporting a problem
+
 ## Server owners
 
 - [Hosting a server](hosting.md): setup, worlds and checkpoints, console, the full `server.conf` reference

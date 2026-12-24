@@ -1053,7 +1053,7 @@ void DispatchControlMessage(const prisonmp::ControlMessage& message) {
         }
         break;
     case prisonmp::ControlKind::TransportDropped:
-        g_adapter->OnTransportDropped();
+        g_adapter->OnTransportDropped(message.transport);
         break;
     case prisonmp::ControlKind::ApplyJoinerSpeed:
         // Same stock callback RPC96 reaches on the authority (bound at the
@@ -2797,7 +2797,11 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 g_serverMessage = disconnect.message;
             }
             const auto phase = g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle;
-            if (phase == prisonmp::SessionPhase::AwaitingAccepted) {
+            if (phase == prisonmp::SessionPhase::AwaitingAccepted && !prisonmp::RefusesJoin(disconnect.reason)) {
+                // The connection drops next, and the adapter asks again on
+                // the new one.
+                Postf("event=session-request-kept reason=%u", static_cast<uint16_t>(disconnect.reason));
+            } else if (phase == prisonmp::SessionPhase::AwaitingAccepted) {
                 prisonmp::ControlMessage control;
                 control.kind = prisonmp::ControlKind::SessionRejected;
                 control.reason = disconnect.reason;
@@ -2926,6 +2930,9 @@ void RunEnetClient() {
             switch (event.type) {
             case ENET_EVENT_TYPE_CONNECT: {
                 Postf("event=enet-transport-connect");
+                if (g_adapter) {
+                    g_adapter->OnTransportConnected();
+                }
                 prisonmp::game_mods::OnTransportConnected();
                 enet_peer_timeout(event.peer, 0, 0, 0);
                 g_gameplayStream = prisonmp::StreamDigest{};
@@ -2966,6 +2973,7 @@ void RunEnetClient() {
                 {
                     prisonmp::ControlMessage dropped;
                     dropped.kind = prisonmp::ControlKind::TransportDropped;
+                    dropped.transport = g_adapter ? g_adapter->Transport() : 0;
                     SubmitControlMessage(dropped);
                 }
                 break;
@@ -2988,6 +2996,7 @@ void RunEnetClient() {
                 Postf("event=reconnect-failed");
                 prisonmp::ControlMessage dropped;
                 dropped.kind = prisonmp::ControlKind::TransportDropped;
+                dropped.transport = g_adapter->Transport();
                 SubmitControlMessage(dropped);
             }
         }

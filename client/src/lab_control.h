@@ -5,7 +5,8 @@
 // Lab control for development (Windows only, off unless the game starts with
 // PRISONMP_LAB_CONTROL=1 in its environment). The proxy then reads commands
 // from %LOCALAPPDATA%\PrisonMP\lab\<pid>.txt (the file is removed once
-// read), one per line:
+// read, and stays for the next poll while another program holds it), one per
+// line:
 //   capture NAME   saves the next presented frame, overlays included, as
 //                  lab\captures\NAME.png (NAME: letters, digits, '_', '-')
 //   click X Y      clicks the resource UI at game client pixel X, Y as the

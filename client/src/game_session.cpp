@@ -329,6 +329,7 @@ bool EncodeControlMessage(const ControlMessage& message, std::vector<uint8_t>& o
     case ControlKind::ConfirmSpeed:
         break;
     case ControlKind::TransportDropped:
+        PutU32(out, message.transport);
         break;
     case ControlKind::ApplyJoinerSpeed:
         if (message.speed < 0 || message.speed > kMaxStockGameSpeed) {
@@ -382,6 +383,9 @@ bool DecodeControlMessage(const uint8_t* data, size_t size, ControlMessage& out)
     case ControlKind::ConfirmSpeed:
         break;
     case ControlKind::TransportDropped:
+        if (!cursor.U32(decoded.transport)) {
+            return false;
+        }
         break;
     case ControlKind::ApplyJoinerSpeed: {
         uint32_t speed = 0;
@@ -542,6 +546,8 @@ ForwardingDecision DecideStockForwarding(StockRole role, uint16_t actor, uint64_
     return ForwardingDecision::Forward;
 }
 
+bool RefusesJoin(DisconnectReason reason) { return reason != DisconnectReason::Timeout; }
+
 bool AdmitsRoomTraffic(SessionPhase phase) { return phase != SessionPhase::Idle; }
 
 bool ReconnectTestSchedule::Arm(uint64_t nowMs) {
@@ -616,6 +622,7 @@ GameSessionAdapter::Action GameSessionAdapter::EnterAwaitingLocked(StockRole rol
     role_ = role;
     nonce_ = nonceGen_();
     requestDue_ = true;
+    firstJoinRetries_ = 0;
     hostReadyDue_ = false;
     awaitingDeadlineArmed_ = false;
     timeoutFired_ = false;
@@ -907,6 +914,7 @@ bool GameSessionAdapter::PollSessionRequest(SessionRequest& out) {
         return false;
     }
     requestDue_ = false;
+    requestTransport_ = transport_;
     out = SessionRequest{};
     out.role = role_;
     out.requestNonce = nonce_;
@@ -974,13 +982,42 @@ bool GameSessionAdapter::PollReconnectTransport(uint64_t nowMs) {
     return true;
 }
 
+void GameSessionAdapter::OnTransportConnected() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    ++transport_;
+}
+
+uint32_t GameSessionAdapter::Transport() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return transport_;
+}
+
 void GameSessionAdapter::OnTransportDropped() {
+    OnTransportDropped(Transport());
+}
+
+void GameSessionAdapter::OnTransportDropped(uint32_t transport) {
     Action action;
     DisconnectReason reason = DisconnectReason::Timeout;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (!requestDue_ && requestTransport_ > transport) {
+            return;
+        }
         leaveDue_ = false;
         if (phase_ != SessionPhase::AwaitingAccepted && phase_ != SessionPhase::Joined) {
+            return;
+        }
+        const bool firstJoin = phase_ == SessionPhase::AwaitingAccepted && role_ == StockRole::Client && !inRoom_ &&
+                               runtime_.Identity().reconnectToken == 0;
+        if (firstJoin && requestDue_) {
+            // Still to go out, on the next connection.
+            return;
+        }
+        if (firstJoin && firstJoinRetries_ < kFirstJoinRetries) {
+            ++firstJoinRetries_;
+            nonce_ = nonceGen_();
+            requestDue_ = true;
             return;
         }
         bool reclaim = false;

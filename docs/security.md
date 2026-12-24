@@ -16,8 +16,8 @@ privately as described in [SECURITY.md](../SECURITY.md).
 7. Logs and crash dumps to whoever they are shared with.
 
 The server listens on `127.0.0.1` unless configured otherwise. Off
-loopback it refuses to start without a join password, a host key and
-`stock_rpc_policy=enforce`.
+loopback it refuses to start without a join password and
+`stock_rpc_policy=enforce`, and it takes no game as the host.
 
 ## Controls in place
 
@@ -25,7 +25,7 @@ loopback it refuses to start without a join password, a host key and
 |---|---|
 | Malformed or oversized packets | 64 KiB packet cap, per-type channel checks, nothing accepted before Hello, server-only messages refused from clients, one canonical encoding per message checked by seeded fuzzing. |
 | Connecting | Per address: at most 16 connections without a session, 120 connection attempts a minute and 8 joins a minute (40 at once). A connection without a session is dropped after 120 s, an unfinished handshake after about 5 s. Players in a session never count, and the rejoins a handover asks for are free. Defaults, see [hosting.md](hosting.md#connection-limits). |
-| Joining | Join password and host key compared in constant time and never logged. Bans checked before any resource is sent, `ip:` bans as soon as a connection is made. |
+| Joining | Join password compared in constant time and never logged. Bans checked before any resource is sent, `ip:` bans as soon as a connection is made. |
 | Identity | `license:` ids from a per-PC key the game proves without sending, different on every server. `steam:` ids are claimed, so never grant rights to them. |
 | Game messages | Unregistered message ids are rejected. Per-message size bounds and role rules (what a non-simulating game may send) are enforced by default. |
 | Floods | Token buckets per player for game messages (simulator 1000/s and 2 MiB/s, others 300/s and 256 KiB/s), chat and script events; queued data capped. |
