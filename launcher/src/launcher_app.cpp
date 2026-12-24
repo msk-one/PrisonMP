@@ -88,10 +88,12 @@ struct Session {
     Platform& platform;
     Log log;
     bool dryRun = false;
+    // No windows: the caller reads the exit code and the log.
+    bool quiet = false;
 
     int Fail(const std::string& message) {
         log("event=launcher-error message=%s", message.c_str());
-        if (!dryRun) {
+        if (!dryRun && !quiet) {
             platform.ShowError(message);
         }
         return 1;
@@ -299,6 +301,7 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
     session.log("event=launcher-start version=%s protocol=%u", kVersion, static_cast<unsigned>(kProtocolVersion));
     for (const auto& arg : args) {
         session.dryRun = session.dryRun || arg == "--dry-run";
+        session.quiet = session.quiet || arg == "--quiet";
     }
     fs::path gameDir;
     std::string uri;
@@ -306,8 +309,10 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
     bool unregister = false;
     bool uninstall = false;
     for (size_t i = 0; i < args.size(); ++i) {
-        if (args[i] == "--dry-run") {
+        if (args[i] == "--dry-run" || args[i] == "--quiet") {
             continue;
+        } else if (args[i] == "--game-running") {
+            return platform.GameRunning() ? 2 : 0;
         } else if (args[i] == "--register") {
             registerOnly = true;
         } else if (args[i] == "--unregister") {
@@ -337,6 +342,10 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
                 return session.Fail(problem);
             }
             session.log("event=stock-restored path=%s", dir.u8string().c_str());
+            std::error_code error;
+            if (!fs::remove(dir / "prisonmp.ini", error) && error) {
+                return session.Fail("Could not remove prisonmp.ini from the game folder: " + error.message());
+            }
         }
         if (platform.GameRunning()) {
             session.log("event=mods-restore-skipped reason=game-running");
@@ -351,7 +360,7 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
             fs::remove_all(platform.DataDir() / folder, error);
         }
         session.log("event=nui-removed");
-        if (!session.dryRun) {
+        if (!session.dryRun && !session.quiet) {
             platform.ShowInfo("PrisonMP is removed: the stock game files are back and prisonmp:// links are off.");
         }
         return 0;
@@ -385,7 +394,7 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
             bundled.empty() ? "absent" : EnsureNui(BundledNui(bundled), platform.DataDir() / "nui", nuiError);
         session.log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
         const bool nuiOn = nui == "installed" || nui == "up-to-date" || nui == "earlier";
-        if (!session.dryRun) {
+        if (!session.dryRun && !session.quiet) {
             platform.ShowInfo(std::string("PrisonMP ") + kVersion + " is ready. Pick a server on hub.prison.mp and press Join.\n\n" +
                               (nuiOn             ? std::string("HTML pages (NUI) are on.")
                                : nui == "failed" ? "HTML pages (NUI) could not be set up (" + nuiError +

@@ -4,6 +4,8 @@
 //   PrisonMP Launcher.exe prisonmp://H:P    join H:P (what the browser runs)
 //   --register | --unregister | --uninstall (restore stock DLL, unregister)
 //   --game-dir DIR   use and remember this game folder
+//   --game-running   exit code 2 while Prison Architect runs, else 0
+//   --quiet          no windows, only the exit code and the log
 //   --dry-run        everything except starting the game (for checks)
 
 #include <windows.h>
