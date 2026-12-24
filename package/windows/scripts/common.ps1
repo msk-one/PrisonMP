@@ -1,5 +1,9 @@
 # Shared helpers for the PrisonMP scripts. Dot-sourced, not run directly.
 
+# Started from a PowerShell 7 window, Windows PowerShell inherits a path to
+# modules it cannot load and then misses commands such as Get-FileHash.
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
+
 $ExpectedGameSha256 = 'cc460fc435f2af4b1165f32cadde62b7943890ec8c9b2994e9f120830b2de1d9'
 $StockPopsSha256 = '62c36635244f50e983be91b313a21f3dd51a406e5cb8e9d5782c76957265ab1b'
 $PackageRoot = Split-Path -Parent $PSScriptRoot

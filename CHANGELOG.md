@@ -9,6 +9,7 @@ Multiplayer:
 Players:
 - `collect-logs.bat` puts the logs of your last sessions and a short description of your setup into one zip on your Desktop, for a problem report. Passwords, keys and addresses are taken out, and nothing is sent.
 - A [troubleshooting page](docs/troubleshooting.md) for the problems first-time players and hosts run into, also in the package's docs folder.
+- `install.bat` and the other scripts work when you start them from a PowerShell 7 window.
 - `mode=host` in prisonmp.ini, `--prisonmp-host` and `--prisonmp-host-key` are no longer supported: every game joins a server with `mode=connect`, as `install.bat` and the launcher already set up. An old file or flag fails with a message that says so, and the game plays stock.
 
 Server owners:

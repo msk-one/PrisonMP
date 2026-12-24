@@ -389,7 +389,7 @@ void ScenarioPublicServerTakesNoHost() {
         std::ofstream config(server.configPath, std::ios::app);
         config << "join_password=letmein-7731\n";
     }
-    LaunchServer(server, {"--listen-host", "0x7f.0.0.1"});
+    LaunchServer(server, {"--listen-host", "LOCALHOST"});
     Check(prisonmp::test::WaitForFileContent(server.logPath, "event=server-listen", 8000));
     ExpectServerLog(server, "event=world-missing", 5000);
     std::vector<std::string> host = BaseConnectorArgs(3);
