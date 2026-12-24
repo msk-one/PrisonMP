@@ -19,9 +19,7 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "Host",
     "Leave",
     "QueuedSend",
-    "PhotonSend",
     "CustomEvent",
-    "ReceiveDispatch",
     "TypedDispatch",
     "SaveCompressSend",
     "SaveChunkCount",
@@ -35,23 +33,14 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "GameSpeedCallback",
     "SaveAck",
     "ProcessingStarted",
-    // Reports the server-assigned actor as the stock local player number.
-    "LocalPlayerNumber",
-    // Runs a session reset requested during stock event dispatch only after
-    // the outermost interface service call returns.
-    "InterfaceService",
-    // Reports one shared non-empty room view to the stock RPC1 codec.
-    "RoomView",
     // Stock manager Start's DirectoryData and save queue blocks; the joiner
     // replays both.
     "ManagerStartDirectoryQueue",
     "ManagerStartSaveQueue",
     "ManagerConstructor",
-    "RawRoomStart",
-    "RawRoomJoin",
-    "RawSetPlayerName",
-    // Refused in a PrisonMP session: the stock Photon worker is never built.
-    "InterfaceWorkerInit",
+    // A PrisonMP session builds its own network interface in the buffer the
+    // manager hands this constructor.
+    "InterfaceConstructor",
     // Observed (hook calls the original): reports the stock desync cause.
     "SynchronisationError",
     // Read-only layout pin for the sampled object count (never called).
@@ -65,7 +54,7 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "CloseMap",
     "DebugLog",
     "RpcStringConstructorCall",
-    // Frees each send payload the transport worker is handed.
+    // Frees each send payload the interface is handed.
     "GameStringDestroy",
     // Fixed game speed: the authority check hook and the four speed
     // control call sites it answers false for, and the clock window build

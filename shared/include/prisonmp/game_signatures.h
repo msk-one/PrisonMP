@@ -12,9 +12,7 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     {"Host", 0x3C42F0u, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B D9 49 8B C1 48 81 C1 E0 03 00 00 49 8B F0 48 8B FA 49 3B C9 74 0F 49 83 C9 FF 45 33 C0 48 8B D0 E8 ? ? ? ? 48 8D 8B 00 04 00 00 48 3B CF"},
     {"Leave", 0x3C4380u, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 48 8B 01 41 0F B6 D8 0F B6 EA 48 8B F9 FF 50 38 C6 87 20 04 00 00 00 0F B6 F0 84 DB 74 1A E8 ? ? ? ? 48 8B 0D ? ? ? ? B2 01"},
     {"QueuedSend", 0x133F90u, "4C 89 4C 24 20 89 54 24 10 53 56 57 48 81 EC E0 00 00 00 48 C7 44 24 30 FE FF FF FF 49 8B D9 49 8B F0 48 8B F9 48 83 B9 88 00 00 00 00 74 38 89 94 24 00 01 00 00 48 8B 89 88 00 00 00 48 85 C9"},
-    {"PhotonSend", 0x12F930u, "4C 89 4C 24 20 89 54 24 10 55 56 57 41 56 41 57 48 81 EC 70 01 00 00 48 C7 44 24 60 FE FF FF FF 48 89 9C 24 B0 01 00 00 49 8B F9 4D 8B F0 44 8B FA 48 8B E9 FF 15 ? ? ? ? 39 85 80 00 00 00"},
     {"CustomEvent", 0x131430u, "48 8B C4 56 57 41 56 48 83 EC 70 48 C7 40 98 FE FF FF FF 48 89 58 10 48 89 68 18 49 8B D9 41 0F B6 F8 8B F2 48 8B E9 49 8B C9 E8 ? ? ? ? 4C 8B F0 48 8B CB E8 ? ? ? ? 3C 62 75 17"},
-    {"ReceiveDispatch", 0x126D00u, "4C 89 4C 24 20 44 89 44 24 18 89 54 24 10 53 55 56 57 41 56 48 81 EC E0 00 00 00 48 C7 44 24 50 FE FF FF FF 49 8B F1 41 8B E8 8B FA 4C 8B F1 FF 15 ? ? ? ? 41 39 46 68 0F 84 ? ? ? ?"},
     {"TypedDispatch", 0x127750u, "4C 89 44 24 18 89 54 24 10 53 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 49 8B D8 48 8B 49 38 48 85 C9 75 06 E8 ? ? ? ? CC 48 8B 01 48 8D 54 24 48 FF 50 10 90 4C 8B 43 18 49 83 F8 10 72 0E"},
     {"SaveCompressSend", 0x3E57E0u, "48 8B C4 4C 89 40 18 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC A0 00 00 00 48 C7 45 F7 FE FF FF FF 48 89 58 08 4D 8B F0 4C 8B E9 45 8B 20 41 8B D4 48 8D 0D ? ? ? ?"},
     {"SaveChunkCount", 0x3E5DB0u, "48 8B C4 48 89 58 10 48 89 68 18 48 89 70 20 57 48 83 EC 50 48 8B F1 44 89 81 4C 02 00 00 33 C9 0F 57 C0 48 89 48 D8 41 8B E9 48 89 48 E0 48 89 48 E8 8D 79 01 48 C7 86 44 02 00 00 01 00 00 00"},
@@ -45,12 +43,6 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     {"SaveDecompressContinuation", 0x3E6290u, "48 8B C4 55 48 8D 68 A1 48 81 EC 90 00 00 00 48 C7 45 E7 FE FF FF FF 48 89 58 08 48 89 78 18 48 8B DA 33 FF 89 7D 6F E8 84 F2 FF FF"},
     {"SaveAck", 0x3E5D80u, "3B 91 78 02 00 00 75 0F C7 81 7C 02 00 00 00 00 00 00 E9 ? ? ? ? C3 CC CC CC CC CC CC CC CC C7 81 44 02 00 00 01 00 00 00 C3 CC CC CC CC CC 48 8B C4 48 89 58 10 48 89 68 18 48 89 70 20 57"},
     {"ProcessingStarted", 0x3E5DA0u, "C7 81 44 02 00 00 01 00 00 00 C3 CC CC CC CC CC 48 8B C4 48 89 58 10 48 89 68 18 48 89 70 20 57 48 83 EC 50 48 8B F1 44 89 81 4C 02 00 00 33 C9 0F 57 C0 48 89 48 D8 41 8B E9 48 89 48 E0"},
-    // Photon interface local player number (vtable+0x58 of the interface
-    // built at 0x1257C0): in-room byte [this+0x124] ? [this+0x128] : -1.
-    // Stock authority (manager vtable+0x38, 0x3C3FC0) is "single-player, or
-    // this == 1". Standalone suppresses the room join, so the proxy reports
-    // the server-assigned actor once forwarding is bound.
-    {"LocalPlayerNumber", 0x126130u, "80 B9 24 01 00 00 00 74 07 8B 81 28 01 00 00 C3 83 C8 FF C3"},
     // Manager vtable+0x58 thunk to interface vtable+0x88, which returns the
     // room view at [this+0x150]+0x28 (three std::strings). Consumed only by
     // the RPC1 save-count codec (host 0x3E57E0, joiner 0x3E5DB0), which
@@ -63,7 +55,6 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // if !+0x7C0 { MessageQueue start (0x15F7A0) on +0x540; +0x750 = 1;
     // +0x7C0 = 1 }. Standalone joiners skip Start, so the proxy replays it.
     {"ManagerStartSaveQueue", 0x3C3DF0u, "80 BF C0 07 00 00 00 75 1A 48 8D 8F 40 05 00 00 E8 ? ? ? ? C6 87 50 07 00 00 01 C6 87 C0 07 00 00 01"},
-    {"RoomView", 0x3C4030u, "48 8B 49 10 48 8B 01 48 FF A0 88 00 00 00 CC CC 48 8B 49 10 48 8B 01 48 FF A0 80 00 00 00 CC CC 80 B9 21 04 00 00 00 0F 94 C0 C3"},
     // Stock close-map routine ("CLOSING MAP..."). The pattern runs through its
     // network Leave call, so the Leave return address is CloseMap + 0x7E.
     {"CloseMap", 0x1844D0u, "40 53 48 83 EC 40 48 8B D9 84 D2 74 71 48 8B 89 78 0F 00 00 48 8B 01 FF 50 40 84 C0 74 4B 41 B8 12 00 00 00 48 C7 44 24 38 0F 00 00 00 48 8D 15 ? ? ? ? 48 C7 44 24 30 00 00 00 00 48 8D 4C 24 20 C6 44 24 20 00 E8 ? ? ? ? 4C 8B 44 24 38 49 83 F8 10 72 12 48 8B 54 24 20 48 8D 4C 24 20 49 FF C0 E8 ? ? ? ? 48 8B 8B 78 0F 00 00 45 33 C0 33 D2 48 8B 01 FF 90 90 00 00 00"},
@@ -73,17 +64,10 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // SHA-256 CC460FC435F2AF4B1165F32CADDE62B7943890EC8C9B2994E9F120830B2DE1D9 and
     // uniqueness-proven by tools/verify_signatures.py.
     {"ManagerConstructor", 0x3C18D0u, "48 89 4C 24 08 55 56 57 41 56 41 57 48 8D AC 24 40 EF FF FF B8 C0 11 00 00 E8 ? ? ? ? 48 2B E0 48 C7 45 30 FE FF FF FF 48 89 9C 24 00 12 00 00 48 8B F1 48 8D 05 ? ? ? ? 48 89 01 C6 41 08 00 80 3D ? ? ? ? 00 74 1C"},
-    {"RawRoomStart", 0x126A30u, "48 8B C1 48 8B 89 18 01 00 00 48 85 C9 74 17 44 88 80 25 01 00 00 4C 8B 11 0F B6 44 24 28 88 44 24 28 49 FF 62 30 C3"},
-    {"RawRoomJoin", 0x126A60u, "48 8B 89 18 01 00 00 48 85 C9 74 07 48 8B 01 48 FF 60 38 C3"},
     {"RoomJoinCallback", 0x3C4470u, "48 8B C4 55 57 41 56 48 8D 68 A1 48 81 EC 00 01 00 00 48 C7 45 3F FE FF FF FF 48 89 58 08 48 89 70 18 48 8B FA 48 8B D9 45 33 F6 44 89 75 6F 44 39 32 75 09 C6 81 24 04 00 00 01 EB 1C"},
     {"RoomStartCallback", 0x3C4720u, "48 8B C4 55 57 41 56 48 8D 68 A1 48 81 EC F0 00 00 00 48 C7 45 37 FE FF FF FF 48 89 58 10 48 89 70 18 48 8B FA 48 8B D9 45 33 F6 44 89 75 67 0F B6 91 23 04 00 00 E8 ? ? ? ? 44 39 37 0F 84 ? ? ? ?"},
-    {"RawSetPlayerName", 0x126AC0u, "48 8B 89 18 01 00 00 48 85 C9 74 07 48 8B 01 48 FF 60 50 C3"},
     {"GameSpeedCallback", 0x3CA970u, "48 8B 05 ? ? ? ? 66 41 0F 6E C0 0F 5B C0 48 8B 88 98 01 00 00 F3 0F 11 81 88 00 00 00 C3"},
     {"ManagerReset", 0x3C3E30u, "48 89 5C 24 08 57 48 83 EC 20 80 B9 C0 07 00 00 00 48 8B F9 74 1F 48 81 C1 40 05 00 00 E8 ? ? ? ? 48 8D 8F 40 05 00 00 E8 ? ? ? ? C6 87 C0 07 00 00 00 48 8D 8F C8 01 00 00 E8 ? ? ? ? 48 8B 4F 10 48 8B 01 FF 50 30"},
-    // Interface vtable method (vtable entry at 0xAB46B8, beside LocalPlayerNumber
-    // 0x126130): the service loop that dispatches received stock events. It
-    // reads [this+0x118] after dispatching; ManagerReset clears it.
-    {"InterfaceService", 0x125E20u, "40 55 56 57 41 56 41 57 48 81 EC 80 00 00 00 48 C7 44 24 20 FE FF FF FF 48 89 9C 24 B8 00 00 00 4C 8B F1 48 83 B9 18 01 00 00 00 0F 84"},
     // Stock SynchronisationError(this, const std::string* cause): the object
     // and room identity checks call it before the client leaves the session.
     {"SynchronisationError", 0x3CF270u, "48 8B C4 55 48 8D 68 A1 48 81 EC 90 00 00 00 48 C7 45 E7 FE FF FF FF 48 89 58 10 48 89 70 18 48 89 78 20 48 8B FA 48 8B D9 33 F6 89 75 67 4C 8D 81 00 04 00 00 E8 ? ? ? ? 48 8B 03 41 B0 01"},
@@ -154,14 +138,14 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // continue_game.json) only when it says yes, and restarts the timer
     // either way; the "autosaving" caption (0x1879AF) asks it too.
     {"CanAutosave", 0x18CDE0u, "40 53 48 83 EC 20 48 8B D9 48 8B 89 98 01 00 00 48 85 C9 75 08 32 C0 48 83 C4 20 5B C3 48 81 C1 08 42 00 00 48 8B 01 FF 50 40 84 C0 75 E7 48 8B 83 90 01 00 00 48 85 C0 74 09 83 B8 D0 00 00 00 00 75 D2 E8 ? ? ? ? 83 F8 FF 75 C8"},
-    // Interface worker allocator (PhotonInterfaceNew vtable slot 4): the only
-    // code that creates the stock Photon interface thread and its online
-    // client. A PrisonMP game refuses it and runs its own transport worker.
-    {"InterfaceWorkerInit", 0x125CD0u, "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B DA 48 8B F9 B9 A8 01 00 00 E8 ? ? ? ? 48 89 44 24 40 48 8D 57 08 33 F6 48 85 FF 48 0F 44 D6 48 8B C8 E8 ? ? ? ? 90 48 89 87 18 01 00 00 4C 8B 00 48 8B D3 48 8B C8 41 FF 50 08 48 8B 97 58 01 00 00 48 89 B7 58 01 00 00 48 8B 8F 18 01 00 00 48 8B 01 48 8B 5C 24 48 48 8B 74 24 50 48 83 C4 30 5F 48 FF 60 58"},
+    // PhotonInterfaceNew's constructor, called by the network manager's
+    // constructor (0x3C192F) on the 0x370 bytes it allocated. A PrisonMP game
+    // builds its own interface in that buffer instead.
+    {"InterfaceConstructor", 0x1257C0u, "4C 8B DC 49 89 4B 08 57 48 83 EC 50 49 C7 43 C8 FE FF FF FF 49 89 5B 18 49 89 73 20 48 8B F9 48 8D 05 ? ? ? ? 48 89 01 48 8D 05 ? ? ? ? 48 89 41 08 49 C7 43 E8 0F 00 00 00 33 F6"},
     // The game's std::string destructor (frees the heap buffer through the
     // sized delete at +0x19, then resets to the empty inline state). Strings
-    // passed by value are destroyed by the callee, so PrisonMP's transport
-    // worker frees each send payload it is handed with the game's own code.
+    // passed by value are destroyed by the callee, so PrisonMP's interface
+    // frees each send payload it is handed with the game's own code.
     {"GameStringDestroy", 0xED220u, "40 53 48 83 EC 20 4C 8B 41 18 48 8B D9 49 83 F8 10 72 0B 48 8B 11 49 FF C0 E8 ? ? ? ? 48 C7 43 18 0F 00 00 00 48 83 7B 18 10 48 C7 43 10 00 00 00 00 72 0C 48 8B 03 C6 00 00 48 83 C4 20 5B C3 C6 03 00 48 83 C4 20 5B C3"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,

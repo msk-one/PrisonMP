@@ -130,14 +130,8 @@ bool ValidateSessionAccept(StockRole pendingRole, uint32_t pendingNonce, const C
 // Validates a server HelloAccepted for the standalone receive path. Rejects
 // wrong protocol version, wrong build, and a zero client id without falsely
 // accepting; a rejected hello never sets the accepted flag or adopts a client
-// id. Used by the standalone branch only; the legacy stock-compat path keeps
-// its own behavior.
+// id.
 bool ValidateStandaloneHelloAccepted(const HelloAccepted& accepted);
-
-// True only for the actual queue-thread PhotonSend entry: each queued stock
-// send produces both a game-thread and a queue-thread hook entry, and only
-// the queue-thread entry evidences real dispatch (the drain gate).
-bool IsQueueThreadPhotonSend(uint32_t expectedThreadId, uint32_t currentThreadId);
 
 // Stock authority is "single-player, or local Photon actor == 1" and the
 // local actor getter returns -1 unless the (suppressed) stock room join ran.
@@ -211,19 +205,21 @@ enum class StockLeaveSource : uint8_t {
 bool MaySendChat(bool peerPresent, bool enetAccepted, SessionPhase phase, uint64_t sessionId);
 
 enum class ForwardingDecision : uint8_t {
-    Forward,      // forward the stock event over PrisonMP and suppress stock
-    StockFallback // call the original stock path
+    Forward,  // send the stock event to the server
+    Drop      // not in a session yet (or any more): the event goes nowhere
 };
 
-// Stock-event forwarding readiness. Standalone modes require the server-
-// assigned identity (validated SessionAccepted: role, actor 1..8, nonzero
-// session), an accepted ENet handshake, and the joined phase reached only
-// after the stock room callback - never legacy StockHello, never a fixed
-// actor. Legacy stock_compat keeps its StockHello requirement and ignores
-// standalone identity. Anything missing fails closed to StockFallback.
-ForwardingDecision DecideStockForwarding(bool standaloneMode, StockRole role, uint16_t actor,
-                                         uint64_t sessionId, bool enetAccepted, SessionPhase phase,
-                                         bool legacyHelloSent);
+// Stock-event forwarding readiness: the server-assigned identity (validated
+// SessionAccepted: role, actor 1..8, nonzero session), an accepted ENet
+// handshake, and the joined phase reached only after the stock room
+// callback, never a fixed actor. Anything missing fails closed to Drop.
+ForwardingDecision DecideStockForwarding(StockRole role, uint16_t actor, uint64_t sessionId, bool enetAccepted,
+                                         SessionPhase phase);
+
+// Stock events from the room reach the game only while it has a session
+// (joining, joined or about to rejoin it). Once the player has left, for
+// example by loading their own prison, they would land in that prison.
+bool AdmitsRoomTraffic(SessionPhase phase);
 
 // Exactly-one test-controlled reconnect: armed once after the accepted room
 // callback; PollDue returns true a single time when the short delay elapses.

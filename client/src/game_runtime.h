@@ -11,7 +11,6 @@ namespace prisonmp {
 
 enum class StandaloneMode : uint8_t {
     None = 0,
-    StockCompat = 1,
     Host = 2,
     Connect = 3,
 };

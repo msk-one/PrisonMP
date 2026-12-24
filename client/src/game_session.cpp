@@ -532,10 +532,6 @@ bool MaySendChat(bool peerPresent, bool enetAccepted, SessionPhase phase, uint64
     return MaySendSessionTraffic(peerPresent, enetAccepted) && phase == SessionPhase::Joined && sessionId != 0;
 }
 
-bool IsQueueThreadPhotonSend(uint32_t expectedThreadId, uint32_t currentThreadId) {
-    return expectedThreadId == currentThreadId;
-}
-
 int32_t StandaloneLocalPlayerNumber(bool forwardingBound, uint16_t actorId, bool authority,
                                     int32_t stockValue) {
     if (!forwardingBound || actorId == 0 || actorId > kMaxActorId) {
@@ -560,23 +556,21 @@ bool ShouldStartJoinerQueue(StockRole role, bool queueStarted) {
     return role == StockRole::Client && !queueStarted;
 }
 
-ForwardingDecision DecideStockForwarding(bool standaloneMode, StockRole role, uint16_t actor,
-                                         uint64_t sessionId, bool enetAccepted, SessionPhase phase,
-                                         bool legacyHelloSent) {
-    if (!standaloneMode) {
-        return legacyHelloSent ? ForwardingDecision::Forward : ForwardingDecision::StockFallback;
-    }
+ForwardingDecision DecideStockForwarding(StockRole role, uint16_t actor, uint64_t sessionId, bool enetAccepted,
+                                         SessionPhase phase) {
     if (role != StockRole::Host && role != StockRole::Client) {
-        return ForwardingDecision::StockFallback;
+        return ForwardingDecision::Drop;
     }
     if (actor == 0 || actor > kMaxActorId || sessionId == 0) {
-        return ForwardingDecision::StockFallback;
+        return ForwardingDecision::Drop;
     }
     if (!enetAccepted || phase != SessionPhase::Joined) {
-        return ForwardingDecision::StockFallback;
+        return ForwardingDecision::Drop;
     }
     return ForwardingDecision::Forward;
 }
+
+bool AdmitsRoomTraffic(SessionPhase phase) { return phase != SessionPhase::Idle; }
 
 bool ReconnectTestSchedule::Arm(uint64_t nowMs) {
     std::lock_guard<std::mutex> lock(mutex_);
