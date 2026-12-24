@@ -117,6 +117,7 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
           "event=trace-start pid=41 version=9.8.7\r\n"
           "event=modes mode=3 endpoint=203.0.113.7:27150\r\n"
           "event=enet-connect-request host=play.kowalski.example port=27150 mode=3\r\n"
+          "event=enet-resolve-failed host=play.kowalski.example\r\n"
           "event=nui path=D:\\x5cUsers\\x5cOther Name\\x5cAppData\r\n"
           "event=resource-log resource=hello side=client message=Welcome Jan K\r\n"
           "event=made-up steam=76561197960287930 lan=192.168.1.20 loop=127.0.0.1\r\n"
@@ -146,6 +147,7 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
     const std::string& game = files.at("prisonmp-41.log");
     Check(Has(game, "event=trace-start pid=41 version=9.8.7") && Has(game, "event=session-ready actor=2"));
     Check(Has(game, "loop=127.0.0.1") && Has(game, "lan=<local-address-"));
+    Check(Has(game, "event=enet-resolve-failed host=<server-name-"));
     const std::string& launcher = files.at("launcher.log");
     const size_t at = launcher.find("server=<address-");
     Check(at != std::string::npos);

@@ -103,7 +103,8 @@ function Protect-Text([string]$Text, [string[]]$Secrets) {
     }
     $Text = [regex]::Replace($Text, '(?i)((?:\\x5c|[\\/])Users(?:\\x5c|[\\/])+)(?:\\x(?!5c)[0-9a-f]{2}|[^\\/\r\n"<>|*?:])+', '$1<user>')
     $Text = [regex]::Replace($Text, '(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\.?\d)', $ReplaceIp)
-    $Text = [regex]::Replace($Text, '(?i)(?<=\b(?:server|endpoint|host)=|\bserver )[a-z0-9_-]+(?:\.[a-z0-9_-]+)*(?=:\d| port=)', $ReplaceHost)
+    $Text = [regex]::Replace($Text, '(?i)(?<=\b(?:server|endpoint|host)=)[a-z0-9_-]+(?:\.[a-z0-9_-]+)*', $ReplaceHost)
+    $Text = [regex]::Replace($Text, '(?i)(?<=\bserver )[a-z0-9_-]+(?:\.[a-z0-9_-]+)*(?=:\d)', $ReplaceHost)
     $Text = [regex]::Replace($Text, '(?i)(?<=\bcannot resolve |\bcannot send to |\bno reply from )[a-z0-9_-]+(?:\.[a-z0-9_-]+)*', $ReplaceHost)
     [regex]::Replace($Text, '(?<!\d)7656119\d{10}(?!\d)', '<steam-id>')
 }

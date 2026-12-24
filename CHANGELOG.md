@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 Multiplayer:
 - PrisonMP now provides the game's network interface itself, so none of the game's online client code is built in a session. A game started without PrisonMP keeps its stock online client.
