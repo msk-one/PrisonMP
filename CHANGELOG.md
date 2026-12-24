@@ -6,6 +6,9 @@ Multiplayer:
 - PrisonMP now provides the game's network interface itself, so none of the game's online client code is built in a session. A game started without PrisonMP keeps its stock online client.
 - Game messages that arrived just before you left a server are dropped instead of reaching the prison you load next.
 
+Players:
+- `mode=host` in prisonmp.ini, `--prisonmp-host` and `--prisonmp-host-key` are no longer supported: every game joins a server with `mode=connect`, as `install.bat` and the launcher already set up. An old file or flag fails with a message that says so, and the game plays stock.
+
 Server owners:
 - `mode=stock_compat` in server.conf and `--mode stock_compat` are no longer supported, and the server stops with an error that says so. Remove the line or set `mode=standalone`.
 - Several servers started at once in one folder no longer fail with "malformed secret file": the first one creates each secret file and the others use it.
