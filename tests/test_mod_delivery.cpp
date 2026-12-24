@@ -4,6 +4,7 @@
 
 #include "prisonmp/crypto.h"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -24,6 +25,7 @@ namespace fs = std::filesystem;
 
 constexpr const char* kListenHost = "127.0.0.1";
 constexpr uint16_t kListenPort = 27154;
+constexpr uint16_t kRelayPort = 27156;
 constexpr uint32_t kConnectorTimeoutMs = 60000;
 
 [[noreturn]] void Fail(const std::string& message) {
@@ -309,9 +311,80 @@ void ScenarioWorkshop() {
     Check(log.find("event=workshop-fetched") == std::string::npos);
 }
 
+// A mod download over a slow link takes longer than the session deadline. The
+// clock stops while files are moving, so the player still gets in.
+void SlowDownloadOutlivesTheDeadline(Fixture& fixture, const std::string& delayMs) {
+    StartServer(fixture);
+    prisonmp::test::ChildProcess relay;
+    std::string error;
+    Check(relay.Start(prisonmp::test::NetemExecutable(),
+                      {"--listen-port", std::to_string(kRelayPort), "--upstream-port", std::to_string(kListenPort),
+                       "--delay-ms", delayMs, "--log-path", (fixture.dir / "netem.log").string()},
+                      fixture.dir / "netem-stdout.log", false, error));
+    Check(prisonmp::test::WaitForFileContent(fixture.dir / "netem.log", "event=netem-start", 8000));
+    prisonmp::test::ChildProcess player;
+    Check(player.Start(prisonmp::test::ConnectorExecutable(),
+                       {"--host", kListenHost, "--port", std::to_string(kRelayPort), "--name", "slow", "--seconds",
+                        "120", "--standalone-host", "--mod-cache", (fixture.dir / "cache").string()},
+                       fixture.dir / "slow.log", false, error));
+    Check(prisonmp::test::WaitForFileContent(fixture.logPath, "event=mod-files-requested", 15000));
+    const auto started = std::chrono::steady_clock::now();
+    const bool joined = prisonmp::test::WaitForFileContent(fixture.logPath, "event=session-assigned", 90000);
+    const auto seconds =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
+    player.Terminate();
+    relay.Terminate();
+    const std::string log = StopServer(fixture);
+    if (!joined || log.find("event=session-deadline") != std::string::npos) {
+        Fail("the slow player did not get in:\n" + Tail(log));
+    }
+    if (seconds < 12) {
+        Fail("the download took only " + std::to_string(seconds) + " s, too short to test the deadline");
+    }
+}
+
+void ScenarioSlowDownloadOutlivesTheDeadline() {
+    Fixture fixture;
+    PrepareMods(fixture, "mods-slow", "mods=alpha\nsession_deadline_seconds=10\n");
+    SlowDownloadOutlivesTheDeadline(fixture, "150");
+}
+
+// The server queues a mod this small in one go, so all of the waiting is for
+// data that is queued and not delivered yet.
+void ScenarioQueuedDownloadOutlivesTheDeadline() {
+    Fixture fixture;
+    PrepareMods(fixture, "mods-queued", "mods=Beta Mod\nsession_deadline_seconds=10\n");
+    WriteFile(fixture.mods / "Beta Mod" / "data" / "medium.bin", fixture.big.substr(0, 300 * 1024));
+    SlowDownloadOutlivesTheDeadline(fixture, "1200");
+}
+
+// A mod download costs its address one join, which also covers the session
+// that follows on the same connection. Past the budget (ten at once here) no
+// file is sent.
+void ScenarioModDownloadsCountAsJoins() {
+    Fixture fixture;
+    PrepareMods(fixture, "mods-joins", "mods=Beta Mod\naddress_joins_per_minute=2\n");
+    StartServer(fixture);
+    for (int i = 1; i <= 11; ++i) {
+        const std::string tag = "download-" + std::to_string(i);
+        const ConnectorRun run =
+            RunConnector(fixture, tag,
+                         {"--seconds", "5", "--standalone-connect", "--expect-reject", "--mod-cache",
+                          (fixture.dir / ("cache-" + std::to_string(i))).string()});
+        // Nobody hosts here, so an admitted player ends with HostUnavailable.
+        Expect(run, tag, 0, {i <= 10 ? "reason=11" : "reason=7"}, {"event=session-accepted"});
+    }
+    const std::string log = StopServer(fixture);
+    Check(prisonmp::test::CountOccurrences(log, "event=mod-files-requested") == 10);
+    Check(prisonmp::test::CountOccurrences(log, "event=resource-manifest-sent") == 10);
+}
+
 } // namespace
 
 PRISONMP_TEST(mod_delivery_suite) {
+    ScenarioModDownloadsCountAsJoins();
+    ScenarioQueuedDownloadOutlivesTheDeadline();
+    ScenarioSlowDownloadOutlivesTheDeadline();
     ScenarioStartupValidation();
     ScenarioWorkshop();
     ScenarioRefusals();

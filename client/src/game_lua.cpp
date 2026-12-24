@@ -445,8 +445,8 @@ int RunChunk(void* lua, const char* source, size_t size, const char* name) {
 // cells, rooms and linked objects carry metatables with setters (cell.Mat =
 // ... writes the world), and World.GetCell parks each cell in a global
 // (WorldCellX%dY%d) that is never freed. So scripts only get wrappers that
-// return plain copies: scalars read through the getter tables (a cell's two
-// slow ones, StaffDir and PrisonDir, only when the script reads them), nested tables
+// return plain copies: scalars read through the getter tables (never a
+// cell's StaffDir and PrisonDir, whose game getters always fail), nested tables
 // copied raw and bounded, functions and userdata dropped, and any global a
 // game call adds removed again. The standard library keeps no files, OS,
 // debug, loading or environments; string, table and math are copies, with a
@@ -525,16 +525,16 @@ local function getters(t, list, skip)
   return snap
 end
 
--- Cell getters that walk the prison (tens of milliseconds each on a large
--- one): read the first time a script asks for them, not on every cell.
-local slowCellGetters = {StaffDir = true, PrisonDir = true}
+-- The game's getters for these fail on every cell ("PropertyId"), and
+-- raising that error costs about 55 ms each: never called.
+local failingCellGetters = {StaffDir = true, PrisonDir = true}
 
 local function getCell(x, y)
   if type(x) ~= "number" or type(y) ~= "number" then error("World.GetCell needs numbers x, y", 2) end
   x, y = floor(x), floor(y)
   local cell = raw.GetCell(x, y)
   if type(cell) ~= "table" then return nil end
-  local snap = getters(cell, "CellGetterTable", slowCellGetters)
+  local snap = getters(cell, "CellGetterTable", failingCellGetters)
   snap.x, snap.y = x, y
   snap.Room = getters(rawget(cell, "Room"), "RoomGetterTable")
   snap.LinkedObj = getters(rawget(cell, "LinkedObj"), "LinkedObjGetterTable")
@@ -546,31 +546,8 @@ local function getCell(x, y)
   return snap
 end
 
-local function getCellField(x, y, k)
-  local cell = raw.GetCell(x, y)
-  local meta = type(cell) == "table" and getmetatable(cell)
-  local functions = type(meta) == "table" and rawget(meta, "CellGetterTable")
-  local fn = type(functions) == "table" and rawget(functions, k)
-  if type(fn) ~= "function" then return nil end
-  return scalar(pcall(fn, cell, k))
-end
-
 local out
-local readCell = native(getCell)
-local readCellField = native(getCellField)
-local function worldGetCell(x, y)
-  local snap = readCell(x, y)
-  if type(snap) == "table" then
-    local cx, cy = snap.x, snap.y
-    setmetatable(snap, {__index = function(t, k)
-      if not slowCellGetters[k] then return nil end
-      local v = readCellField(cx, cy, k)
-      rawset(t, k, v)
-      return v
-    end})
-  end
-  return snap
-end
+local worldGetCell = native(getCell)
 
 if simulator then
   out = {Game = {Time = raw.Time}, Object = g.Object, World = g.World,

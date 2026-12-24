@@ -32,6 +32,15 @@ sync_check_seconds=15
 public_listing=0
 master_server=hub.prison.mp:27160
 
+# What one address may do before its games hold a session: connections open at
+# once, connection attempts and joins per minute, and how long a connection may
+# stay without a session. Players in the room never count and eight games behind
+# one router fit easily. 0 turns a limit off (docs/hosting.md).
+# address_pending_max=16
+# address_connects_per_minute=120
+# address_joins_per_minute=8
+# session_deadline_seconds=120
+
 # The world this server owns: a .prison save loaded at boot with the game's own
 # parser (no game runs on the server). The console's world command reports it
 # and "world save PATH" writes it back out. With a world the server is the host:

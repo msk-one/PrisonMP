@@ -16,9 +16,9 @@ namespace {
 // The client sandbox chunk from game_lua.cpp, run in a stand-in for the
 // game's Lua. The game's World.GetCell parks the cell in a global and its
 // getters find the cell through that global, so a getter called without it
-// fails, as in the game. StaffDir and PrisonDir stand for the two getters
-// that walk the prison (about 45 ms each on Iron Fort); the stand-in counts
-// their calls.
+// fails, as in the game. The game's StaffDir and PrisonDir getters fail on
+// every cell with "PropertyId" (about 55 ms each on Iron Fort, spent raising
+// that error); the stand-in fails the same way and counts their calls.
 constexpr char kFakeGame[] = R"lua(
 unpack = table.unpack
 calls = {StaffDir = 0, PrisonDir = 0, Mat = 0}
@@ -26,12 +26,13 @@ local function getter(name, value)
   return function(cell, key)
     if rawget(_G, 'WorldCellX' .. cell.cx .. 'Y' .. cell.cy) ~= cell then error('cell not parked') end
     if calls[name] then calls[name] = calls[name] + 1 end
+    if value == nil then error('PropertyId') end
     return value
   end
 end
 local cellMeta = {CellGetterTable = {
   Mat = getter('Mat', 'Concrete'), Con = getter('Con', 1), Ind = getter('Ind', false),
-  StaffDir = getter('StaffDir', 3), PrisonDir = getter('PrisonDir', 5),
+  StaffDir = getter('StaffDir', nil), PrisonDir = getter('PrisonDir', nil), VisitorDir = getter('VisitorDir', 2),
   defaultGetter = function() error('default') end}}
 local roomMeta = {RoomGetterTable = {Id = function() return 7 end}}
 Game = {Time = function() return 1 end}
@@ -67,10 +68,10 @@ bool Run(lua_State* lua, const std::string& chunk, const char* name) {
 
 } // namespace
 
-// World.GetCell answers a plain copy right away without the two slow
-// getters; reading StaffDir or PrisonDir looks the cell up again for that
-// one value. No cell global is left behind either way.
-PRISONMP_TEST(client_get_cell_reads_slow_getters_only_when_asked) {
+// World.GetCell never calls the two getters that always fail: StaffDir and
+// PrisonDir are absent from the copy, so one cell and many cells cost the same
+// as the cheap getters. No cell global is left behind.
+PRISONMP_TEST(client_get_cell_never_calls_the_failing_getters) {
     lua_State* lua = luaL_newstate();
     luaL_requiref(lua, LUA_GNAME, luaopen_base, 1);
     luaL_requiref(lua, LUA_TABLIBNAME, luaopen_table, 1);
@@ -86,16 +87,15 @@ PRISONMP_TEST(client_get_cell_reads_slow_getters_only_when_asked) {
               "assert(c.x == 4 and c.y == 9, 'coordinates')\n"
               "assert(c.Mat == 'Concrete' and c.Con == 1 and c.Ind == false, 'cheap getters')\n"
               "assert(c.Room.Id == 7 and c.ObjectIds[2] == 12, 'room and objects')\n"
-              "assert(calls.StaffDir == 0 and calls.PrisonDir == 0, 'slow getters read eagerly')\n"
-              "assert(rawget(c, 'StaffDir') == nil, 'slow getter in the copy')\n"
-              "assert(c.StaffDir == 3 and calls.StaffDir == 1 and calls.PrisonDir == 0, 'StaffDir on demand')\n"
-              "assert(c.StaffDir == 3 and calls.StaffDir == 1, 'StaffDir read once')\n"
-              "assert(c.PrisonDir == 5 and calls.PrisonDir == 1, 'PrisonDir on demand')\n"
+              "assert(c.VisitorDir == 2, 'VisitorDir')\n"
+              "assert(c.StaffDir == nil and c.PrisonDir == nil, 'failing getters')\n"
+              "assert(calls.StaffDir == 0 and calls.PrisonDir == 0, 'failing getters called')\n"
+              "assert(getmetatable(c) == nil, 'lazy lookup left on the copy')\n"
               "assert(c.Nothing == nil, 'unknown key')\n"
               "for k in pairs(_G) do assert(type(k) ~= 'string' or k:sub(1, 9) ~= 'WorldCell', 'parked ' .. k) end\n"
               "local many = 0\n"
               "for i = 1, 50 do many = many + World.GetCell(i, i).Con end\n"
-              "assert(many == 50 and calls.StaffDir == 1 and calls.PrisonDir == 1, 'bulk reads')\n",
+              "assert(many == 50 and calls.StaffDir == 0 and calls.PrisonDir == 0, 'bulk reads')\n",
               "=script"));
     lua_close(lua);
 }

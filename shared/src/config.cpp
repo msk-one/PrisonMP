@@ -67,6 +67,32 @@ std::string LinePrefix(size_t lineNumber) {
     return "line " + std::to_string(lineNumber) + ": ";
 }
 
+// The connection limits: 0 (off) or least to most. The lower ends still let a
+// full room of eight in from one address.
+struct LimitKey {
+    std::string_view key;
+    long least;
+    long most;
+    uint32_t& (*Field)(ServerConfig& config);
+};
+
+constexpr LimitKey kLimitKeys[] = {
+    {"address_pending_max", 8, 64, [](ServerConfig& c) -> uint32_t& { return c.addressLimits.pendingMax; }},
+    {"address_connects_per_minute", 30, 6000,
+     [](ServerConfig& c) -> uint32_t& { return c.addressLimits.connectsPerMinute; }},
+    {"address_joins_per_minute", 2, 600, [](ServerConfig& c) -> uint32_t& { return c.addressLimits.joinsPerMinute; }},
+    {"session_deadline_seconds", 10, 3600, [](ServerConfig& c) -> uint32_t& { return c.sessionDeadlineSeconds; }},
+};
+
+const LimitKey* FindLimitKey(std::string_view key) {
+    for (const LimitKey& limit : kLimitKeys) {
+        if (limit.key == key) {
+            return &limit;
+        }
+    }
+    return nullptr;
+}
+
 // Decimal, or 0x followed by hex digits, in 0-32767.
 bool ParseContentMask(std::string_view value, uint32_t& out) {
     int base = 10;
@@ -244,6 +270,14 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.masterServer = std::string(value);
+        } else if (const LimitKey* limit = FindLimitKey(key)) {
+            long number = 0;
+            if (!ParseInteger(value, number) || (number != 0 && (number < limit->least || number > limit->most))) {
+                error = LinePrefix(lineNumber) + std::string(key) + " must be 0 or " + std::to_string(limit->least) +
+                        "-" + std::to_string(limit->most);
+                return false;
+            }
+            limit->Field(config) = static_cast<uint32_t>(number);
         } else if (key == "speed_control") {
             if (value != "everyone" && value != "host" && value != "server") {
                 error = LinePrefix(lineNumber) + "unknown speed_control '" + std::string(value) +

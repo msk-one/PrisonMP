@@ -28,7 +28,7 @@ struct StandaloneOptions {
     uint64_t steamId = 0;
 };
 
-// Parses --prisonmp-host, --prisonmp-connect=HOST:PORT, --prisonmp-stock-compat,
+// Parses --prisonmp-host, --prisonmp-connect=HOST:PORT,
 // --prisonmp-password=VALUE, --prisonmp-host-key=VALUE (host mode only),
 // --prisonmp-name=NAME (cleaned, never an error), --prisonmp-steamid=ID (a
 // value that is not a SteamID64 is ignored) and the test-only
@@ -133,32 +133,6 @@ bool ValidateSessionAccept(StockRole pendingRole, uint32_t pendingNonce, const C
 // id. Used by the standalone branch only; the legacy stock-compat path keeps
 // its own behavior.
 bool ValidateStandaloneHelloAccepted(const HelloAccepted& accepted);
-
-enum class WorkerInitDecision : uint8_t {
-    Skip,                // not a standalone-connect client
-    Invoke,              // call the original worker allocator/start now
-    AlreadyInitialized,  // worker pointer already set: never re-allocate
-    NotReady,            // raw interface/worker unavailable: fail closed
-};
-
-// Ordering decision for the standalone interface-worker initialization. The
-// worker pointer is read from the raw interface (+0x118); the original is only
-// invoked while it is null.
-WorkerInitDecision PlanWorkerInit(bool standaloneConnect, const void* rawInterface, const void* workerPointer);
-
-// Called-once guard around PlanWorkerInit: after the first Invoke, later
-// calls report the observed state and never request another invocation.
-class WorkerInitOnce {
-public:
-    WorkerInitDecision Next(const void* rawInterface, const void* workerPointer, bool standaloneConnect);
-
-private:
-    bool attempted_ = false;
-};
-
-// Loopback-only address handed to the stock worker initialization so any
-// stock connection attempt stays on localhost.
-constexpr const char* kStandaloneWorkerLoopbackAddress = "127.0.0.1";
 
 // True only for the actual queue-thread PhotonSend entry: each queued stock
 // send produces both a game-thread and a queue-thread hook entry, and only
@@ -346,6 +320,10 @@ public:
     // Host readiness: SessionReady{transferId=0} only, and only after the
     // stock callback ran. Players never claim readiness here.
     bool PollHostReady(SessionReady& out);
+    // The player left the server's world (loaded or started another
+    // prison): the SessionEnded that ends this game's session on the server
+    // while the connection stays, once per leave.
+    bool PollSessionLeave(SessionEnded& out);
     // Returns true when a reclaim connect is due: the single test-mode
     // reconnect, or an ordinary joiner's next backed-off attempt.
     bool PollReconnectTransport(uint64_t nowMs);
@@ -365,6 +343,9 @@ public:
     // once when a waiting rejoin runs out of its window. The caller submits
     // a Timeout rejection for either.
     bool Tick(uint64_t nowMs);
+    // Resource data for the awaited session arrived: the awaiting deadline
+    // counts from now, so a slow delivery that keeps moving never times out.
+    void OnResourceProgress(uint64_t nowMs);
 
     SessionPhase Phase() const;
     StockRole Role() const;
@@ -399,6 +380,8 @@ private:
     uint32_t nonce_ = 0;
     bool requestDue_ = false;
     bool hostReadyDue_ = false;
+    bool leaveDue_ = false;
+    SessionEnded leave_;
     bool awaitingDeadlineArmed_ = false;
     uint64_t awaitingSinceMs_ = 0;
     uint64_t awaitingTimeoutMs_ = 15000;

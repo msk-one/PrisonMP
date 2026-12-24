@@ -90,9 +90,11 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         const size_t space = rest.find(' ');
         const std::string_view number = rest.substr(0, space);
         const std::string_view reason = space == std::string_view::npos ? std::string_view() : Trim(rest.substr(space + 1));
-        if (number.size() != 1 || number[0] < '1' || number[0] > static_cast<char>('0' + kMaxActorId)) {
+        const bool identifier = ban && ValidIdentifier(number);
+        if (!identifier &&
+            (number.size() != 1 || number[0] < '1' || number[0] > static_cast<char>('0' + kMaxActorId))) {
             error = std::string(ban ? "ban" : "kick") + " needs an actor 1-" + std::to_string(kMaxActorId) +
-                    " (see players) and an optional reason";
+                    (ban ? " or an identifier" : "") + " (see players) and an optional reason";
             return false;
         }
         if (!reason.empty() && !ValidReason(reason)) {
@@ -100,7 +102,8 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
             return false;
         }
         out.kind = ban ? OperatorCommandKind::Ban : OperatorCommandKind::Kick;
-        out.actor = static_cast<uint16_t>(number[0] - '0');
+        out.actor = identifier ? uint16_t{0} : static_cast<uint16_t>(number[0] - '0');
+        out.identifier = identifier ? std::string(number) : std::string();
         out.text = reason.empty() ? std::string(ban ? "banned by the operator" : "kicked by the operator")
                                   : std::string(reason);
         return true;
@@ -151,7 +154,7 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         kind = OperatorCommandKind::Restart;
     } else {
         error = "unknown command (expected status, players, world, world save PATH, checkpoint, say TEXT, start NAME, "
-                "stop NAME, restart NAME, kick ACTOR, ban ACTOR, unban IDENTIFIER, bans, aces, add_ace, "
+                "stop NAME, restart NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, aces, add_ace, "
                 "add_principal, speed 1|2 or quit)";
         return false;
     }

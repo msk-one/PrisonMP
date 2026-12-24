@@ -154,7 +154,15 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // continue_game.json) only when it says yes, and restarts the timer
     // either way; the "autosaving" caption (0x1879AF) asks it too.
     {"CanAutosave", 0x18CDE0u, "40 53 48 83 EC 20 48 8B D9 48 8B 89 98 01 00 00 48 85 C9 75 08 32 C0 48 83 C4 20 5B C3 48 81 C1 08 42 00 00 48 8B 01 FF 50 40 84 C0 75 E7 48 8B 83 90 01 00 00 48 85 C0 74 09 83 B8 D0 00 00 00 00 75 D2 E8 ? ? ? ? 83 F8 FF 75 C8"},
+    // Interface worker allocator (PhotonInterfaceNew vtable slot 4): the only
+    // code that creates the stock Photon interface thread and its online
+    // client. A PrisonMP game refuses it and runs its own transport worker.
     {"InterfaceWorkerInit", 0x125CD0u, "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B DA 48 8B F9 B9 A8 01 00 00 E8 ? ? ? ? 48 89 44 24 40 48 8D 57 08 33 F6 48 85 FF 48 0F 44 D6 48 8B C8 E8 ? ? ? ? 90 48 89 87 18 01 00 00 4C 8B 00 48 8B D3 48 8B C8 41 FF 50 08 48 8B 97 58 01 00 00 48 89 B7 58 01 00 00 48 8B 8F 18 01 00 00 48 8B 01 48 8B 5C 24 48 48 8B 74 24 50 48 83 C4 30 5F 48 FF 60 58"},
+    // The game's std::string destructor (frees the heap buffer through the
+    // sized delete at +0x19, then resets to the empty inline state). Strings
+    // passed by value are destroyed by the callee, so PrisonMP's transport
+    // worker frees each send payload it is handed with the game's own code.
+    {"GameStringDestroy", 0xED220u, "40 53 48 83 EC 20 4C 8B 41 18 48 8B D9 49 83 F8 10 72 0B 48 8B 11 49 FF C0 E8 ? ? ? ? 48 C7 43 18 0F 00 00 00 48 83 7B 18 10 48 C7 43 10 00 00 00 00 72 0C 48 8B 03 C6 00 00 48 83 C4 20 5B C3 C6 03 00 48 83 C4 20 5B C3"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,
     // Directory constructor at +0x3E, string free at +0xAC, the world save

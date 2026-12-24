@@ -152,7 +152,7 @@ bool ClientResourceHost::Running(const std::string& name) const {
     return it != runtimes_.end() && it->second.Running();
 }
 
-void ClientResourceHost::StopRuntime(const std::string& name) {
+void ClientResourceHost::StopRuntime(std::string name) {
     const auto it = runtimes_.find(name);
     if (it == runtimes_.end()) {
         return;

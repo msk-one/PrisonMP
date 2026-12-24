@@ -152,7 +152,6 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
 
     bool seenHost = false;
     bool seenConnect = false;
-    bool seenCompat = false;
     bool seenReconnect = false;
     bool seenPassword = false;
     bool seenHostKey = false;
@@ -180,11 +179,8 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
             seenConnect = true;
             connectValue = arg.substr(std::string("--prisonmp-connect=").size());
         } else if (arg == "--prisonmp-stock-compat") {
-            if (seenCompat) {
-                error = "duplicate --prisonmp-stock-compat";
-                return false;
-            }
-            seenCompat = true;
+            error = "--prisonmp-stock-compat is no longer supported";
+            return false;
         } else if (arg == "--prisonmp-reconnect-test") {
             if (seenReconnect) {
                 error = "duplicate --prisonmp-reconnect-test";
@@ -231,7 +227,7 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
         }
     }
 
-    const int modes = (seenHost ? 1 : 0) + (seenConnect ? 1 : 0) + (seenCompat ? 1 : 0);
+    const int modes = (seenHost ? 1 : 0) + (seenConnect ? 1 : 0);
     if (modes > 1) {
         error = "conflicting prisonmp modes";
         return false;
@@ -265,8 +261,6 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
         out.mode = StandaloneMode::Connect;
         out.host = std::move(host);
         out.port = port;
-    } else if (seenCompat) {
-        out.mode = StandaloneMode::StockCompat;
     }
     out.reconnectTest = seenReconnect;
     out.joinPassword = std::move(passwordValue);
@@ -524,33 +518,6 @@ bool ValidateStandaloneHelloAccepted(const HelloAccepted& accepted) {
         return false;
     }
     return true;
-}
-
-WorkerInitDecision PlanWorkerInit(bool standaloneConnect, const void* rawInterface, const void* workerPointer) {
-    if (!standaloneConnect) {
-        return WorkerInitDecision::Skip;
-    }
-    if (rawInterface == nullptr) {
-        return WorkerInitDecision::NotReady;
-    }
-    if (workerPointer != nullptr) {
-        return WorkerInitDecision::AlreadyInitialized;
-    }
-    return WorkerInitDecision::Invoke;
-}
-
-WorkerInitDecision WorkerInitOnce::Next(const void* rawInterface, const void* workerPointer,
-                                        bool standaloneConnect) {
-    const WorkerInitDecision decision = PlanWorkerInit(standaloneConnect, rawInterface, workerPointer);
-    if (!attempted_) {
-        if (decision == WorkerInitDecision::Invoke) {
-            attempted_ = true;
-        }
-        return decision;
-    }
-    // After the single allowed invocation, a still-null worker must not
-    // trigger another allocation attempt.
-    return decision == WorkerInitDecision::Invoke ? WorkerInitDecision::NotReady : decision;
 }
 
 bool MaySubmitBeginManagedJoin(bool enetAccepted, bool managerCaptured, bool workerReady, bool alreadySubmitted) {
@@ -946,6 +913,13 @@ bool GameSessionAdapter::OnUserLeave(StockLeaveSource source) {
             awaitingDeadlineArmed_ = false;
             return true;
         }
+        const AssignedIdentity identity = runtime_.Identity();
+        if (phase_ != SessionPhase::Idle && identity.sessionId != 0) {
+            leaveDue_ = true;
+            leave_ = SessionEnded{};
+            leave_.sessionId = identity.sessionId;
+            leave_.actorId = identity.actorId;
+        }
         phase_ = SessionPhase::Idle;
         requestDue_ = false;
         hostReadyDue_ = false;
@@ -972,6 +946,16 @@ bool GameSessionAdapter::PollSessionRequest(SessionRequest& out) {
     out.requestNonce = nonce_;
     out.resourceProtocol = 1;
     out.reconnectToken = runtime_.Identity().reconnectToken;
+    return true;
+}
+
+bool GameSessionAdapter::PollSessionLeave(SessionEnded& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!leaveDue_) {
+        return false;
+    }
+    leaveDue_ = false;
+    out = leave_;
     return true;
 }
 
@@ -1029,6 +1013,7 @@ void GameSessionAdapter::OnTransportDropped() {
     DisconnectReason reason = DisconnectReason::Timeout;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        leaveDue_ = false;
         if (phase_ != SessionPhase::AwaitingAccepted && phase_ != SessionPhase::Joined) {
             return;
         }
@@ -1086,6 +1071,14 @@ bool GameSessionAdapter::WantsIdleTransport() const {
     }
     return phase_ == SessionPhase::Idle ||
            (phase_ == SessionPhase::AwaitingAccepted && runtime_.Identity().reconnectToken == 0);
+}
+
+void GameSessionAdapter::OnResourceProgress(uint64_t nowMs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (phase_ == SessionPhase::AwaitingAccepted && !timeoutFired_) {
+        awaitingDeadlineArmed_ = true;
+        awaitingSinceMs_ = nowMs;
+    }
 }
 
 bool GameSessionAdapter::Tick(uint64_t nowMs) {

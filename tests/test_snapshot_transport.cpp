@@ -2456,6 +2456,43 @@ void ScenarioEventsBeforeAuthorizationDropped() {
     RequireAbsent(log, "event=stock-event transport=", "nothing from before the join is relayed");
 }
 
+// Scenario: rejoins the server itself asks for are free. The join budget is at
+// its smallest (ten at once), six players at one address join, and the
+// simulator is removed twice: 6 + 5 + 4 session requests, none refused.
+void ScenarioHandoverRejoinsAreFree() {
+    const std::filesystem::path worldDir = WriteServedWorld("free-rejoins-source");
+    ServerGuard server;
+    StartRunningServer(server, "free-rejoins", 8, {},
+                       "sync_check_seconds=0\nworld=" + (worldDir / "world.prison").string() +
+                           "\ncheckpoint_seconds=0\naddress_joins_per_minute=2\n");
+    ExpectServerLog(server, "event=world source=file", 5000);
+
+    std::vector<prisonmp::test::ChildProcess> players;
+    std::vector<std::filesystem::path> outs(6);
+    for (int player = 1; player <= 6; ++player) {
+        const std::string tag = "p" + std::to_string(player);
+        const std::filesystem::path block = worldDir / (tag + ".block");
+        WriteSimulatorBlock(block, 4000 + static_cast<uint32_t>(player) * 100);
+        std::vector<std::string> args = SimulatorArgs(120, tag, std::to_string(player), block);
+        args.push_back("--handover-rejoin");
+        players.push_back(StartLongConnector(server.dir, tag, args, outs[static_cast<size_t>(player) - 1]));
+        ExpectServerLog(server, "event=session-ready session=" + std::to_string(player) + " actor=", 30000);
+    }
+    for (int left = 5; left >= 4; --left) {
+        const size_t ready = prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(server.logPath),
+                                                              "event=session-ready ");
+        SendConsoleLine(server, "kick 1 making room");
+        ExpectServerLog(server, "event=handover-begin players=" + std::to_string(left), 15000);
+        ExpectServerLogCount(server, "event=session-ready ", ready + static_cast<size_t>(left), 60000);
+    }
+    SendConsoleLine(server, "quit");
+    ::Sleep(3000);
+    StopServer(server);
+    Check(prisonmp::test::CountOccurrences(server.output, "event=session-assigned ") == 15);
+    Check(prisonmp::test::CountOccurrences(server.output, "event=reject ") == 2); // the kicks
+    RequireAbsent(server.output, "event=address-limited", "server");
+}
+
 struct NamedScenario {
     const char* name;
     void (*run)();
@@ -2497,6 +2534,7 @@ const NamedScenario kSnapshotScenarios[] = {
     {"failed-load-joins-again", ScenarioFailedLoadJoinsAgain},
     {"failed-load-refused-after-three-attempts", ScenarioFailedLoadIsRefusedAfterThreeAttempts},
     {"events-before-authorization-dropped", ScenarioEventsBeforeAuthorizationDropped},
+    {"handover-rejoins-are-free", ScenarioHandoverRejoinsAreFree},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so

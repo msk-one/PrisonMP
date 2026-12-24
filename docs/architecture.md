@@ -46,7 +46,8 @@ sequenceDiagram
    missing, enables exactly that set for this run and reports it active
    ([mods.md](mods.md)). The server holds the session until then.
 3. **Session request.** Join password (and host key for a host), the
-   player's `license:` proof and claimed SteamID. Bans are checked here.
+   player's `license:` proof and claimed SteamID. Bans are checked here
+   (`ip:` bans already when the game connects).
 4. **Resources.** Client scripts and HTML files arrive in hashed chunks;
    the game verifies the set before it says ready.
 5. **World.** The game receives the prison through the stock save stream,
@@ -156,7 +157,12 @@ the game starts; any mismatch leaves PrisonMP off and the game plays
 stock. The main hooks:
 
 - the network manager's room, send and receive paths, which become
-  PrisonMP's transport;
+  PrisonMP's transport. The game's network interface reaches the network
+  through one worker object; the proxy puts its own worker there, so the
+  game's online client is never started and no stock online connection,
+  socket or thread exists from game start to close. The online library's
+  static data is still set up when the game starts, since the game
+  executable is never modified;
 - the save build, load and map close, for snapshots and checkpoints;
 - the mod scan, so the server's mod set is enabled for the session only;
 - the frame (SwapBuffers), where chat, panels and HTML pages are drawn;

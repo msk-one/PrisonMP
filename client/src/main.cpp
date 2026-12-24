@@ -4,6 +4,7 @@
 #include <enet/enet.h>
 
 #include <charconv>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdint>
@@ -17,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -233,6 +235,17 @@ struct Options {
     // one mutated message, then a fresh connection.
     uint32_t fuzzRounds = 0;
     uint32_t fuzzSeed = 1;
+    // Abusive clients. bindHost is the local address to connect from (on
+    // loopback, 127.0.0.2 stands in for another PC). squat opens N
+    // connections that say hello and then only send heartbeats; with halfOpen
+    // it sends N connect requests and never answers the server. reconnect
+    // connects, says hello and leaves N times. joinRounds joins, leaves and
+    // reclaims its session N times on one connection.
+    std::string bindHost;
+    uint32_t squat = 0;
+    bool halfOpen = false;
+    uint32_t reconnectRounds = 0;
+    uint32_t joinRounds = 0;
 };
 
 bool ParseOptions(int argc, char** argv, Options& options) {
@@ -616,6 +629,19 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                     return false;
                 }
                 ++i;
+            } else if (arg == "--bind" && i + 1 < argc) {
+                options.bindHost = argv[++i];
+            } else if (arg == "--half-open") {
+                options.halfOpen = true;
+            } else if ((arg == "--squat" || arg == "--reconnect-rounds" || arg == "--join-rounds") && i + 1 < argc) {
+                uint32_t& target = arg == "--squat"              ? options.squat
+                                   : arg == "--reconnect-rounds" ? options.reconnectRounds
+                                                                 : options.joinRounds;
+                if (!ParseUnsigned(std::string_view(argv[i + 1]), target) || target == 0 || target > 1000) {
+                    std::cerr << "invalid value for: " << arg << '\n';
+                    return false;
+                }
+                ++i;
             } else if ((arg == "--soak-events" || arg == "--soak-interval-ms" ||
                         arg == "--fuzz-after-ready" || arg == "--fuzz-rounds" ||
                         arg == "--fuzz-seed") && i + 1 < argc) {
@@ -675,6 +701,19 @@ prisonmp::Channel FuzzChannel(const std::vector<uint8_t>& bytes, std::mt19937& r
     return prisonmp::Channel::Control;
 }
 
+// A client-side ENet host, bound to --bind when given.
+ENetHost* CreateClientHost(const Options& options, size_t peers) {
+    if (options.bindHost.empty()) {
+        return enet_host_create(nullptr, peers, 3, 0, 0);
+    }
+    ENetAddress local{};
+    if (enet_address_set_host(&local, options.bindHost.c_str()) != 0) {
+        return nullptr;
+    }
+    local.port = ENET_PORT_ANY;
+    return enet_host_create(&local, peers, 3, 0, 0);
+}
+
 class Client {
 public:
     explicit Client(Options options) : options_(std::move(options)) {
@@ -685,7 +724,7 @@ public:
             Logf("error=enet-initialize");
             return 1;
         }
-        host_ = enet_host_create(nullptr, 1, 3, 0, 0);
+        host_ = CreateClientHost(options_, 1);
         if (!host_) {
             Logf("error=client-host-create");
             enet_deinitialize();
@@ -1937,6 +1976,18 @@ private:
             stop_ = true;
             return;
         }
+        if (options_.joinRounds > 1) {
+            --options_.joinRounds;
+            options_.reconnectToken = accepted.reconnectToken;
+            prisonmp::SessionEnded leave;
+            leave.sessionId = sessionId_;
+            leave.actorId = actorId_;
+            leave.reason = prisonmp::DisconnectReason::Aborted;
+            Send(prisonmp::Channel::Control, prisonmp::EncodeSessionEnded(leave), true);
+            ResetForHandover();
+            SendSessionRequest();
+            return;
+        }
         SendChatLines();
         simulator_ = accepted.role == prisonmp::StockRole::Host;
         if (options_.standaloneHost && accepted.role == prisonmp::StockRole::Host) {
@@ -2668,6 +2719,161 @@ int RunPreSessionFuzz(const Options& options) {
     return handshakes == options.fuzzRounds ? 0 : 1;
 }
 
+std::string RefusalSummary(const std::map<uint16_t, uint32_t>& refused) {
+    std::string text;
+    for (const auto& [reason, count] : refused) {
+        text += " reason-" + std::to_string(reason) + "=" + std::to_string(count);
+    }
+    return text;
+}
+
+void SendHello(ENetPeer* peer, const Options& options, uint32_t nonce) {
+    prisonmp::Hello hello;
+    hello.clientName = options.name;
+    hello.nonce = nonce;
+    const auto encoded = prisonmp::EncodeHello(hello);
+    enet_peer_send(peer, static_cast<enet_uint8>(prisonmp::Channel::Control),
+                   enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE));
+}
+
+// Holds --squat connections from one address without ever asking for a
+// session, as long as the server lets it.
+int RunSquat(const Options& options, const ENetAddress& address) {
+    ENetHost* host = CreateClientHost(options, options.squat);
+    if (!host) {
+        std::printf("error=client-host-create\n");
+        return 1;
+    }
+    for (uint32_t i = 0; i < options.squat; ++i) {
+        enet_host_connect(host, &address, 3, 0);
+    }
+    const uint64_t deadline = prisonmp::CurrentTimeMs() + options.seconds * 1000ull;
+    if (options.halfOpen) {
+        enet_host_flush(host);
+        std::printf("event=half-open-sent count=%u\n", options.squat);
+        std::fflush(stdout);
+        while (prisonmp::CurrentTimeMs() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        enet_host_destroy(host);
+        return 0;
+    }
+    std::map<ENetPeer*, uint16_t> open;
+    std::map<uint16_t, uint32_t> refused;
+    uint32_t accepted = 0;
+    uint32_t sequence = 0;
+    uint64_t nextHeartbeat = 0;
+    while (prisonmp::CurrentTimeMs() < deadline) {
+        ENetEvent event;
+        if (enet_host_service(host, &event, 5) > 0) {
+            if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                SendHello(event.peer, options, sequence);
+            } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+                open.erase(event.peer);
+            } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                prisonmp::HelloAccepted hello;
+                prisonmp::Disconnect disconnect;
+                if (prisonmp::DecodeHelloAccepted(event.packet->data, event.packet->dataLength, hello)) {
+                    ++accepted;
+                    open[event.peer] = hello.clientId;
+                } else if (prisonmp::DecodeDisconnect(event.packet->data, event.packet->dataLength, disconnect)) {
+                    ++refused[static_cast<uint16_t>(disconnect.reason)];
+                    open.erase(event.peer);
+                }
+                enet_packet_destroy(event.packet);
+            }
+        }
+        const uint64_t now = prisonmp::CurrentTimeMs();
+        if (now >= nextHeartbeat) {
+            nextHeartbeat = now + 1000;
+            ++sequence;
+            for (const auto& [peer, clientId] : open) {
+                prisonmp::Heartbeat heartbeat;
+                heartbeat.clientId = clientId;
+                heartbeat.sequence = sequence;
+                heartbeat.sentAtMs = now;
+                const auto encoded = prisonmp::EncodeHeartbeat(heartbeat);
+                enet_peer_send(peer, static_cast<enet_uint8>(prisonmp::Channel::Control),
+                               enet_packet_create(encoded.data(), encoded.size(), 0));
+            }
+        }
+    }
+    std::printf("event=squat-summary connections=%u accepted=%u open=%zu%s\n", options.squat, accepted, open.size(),
+                RefusalSummary(refused).c_str());
+    for (const auto& entry : open) {
+        enet_peer_disconnect_now(entry.first, 0);
+    }
+    enet_host_flush(host);
+    enet_host_destroy(host);
+    return 0;
+}
+
+// Connects, says hello and leaves, --reconnect-rounds times without a pause.
+int RunReconnects(const Options& options, const ENetAddress& address) {
+    ENetHost* host = CreateClientHost(options, 1);
+    if (!host) {
+        std::printf("error=client-host-create\n");
+        return 1;
+    }
+    std::map<uint16_t, uint32_t> refused;
+    uint32_t accepted = 0;
+    uint32_t unanswered = 0;
+    const uint64_t started = prisonmp::CurrentTimeMs();
+    for (uint32_t round = 0; round < options.reconnectRounds; ++round) {
+        ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
+        const uint64_t deadline = prisonmp::CurrentTimeMs() + 2000;
+        bool answered = false;
+        while (peer && !answered && prisonmp::CurrentTimeMs() < deadline) {
+            ENetEvent event;
+            if (enet_host_service(host, &event, 5) <= 0) {
+                continue;
+            }
+            if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                SendHello(peer, options, round);
+            } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+                break;
+            } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                prisonmp::HelloAccepted hello;
+                prisonmp::Disconnect disconnect;
+                if (prisonmp::DecodeHelloAccepted(event.packet->data, event.packet->dataLength, hello)) {
+                    ++accepted;
+                    answered = true;
+                } else if (prisonmp::DecodeDisconnect(event.packet->data, event.packet->dataLength, disconnect)) {
+                    ++refused[static_cast<uint16_t>(disconnect.reason)];
+                    answered = true;
+                }
+                enet_packet_destroy(event.packet);
+            }
+        }
+        if (!answered) {
+            ++unanswered;
+        }
+        if (peer) {
+            enet_peer_disconnect_now(peer, 0);
+        }
+    }
+    std::printf("event=reconnect-summary rounds=%u accepted=%u unanswered=%u ms=%llu%s\n", options.reconnectRounds,
+                accepted, unanswered, static_cast<unsigned long long>(prisonmp::CurrentTimeMs() - started),
+                RefusalSummary(refused).c_str());
+    enet_host_destroy(host);
+    return 0;
+}
+
+int RunAbuse(const Options& options) {
+    if (enet_initialize() != 0) {
+        std::printf("error=enet-initialize\n");
+        return 1;
+    }
+    ENetAddress address{};
+    int result = 1;
+    if (enet_address_set_host(&address, options.host.c_str()) == 0) {
+        address.port = options.port;
+        result = options.squat != 0 ? RunSquat(options, address) : RunReconnects(options, address);
+    }
+    enet_deinitialize();
+    return result;
+}
+
 } // namespace
 
 int RunServerQuery(const Options& options) {
@@ -2762,11 +2968,15 @@ int main(int argc, char** argv) {
                      "[--abort-after-chunk N] [--resource-dump-dir DIR] "
                      "[--soak-events N] [--soak-interval-ms N] [--fuzz-after-ready N] "
                      "[--fuzz-rounds N] [--fuzz-seed N] [--chat TEXT] [--chat-count N] [--chat-invalid] "
-                     "[--expect-chat N]\n";
+                     "[--expect-chat N] [--bind IP] [--squat N [--half-open]] [--reconnect-rounds N] "
+                     "[--join-rounds N]\n";
         return 1;
     }
     if (options.fuzzRounds != 0) {
         return RunPreSessionFuzz(options);
+    }
+    if (options.squat != 0 || options.reconnectRounds != 0) {
+        return RunAbuse(options);
     }
     if (options.query) {
         return RunServerQuery(options);

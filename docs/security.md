@@ -24,7 +24,8 @@ loopback it refuses to start without a join password, a host key and
 | Area | Control |
 |---|---|
 | Malformed or oversized packets | 64 KiB packet cap, per-type channel checks, nothing accepted before Hello, server-only messages refused from clients, one canonical encoding per message checked by seeded fuzzing. |
-| Joining | Join password and host key compared in constant time and never logged. Bans checked before any resource is sent. |
+| Connecting | Per address: at most 16 connections without a session, 120 connection attempts a minute and 8 joins a minute (40 at once). A connection without a session is dropped after 120 s, an unfinished handshake after about 5 s. Players in a session never count, and the rejoins a handover asks for are free. Defaults, see [hosting.md](hosting.md#connection-limits). |
+| Joining | Join password and host key compared in constant time and never logged. Bans checked before any resource is sent, `ip:` bans as soon as a connection is made. |
 | Identity | `license:` ids from a per-PC key the game proves without sending, different on every server. `steam:` ids are claimed, so never grant rights to them. |
 | Game messages | Unregistered message ids are rejected. Per-message size bounds and role rules (what a non-simulating game may send) are enforced by default. |
 | Floods | Token buckets per player for game messages (simulator 1000/s and 2 MiB/s, others 300/s and 256 KiB/s), chat and script events; queued data capped. |
@@ -53,15 +54,24 @@ loopback it refuses to start without a join password, a host key and
 
 ## Known gaps
 
-These matter for servers listed publicly and are the next security work:
+One address can no longer use up the connection slots, sit on a connection
+without a session, or make the server send its resources, mod files and
+world over and over (see Connecting above). What is left:
 
-- **Slot squatting.** A peer that says hello but never asks for a session
-  holds one of 16 connection slots. A per-address peer cap and a deadline
-  for sessionless peers will close it.
-- **Connection floods.** There is no per-address rate limit on connection
-  attempts yet.
-- **Download amplification.** Each session request receives the resource
-  manifest and chunks; repeated connect and request cycles are limited only
-  by slots. A per-address session-request rate will close it.
+- **Many addresses at once.** The limits are per address. The server has
+  256 connection slots and one address gets at most 32 of them (the default
+  16, eight sessions and eight being refused), so eight addresses working
+  together, or a stream of connection requests with forged addresses, can
+  still fill them and keep new players out until it stops. Players in the
+  room stay. Block such a flood in front of the server.
+- **Idle players.** Someone who has the join password can take a player
+  slot and never load the world. The first player into an empty world is
+  handed over after 20 s; the others stay until you kick them.
+- **Slow downloads.** The session deadline waits while mod files and
+  resources are moving, so a client that takes them very slowly keeps its connection. It
+  still counts toward its address's 16.
+- **Query floods.** The server answers 50 info queries a second for
+  everyone together. One sender can use that up, and the server then looks
+  offline to the launcher and the server list while players in it play on.
 - **Payload contents.** Game messages within their size and role bounds
   still reach the game's own parsers unvalidated.

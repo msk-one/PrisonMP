@@ -222,6 +222,14 @@ PRISONMP_TEST(console_parses_admin_commands) {
     Check(command.kind == OperatorCommandKind::Kick && command.actor == 3 && command.text == "kicked by the operator");
     Check(prisonmp::ParseOperatorCommand("ban 2 spawning riots", command, error));
     Check(command.kind == OperatorCommandKind::Ban && command.actor == 2 && command.text == "spawning riots");
+    Check(command.identifier.empty());
+    Check(prisonmp::ParseOperatorCommand("ban " + kSteam, command, error));
+    Check(command.kind == OperatorCommandKind::Ban && command.actor == 0 && command.identifier == kSteam &&
+          command.text == "banned by the operator");
+    Check(prisonmp::ParseOperatorCommand("ban ip:" + std::string(40, 'a') + " flooding", command, error));
+    Check(command.identifier == "ip:" + std::string(40, 'a') && command.text == "flooding");
+    Check(!prisonmp::ParseOperatorCommand("ban ip:127.0.0.1", command, error));
+    Check(!prisonmp::ParseOperatorCommand("kick " + kSteam, command, error));
     Check(!prisonmp::ParseOperatorCommand("kick 9", command, error));
     Check(!prisonmp::ParseOperatorCommand("kick x", command, error));
     Check(prisonmp::ParseOperatorCommand("unban " + kSteam, command, error));

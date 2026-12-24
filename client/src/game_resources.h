@@ -132,7 +132,7 @@ public:
 private:
     const VerifiedResource* FindResource(const std::string& name) const;
     void Log(const std::string& line) const;
-    void StopRuntime(const std::string& name);
+    void StopRuntime(std::string name);
     // A resource's VM went away: its UI goes with it.
     // Removes what a resource left behind: its UI and its key bindings.
     void ClearUi(const std::string& name);

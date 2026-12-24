@@ -8,6 +8,11 @@ Multiplayer:
 - When the first player back fails or stalls its load, the server hands the world over again and the next one takes over. A player whose load fails joins again on its own, up to three attempts in a row.
 - Restart the server with players connected and they come back on their own, after `quit` and after a crash. The game keeps its prison on screen, says in the chat area that it is rejoining, and tries for five minutes before it shows the failure dialog.
 - Chat typed while a game rejoins is sent once it is back in, and never ends that game's session.
+- A game in a PrisonMP session never starts the game's own online client: no stock online connection, socket or thread exists from game start to close. That ends a crash some window closes hit while that client shut down and a memory leak of one copy of every game message sent.
+- `--prisonmp-stock-compat` is gone and the game refuses it with a clear message.
+- A game no longer crashes when its session ends or restarts while client resources run, for example when the simulator leaves.
+- Loading or starting another prison leaves the server: the others see you go, the world is handed over if your game simulated it, the server's resources stop in your game, and the server's world no longer reaches your own prison.
+- A join over a slow link waits for the server's resources as long as they keep arriving, instead of giving up after 15 s and leaving the game on its waiting screen while the server counts the player as in.
 
 Downloads:
 - Each release has the NUI download (the `-nui.zip`) next to the main zip, and `SHA256SUMS` covers both.
@@ -21,11 +26,13 @@ Resources (Lua):
 - `weapons_free_changed` fires whoever turns Freefire on or off, including the player whose game simulates.
 - `prisoner_released` and `prisoner_escaped` carry the prisoner's last position instead of -1, -1.
 - World natives called while the server checkpoints or sends the world to a joining player wait for it to finish and then run, instead of answering "unavailable".
-- `World.GetCell` in `gameEval` reads `StaffDir` and `PrisonDir` only when the code uses them; reading every getter of a cell took about 100 ms on a large prison.
+- `World.GetCell` in `gameEval` no longer calls the game's `StaffDir` and `PrisonDir` getters, which fail on every cell and took about 55 ms each to do so on a large prison. Both fields are `nil`, and a cell costs what its other fields cost.
 - An HTML page with focus is drawn in front of the native panels instead of behind them.
 - Object ids keep working when another game takes over the simulation and after a server restart. `getObject`, `getObjectProperty`, `setObjectProperty`, `moveObject`, `navigateObject`, `deleteObject` and `findObjects` reach any object in the world by its id, whoever spawned it. Server and games need this version together.
 
 Server owners:
+- One address can no longer block a server. New per-address limits on open connections without a session (`address_pending_max`), connection attempts (`address_connects_per_minute`) and joins (`address_joins_per_minute`), and a deadline for connections that never start a session (`session_deadline_seconds`), which waits while mod files and resources download. The defaults leave room for a full room behind one router, and the log names the address's `ip:` identifier when a limit trips.
+- `ban IDENTIFIER [REASON]` on the console, in the panel and in chat bans someone who is not in the room. An `ip:` ban now refuses a connection as it is made.
 - Every line of the server log and of a game's log starts with `ts=` and the UTC time to the millisecond, so logs from the server and several PCs sort into one timeline.
 - The server console accepts piped input that starts with a UTF-8 byte order mark.
 - The server log is no longer emptied at start: each start adds an `event=server-start` line and goes on at the end of the file.
