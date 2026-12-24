@@ -1635,6 +1635,17 @@ PRISONMP_TEST(game_proxy_world_simulation_waits_for_session_wiring) {
     Check(body.find("g_worldSimulate(world, dt)") < body.find("g_worldClientUpdate(world, dt)"));
 }
 
+// Each message handed to the game leaves one receive-dispatch line, the
+// per-message trace the live checks count after every session reset.
+PRISONMP_TEST(game_proxy_logs_each_delivery_to_the_game) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const size_t at = source.find("callbacks.delivered = [](int32_t id, int32_t sender) {");
+    Check(at != std::string::npos);
+    const std::string body = source.substr(at, source.find("\n    };", at) - at);
+    Check(body.find("Postf(\"event=receive-dispatch id=%d sender=%d tid=%lu\", id, sender, GetCurrentThreadId());") !=
+          std::string::npos);
+}
+
 PRISONMP_TEST(game_proxy_local_player_number_wiring) {
     const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
     const size_t at = source.find("callbacks.localPlayerNumber = [](int32_t stockValue) {");

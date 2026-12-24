@@ -55,6 +55,8 @@ struct InterfaceCallbacks {
     std::function<int32_t(int32_t stockValue)> localPlayerNumber;
     // The room view to report, or null for the empty stock one.
     std::function<const void*()> roomView;
+    // Each message as it is handed to the game, on the owner thread.
+    std::function<void(int32_t id, int32_t sender)> delivered;
     // Around each outermost Service call on the owner thread.
     std::function<void()> serviceBegin;
     std::function<void()> serviceEnd;

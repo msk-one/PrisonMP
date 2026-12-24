@@ -198,6 +198,9 @@ bool PrisonMPInterface::DispatchRoom(int32_t id, int32_t sender, std::string pay
 }
 
 void PrisonMPInterface::Deliver(int32_t id, int32_t sender, std::string payload) {
+    if (state_->callbacks.delivered) {
+        state_->callbacks.delivered(id, sender);
+    }
     const int32_t size = static_cast<int32_t>(payload.size());
     const auto it = state_->handlers.find(id);
     if (it == state_->handlers.end()) {

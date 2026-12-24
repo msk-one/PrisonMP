@@ -30,6 +30,7 @@ struct Recorder {
     int serviceEnds = 0;
     int32_t localPlayer = -1;
     const void* roomView = nullptr;
+    std::vector<std::string> delivered;
 };
 
 InterfaceCallbacks CallbacksFor(Recorder& recorder) {
@@ -47,6 +48,9 @@ InterfaceCallbacks CallbacksFor(Recorder& recorder) {
         return recorder.localPlayer == -1 ? stockValue : recorder.localPlayer;
     };
     callbacks.roomView = [&recorder] { return recorder.roomView; };
+    callbacks.delivered = [&recorder](int32_t id, int32_t sender) {
+        recorder.delivered.push_back(std::to_string(id) + "/" + std::to_string(sender));
+    };
     callbacks.serviceBegin = [&recorder] { ++recorder.serviceBegins; };
     callbacks.serviceEnd = [&recorder] { ++recorder.serviceEnds; };
     callbacks.note = [&recorder](const char* event, int32_t a, int32_t) {
@@ -218,6 +222,36 @@ PRISONMP_TEST(game_interface_reports_each_dispatch_to_the_stats_callback) {
     RawReceive(iface, 12, 1, "abcd");
     RawReceive(iface, 13, 1, "xy");
     Check(stats.size() == 2 && stats[0] == "12/4/in" && stats[1] == "13/2/in");
+}
+
+// Every message handed to the game is reported once, on the owner thread,
+// as it reaches the handler, whether it was delivered at once or queued; a
+// message refused or dropped never is.
+PRISONMP_TEST(game_interface_reports_each_delivery) {
+    Recorder recorder;
+    PrisonMPInterface iface(CallbacksFor(recorder));
+    iface.Attach();
+    std::vector<std::string> order;
+    RawRegister(iface, 9, [&order, &recorder](int, std::string payload) {
+        order.push_back(payload + " after " + std::to_string(recorder.delivered.size()));
+    });
+    iface.Dispatch(9, 2, "now");
+    iface.Dispatch(40, 3, "unregistered");
+    const uint64_t epoch = iface.RoomEpoch();
+    std::thread network([&iface, epoch] {
+        iface.Dispatch(9, 4, "queued");
+        Check(iface.DispatchRoom(9, 5, "dropped", epoch));
+    });
+    network.join();
+    Check(recorder.delivered.size() == 2);
+    Check(iface.EndRoom(144) == 2);
+    Check(!iface.DispatchRoom(9, 6, "refused", epoch));
+    std::thread again([&iface] { iface.Dispatch(9, 7, "later"); });
+    again.join();
+    iface.Service();
+    Check(recorder.delivered.size() == 3);
+    Check(recorder.delivered[0] == "9/2" && recorder.delivered[1] == "40/3" && recorder.delivered[2] == "9/7");
+    Check(order.size() == 2 && order[0] == "now after 1" && order[1] == "later after 3");
 }
 
 PRISONMP_TEST(game_interface_send_forwards_and_frees_the_payload_once) {

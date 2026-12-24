@@ -1302,6 +1302,9 @@ prisonmp::InterfaceCallbacks MakeInterfaceCallbacks() {
         }
         return &prisonmp::StandaloneRoomView();
     };
+    callbacks.delivered = [](int32_t id, int32_t sender) {
+        Postf("event=receive-dispatch id=%d sender=%d tid=%lu", id, sender, GetCurrentThreadId());
+    };
     // A session reset asked for while the pump dispatches runs only after
     // the outermost pump returns.
     callbacks.serviceBegin = [] { g_serviceGuard.Enter(); };
