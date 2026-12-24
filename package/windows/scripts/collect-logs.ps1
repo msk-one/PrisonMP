@@ -101,8 +101,12 @@ function Protect-Text([string]$Text, [string[]]$Secrets) {
         $Text = [regex]::Replace($Text, $line, '')
     }
     $Text = [regex]::Replace($Text, '(?i)(password|host[-_]?key|token)=(?![01]\b)[^\s"&]+', '$1=<removed>')
-    # What scripts and pages printed, and the errors they raised.
-    $Text = [regex]::Replace($Text, '(event=resource-log [^\r\n]*?\bmessage=|event=nui-console \d+ |event=resource-client-failed [^\r\n]*?\breason=)[^\r\n]*', '$1<text>')
+    # Text that people wrote: what scripts and pages print, the errors they
+    # raise, reasons for a kick or ban, a server's own name.
+    $written = 'event=resource-log [^\r\n]*?\bmessage=', 'event=resource-client-failed [^\r\n]*?\breason=', 'event=nui-console \d+ ',
+        'event=prisonmp-custom-rpc [^\r\n]*?\bvalue=', 'event=enet-server-disconnect reason=(?:19|20) message='
+    $Text = [regex]::Replace($Text, "($($written -join '|'))[^\r\n]*", '$1<text>')
+    $Text = [regex]::Replace($Text, '(message=The server )[^\r\n]*( is full\.)', '$1<server-name>$2')
     if ($env:USERPROFILE) {
         $separator = '(?:\\x5c|[\\/])+'
         $userDir = ($env:USERPROFILE -split '[\\/]+' | ForEach-Object { [regex]::Escape($_) }) -join $separator

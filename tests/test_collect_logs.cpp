@@ -115,6 +115,7 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
           + kStamp + "event=launcher-error message=The server play.kowalski.example:27150 did not answer. no reply from "
           "play.kowalski.example:27150\r\n"
           + kStamp + "event=launcher-error message=The server kowalski-pc:27150 did not answer. cannot resolve kowalski-pc\r\n"
+          + kStamp + "event=launcher-error message=The server Jan K's prison is full.\r\n"
           + kStamp + "event=mods-restored path=C:\\Users\\Jan Kowalski\\AppData\\Local\\Introversion\\Prison Architect\\mods\r\n");
     Write(pc.logs / "prisonmp-41.log",
           kTs + "event=trace-start pid=41 version=9.8.7\r\n"
@@ -127,6 +128,10 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
           + kTs + "event=nui-console 1 https://hello/index.html:7 Jan K opened the page\r\n"
           + kTs + "event=resource-client-failed resource=hello reason=client/main.lua:3: unknown player Jan K\r\n"
           "stack traceback: Jan K\r\n"
+          + kTs + "event=prisonmp-custom-rpc sender=2 tid=7 value=hello from Jan K\r\n"
+          + kTs + "event=enet-server-disconnect reason=19 message=kicked: Jan K asked for it\r\n"
+          + kTs + "event=enet-server-disconnect reason=20 message=banned: Jan K asked for it\r\n"
+          + kTs + "event=enet-server-disconnect reason=5 message=no session within 120 seconds\r\n"
           + kTs + "event=made-up steam=76561197960287930 lan=192.168.1.20 loop=127.0.0.1\r\n"
           + kTs + "event=made-up value=friend-pass\r\n" + kTs +
               "event=made-up value=hunter-seven\r\n" + kTs + "event=made-up value=" + kAdminToken +
@@ -155,7 +160,9 @@ PRISONMP_TEST(collect_logs_zip_holds_no_secrets_and_no_personal_data) {
     const std::string& game = files.at("prisonmp-41.log");
     Check(Has(game, "event=trace-start pid=41 version=9.8.7") && Has(game, "event=session-ready actor=2"));
     Check(Has(game, "resource=hello side=client message=<text>\r\n" + kTs + "event=nui-console 1 <text>\r\n" + kTs +
-                        "event=resource-client-failed resource=hello reason=<text>\r\n" + kTs + "event=made-up steam="));
+                        "event=resource-client-failed resource=hello reason=<text>\r\n"));
+    Check(Has(game, "reason=19 message=<text>") && Has(game, "reason=20 message=<text>") &&
+          Has(game, "reason=5 message=no session within 120 seconds"));
     Check(Has(game, "loop=127.0.0.1") && Has(game, "lan=<local-address-"));
     Check(Has(game, "event=enet-resolve-failed host=<server-name-"));
     const std::string& launcher = files.at("launcher.log");
