@@ -66,7 +66,7 @@ function Initialize-ServerConfig([switch]$Open) {
         'resource_root=resources',
         '# Optional resources, comma-separated. Samples in the resources folder: quiet_shift (co-op score),',
         '# warden_duel (two teams), warden_tablet (an HTML tablet, F6; players with the zip need the NUI download) and',
-        '# world_rules (forces the game speed below whenever a player is ready) and hello (docs\resource-guide.md).',
+        '# world_rules (the game speed the server starts with, below) and hello (docs\resource-guide.md).',
         'resources=',
         '# world_rules.speed=1',
         '# Admins (docs\server-admin.md): copy a player''s license: identifier from the console''s players list.',

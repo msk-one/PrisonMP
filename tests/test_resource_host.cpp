@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -166,11 +167,12 @@ PRISONMP_TEST(resource_manager_world_rules_lifecycle) {
     Check(!manager.Restart("world_rules", error));
     Check(error.find("not running") != std::string::npos);
 
-    // Start replays readiness for every ready actor after the client start.
+    // Start replays readiness for every ready actor after the client start,
+    // and the first of them settles the speed.
     recorder.sent.clear();
     Check(manager.Start("world_rules", error));
-    Check(recorder.speeds.size() == 3);
-    Check(recorder.sent.size() == 3);
+    Check(recorder.speeds.size() == 2);
+    Check(recorder.sent.size() == 2);
     Check(IsEvent(recorder.sent[0], ResourceEventKind::Start));
     Check(IsEvent(recorder.sent[1], ResourceEventKind::Custom, "world_rules:speed"));
     Check(!manager.Start("world_rules", error));
@@ -181,19 +183,23 @@ PRISONMP_TEST(resource_manager_world_rules_lifecycle) {
     recorder.sent.clear();
     Check(manager.Restart("world_rules", error));
     Check(manager.State("world_rules") == ResourceRunState::Running);
-    Check(recorder.speeds.size() == 4);
+    Check(recorder.speeds.size() == 3);
     Check(recorder.sent.size() == 3);
     Check(IsEvent(recorder.sent[0], ResourceEventKind::Stop));
     Check(IsEvent(recorder.sent[1], ResourceEventKind::Start));
     Check(IsEvent(recorder.sent[2], ResourceEventKind::Custom, "world_rules:speed"));
 
-    // No ready world: the request is refused and no speed event is emitted.
+    // No ready world: the request is refused, no speed event is emitted, and
+    // the next player settles it.
     recorder.speedAllowed = false;
+    Check(manager.Restart("world_rules", error));
+    Check(recorder.speeds.size() == 4);
+    Check(AnyLogContains(recorder.logs, "speed not applied"));
+    recorder.speedAllowed = true;
     recorder.sent.clear();
     manager.OnPlayerReady(1);
     Check(recorder.speeds.size() == 5);
-    Check(recorder.sent.empty());
-    Check(AnyLogContains(recorder.logs, "speed not applied"));
+    Check(recorder.sent.size() == 1 && IsEvent(recorder.sent[0], ResourceEventKind::Custom, "world_rules:speed"));
     Check(manager.State("world_rules") == ResourceRunState::Running);
 
     Check(!manager.Start("nope", error));
@@ -203,28 +209,65 @@ PRISONMP_TEST(resource_manager_world_rules_lifecycle) {
     Check(manager.State("nope") == ResourceRunState::Unknown);
 }
 
-// The sample sets its speed for every player who joins; a pause is not its to
-// lift.
-PRISONMP_TEST(resource_manager_world_rules_leaves_a_pause_alone) {
-    Recorder recorder;
-    int64_t roomSpeed = 0;
-    ResourceHostActions actions = ActionsFor(recorder);
-    actions.query = [&roomSpeed](const std::string& kind, const ScriptValue&, ScriptValue& out) {
-        out = Int(roomSpeed);
-        return kind == "gameSpeed";
+// The sample gives a server the speed it starts with. What somebody chose since
+// is not its to change: not when a player joins, not when a handover brings
+// everyone back, and not when a restarted server still has the speed or the
+// pause from before.
+PRISONMP_TEST(resource_manager_world_rules_leaves_a_chosen_speed_alone) {
+    const auto start = [](Recorder& recorder, int64_t& roomSpeed, int64_t policy) {
+        ResourceHostActions actions = ActionsFor(recorder);
+        actions.query = [&roomSpeed](const std::string& kind, const ScriptValue&, ScriptValue& out) {
+            out = Int(roomSpeed);
+            return kind == "gameSpeed";
+        };
+        actions.requestGameSpeed = [&recorder, &roomSpeed](const std::string& resource, int32_t speed) {
+            recorder.speeds.emplace_back(resource, speed);
+            roomSpeed = speed;
+            return true;
+        };
+        std::vector<ResourcePackage> packages;
+        packages.push_back(WorldRules(policy));
+        auto manager = std::make_unique<ResourceManager>(std::move(packages));
+        manager->Attach(std::move(actions));
+        manager->StartAll();
+        return manager;
     };
-    std::vector<ResourcePackage> packages;
-    packages.push_back(WorldRules(2));
-    ResourceManager manager(std::move(packages));
-    manager.Attach(std::move(actions));
-    manager.StartAll();
+    // A fresh server: the first player settles it, later ones change nothing.
+    for (const int64_t chosen : {0, 1, 2, 3}) {
+        Recorder recorder;
+        int64_t roomSpeed = 1;
+        const auto manager = start(recorder, roomSpeed, 1);
+        recorder.ready = {1};
+        manager->OnPlayerReady(1);
+        Check(recorder.speeds.size() == 1 && roomSpeed == 1);
+        roomSpeed = chosen;
+        recorder.ready = {1, 2};
+        manager->OnPlayerReady(2);
+        manager->OnPlayerLeft(1);
+        manager->OnPlayerReady(1);
+        Check(recorder.speeds.size() == 1 && roomSpeed == chosen);
+    }
+    // A restarted server that kept its speed.
+    for (const int64_t kept : {0, 2, 3}) {
+        Recorder recorder;
+        int64_t roomSpeed = kept;
+        const auto manager = start(recorder, roomSpeed, 1);
+        recorder.ready = {1};
+        manager->OnPlayerReady(1);
+        Check(recorder.speeds.empty() && roomSpeed == kept);
+        Check(AnyLogContains(recorder.logs, "not applied: the room is at " + std::to_string(kept)));
+        // Resuming at 1x is a choice too.
+        roomSpeed = 1;
+        manager->OnPlayerReady(2);
+        Check(recorder.speeds.empty());
+    }
+    // A server that is set up to start faster.
+    Recorder recorder;
+    int64_t roomSpeed = 1;
+    const auto manager = start(recorder, roomSpeed, 2);
     recorder.ready = {1};
-    manager.OnPlayerReady(1);
-    Check(recorder.speeds.empty());
-    Check(AnyLogContains(recorder.logs, "the game is paused"));
-    roomSpeed = 1;
-    manager.OnPlayerReady(1);
-    Check(recorder.speeds == (std::vector<std::pair<std::string, int32_t>>{{"world_rules", 2}}));
+    manager->OnPlayerReady(1);
+    Check(roomSpeed == 2 && recorder.speeds.size() == 1);
 }
 
 PRISONMP_TEST(resource_manager_denies_unsafe_speed_requests) {

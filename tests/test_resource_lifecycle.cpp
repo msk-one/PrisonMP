@@ -261,9 +261,10 @@ void RequireOrder(const std::string& text, const std::vector<std::string>& steps
 
 // Scenario: the whole loopback path with a valid world_rules config.
 // A simulated host (actor 1) and two simulated snapshot joiners (actors 2 and
-// 3) each become ready; the policy reaches every ready session only after the
-// transfer completed, the speed control always precedes the typed event, the
-// host's applied speed survives each pause/resume, and quit shuts all down.
+// 3) each become ready. The first player settles the policy speed, the speed
+// control precedes the typed event, and a joiner gets the room's speed with its
+// snapshot. The console sets 3x between the two joins, and the second join does
+// not change it back. Quit shuts all down.
 void ScenarioWorldRulesWithSnapshotJoiners() {
     const fs::path dir = prisonmp::test::MakeTestDir("world-rules-e2e");
     const fs::path root = dir / "resources";
@@ -300,10 +301,13 @@ void ScenarioWorldRulesWithSnapshotJoiners() {
                                  "--snapshot-sim-joiner"});
         Check(joiners[i].Start(prisonmp::test::ConnectorExecutable(), args, joinerOut[i], false, error));
         WaitFor(log, "event=snapshot-complete transfer=" + std::to_string(i + 1) + " actor=" + actor, "joiner ready");
-        WaitFor(joinerOut[i], "message=server speed policy 2", "joiner policy");
-        WaitForCount(hostOut, "event=speed-applied speed=2 simulated=1", static_cast<size_t>(i + 2), "host reapply");
+        WaitFor(joinerOut[i], "event=resource-client-started resource=world_rules", "joiner resource");
+        if (i == 0) {
+            SendLine(server, "speed 3");
+            WaitFor(log, "event=server-speed speed=3 by=console", "speed from the console");
+            WaitFor(joinerOut[0], "event=server-speed-control speed=3", "joiner 2 follows");
+        }
     }
-    WaitForCount(joinerOut[0], "message=server speed policy 2", 2, "joiner 2 sees joiner 3's policy");
     for (const fs::path& out : {hostOut, joinerOut[0], joinerOut[1]}) {
         WaitFor(out, "event=heartbeat-ack", "heartbeat");
     }
@@ -323,36 +327,34 @@ void ScenarioWorldRulesWithSnapshotJoiners() {
                  {"event=session-ready session=1 actor=1", "event=resource-speed-sent resource=world_rules speed=2",
                   "event=snapshot-begin transfer=1", "event=snapshot-paused transfer=1 ",
                   "event=snapshot-resume-sent transfer=1 actor=1 prev-speed=2", "event=snapshot-complete transfer=1 actor=2",
-                  "event=resource-speed-sent resource=world_rules speed=2", "event=snapshot-begin transfer=2",
-                  "event=snapshot-paused transfer=2 ", "event=snapshot-complete transfer=2 actor=3",
-                  "event=resource-speed-sent resource=world_rules speed=2", "event=console-quit",
-                  "event=server-stopped"},
+                  "event=server-speed speed=3 by=console", "event=snapshot-begin transfer=2",
+                  "event=snapshot-paused transfer=2 ", "event=snapshot-resume-sent transfer=2 actor=1 prev-speed=3",
+                  "event=snapshot-complete transfer=2 actor=3", "event=console-quit", "event=server-stopped"},
                  "server");
-    Check(prisonmp::test::CountOccurrences(serverLog, "event=resource-speed-sent") == 3);
-    for (const char* transfer : {"1", "2"}) {
-        const size_t at = serverLog.find(std::string("event=snapshot-paused transfer=") + transfer + " ");
+    Check(prisonmp::test::CountOccurrences(serverLog, "event=resource-speed-sent resource=world_rules") == 1);
+    const std::string speedAt[2] = {"2", "3"};
+    for (int i = 0; i < 2; ++i) {
+        const size_t at = serverLog.find("event=snapshot-paused transfer=" + std::to_string(i + 1) + " ");
         Check(at != std::string::npos);
         const std::string line = serverLog.substr(at, serverLog.find('\n', at) - at);
-        Check(line.find(" prev-speed=2 ") != std::string::npos);
+        Check(line.find(" prev-speed=" + speedAt[i] + " ") != std::string::npos);
     }
     Check(serverLog.find("event=resource-speed-refused") == std::string::npos);
     for (int i = 0; i < 2; ++i) {
         const std::string transfer = std::to_string(i + 1);
         RequireOrder(prisonmp::test::ReadTextFile(joinerOut[i]),
-                     {"event=resource-set-verified", "event=snapshot-resume transfer=" + transfer + " prev-speed=2",
+                     {"event=resource-set-verified",
+                      "event=snapshot-resume transfer=" + transfer + " prev-speed=" + speedAt[i],
                       "event=session-ready-sent transfer-id=" + transfer,
-                      "event=resource-client-started resource=world_rules",
-                      "event=resource-speed-control resource=world_rules speed=2",
-                      "message=server speed policy 2", "event=server-shutdown"},
+                      "event=resource-client-started resource=world_rules", "event=server-shutdown"},
                      "joiner");
     }
     RequireOrder(prisonmp::test::ReadTextFile(hostOut),
                  {"event=resource-client-started resource=world_rules",
                   "event=resource-speed-control resource=world_rules speed=2", "message=server speed policy 2",
                   "event=snapshot-pause transfer=1", "event=snapshot-resume transfer=1 prev-speed=2",
-                  "event=resource-speed-control resource=world_rules speed=2", "message=server speed policy 2",
-                  "event=snapshot-pause transfer=2", "event=resource-speed-control resource=world_rules speed=2",
-                  "event=server-shutdown"},
+                  "event=server-speed-control speed=3", "event=snapshot-pause transfer=2",
+                  "event=snapshot-resume transfer=2 prev-speed=3", "event=server-shutdown"},
                  "host");
 }
 

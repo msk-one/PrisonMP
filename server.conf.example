@@ -72,8 +72,8 @@ world=worlds/default.prison
 
 log_path=logs/server.log
 resource_root=resources
-# Optional: resources=world_rules forces the game speed below whenever a player
-# is ready.
+# Optional: resources=world_rules sets the game speed below once, when the first
+# player is in. A speed set by an admin after that stays.
 resources=
 # world_rules.speed=1
 # Where resources keep their saved data (prisonmp.setKvp), one .kvp file each.

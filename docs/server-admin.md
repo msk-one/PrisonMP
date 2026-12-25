@@ -99,6 +99,11 @@ sees the change and who made it in chat. Resources can set it too
 line under the clock follow. While a player is joining, a change is refused
 with a message; try again a few seconds later.
 
+A player who joins gets the room's speed and never changes it. The
+`world_rules` sample sets its `speed` once, when the first player after a
+server start is in, and leaves the room alone when it is paused or at another
+speed than normal by then.
+
 ### A paused server
 
 A pause holds until someone sets another speed. It outlasts the admin who

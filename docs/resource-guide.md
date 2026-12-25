@@ -191,8 +191,9 @@ permissions=world.edit
 
 `world.edit` covers the world natives and `simulatorEval`,
 `world.checkpoint` covers `checkpoint`, `game.speed` covers
-`setGameSpeed`. A resource that sets a speed for joining players should leave
-a pause alone: `if prisonmp.getGameSpeed() == 0 then return end`.
+`setGameSpeed`. Before a resource sets a speed by itself, `getGameSpeed`
+says what the room is at: a pause or a speed an admin chose is not its to
+change.
 
 ## 10. When things go wrong
 
@@ -213,7 +214,7 @@ Read the samples in `resources/`:
 | Resource | Shows |
 |---|---|
 | `hello` | this guide: events, state, panels, keys, storage, an export |
-| `world_rules` | typed config and a permission (`game.speed`) |
+| `world_rules` | the speed a server starts with: typed config and a permission (`game.speed`) |
 | `quiet_shift` | a co-op game mode: game events, money natives, threads |
 | `warden_duel` | a competitive mode split across the map |
 | `warden_tablet` | an HTML page (NUI) with callbacks |
