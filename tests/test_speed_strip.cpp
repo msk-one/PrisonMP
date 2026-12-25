@@ -4,6 +4,7 @@
 
 namespace {
 
+using prisonmp::SpeedKeeper;
 using prisonmp::SpeedStrip;
 using prisonmp::SpeedStripMode;
 
@@ -96,4 +97,31 @@ PRISONMP_TEST(speed_strip_works_with_a_server_that_sends_no_status) {
     strip.OnStatus({1, false});
     strip.OnGameSpeed(2);
     Check(strip.View(true, true).text == "1x - 2 players");
+}
+
+// The simulator's game lifts its own pauses, so it is put back at once, but
+// not before a change that is still on its way has arrived.
+PRISONMP_TEST(speed_keeper_puts_the_simulator_back_at_once) {
+    SpeedKeeper keeper;
+    keeper.OnChange(10000);
+    Check(!keeper.Due(true, 1, 0, 10500));
+    Check(!keeper.Due(true, 0, 0, 10600));
+    Check(keeper.Due(true, 1, 0, 11000));
+    keeper.OnChange(11000);
+    Check(!keeper.Due(true, 1, 0, 11999));
+    Check(keeper.Due(true, 1, 0, 12000));
+}
+
+// Seen live: the simulator stood still for 1.4 s to write a checkpoint at 3x,
+// its joiners with it, and a joiner that was put back to 3x ran ahead alone.
+PRISONMP_TEST(speed_keeper_lets_joiners_stop_with_the_simulator) {
+    SpeedKeeper keeper;
+    keeper.OnChange(10000);
+    Check(!keeper.Due(false, 0, 3, 20000));
+    Check(!keeper.Due(false, 0, 3, 21400));
+    Check(!keeper.Due(false, 3, 3, 21500));
+    // A difference that nothing ends is put right after a while.
+    Check(!keeper.Due(false, 1, 0, 30000));
+    Check(!keeper.Due(false, 1, 0, 34999));
+    Check(keeper.Due(false, 1, 0, 35000));
 }

@@ -45,4 +45,23 @@ std::optional<std::string> SpeedStrip::Press(int32_t speed, bool inSession, uint
     return "/speed " + std::to_string(speed);
 }
 
+void SpeedKeeper::OnChange(uint64_t nowMs) {
+    changedAtMs_ = nowMs;
+    differsSinceMs_ = 0;
+}
+
+bool SpeedKeeper::Due(bool simulator, int32_t observed, int32_t expected, uint64_t nowMs) {
+    if (observed == expected) {
+        differsSinceMs_ = 0;
+        return false;
+    }
+    if (differsSinceMs_ == 0) {
+        differsSinceMs_ = nowMs;
+    }
+    if (nowMs - changedAtMs_ < kSpeedCorrectEveryMs) {
+        return false;
+    }
+    return simulator || nowMs - differsSinceMs_ >= kJoinerSpeedPatienceMs;
+}
+
 } // namespace prisonmp

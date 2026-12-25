@@ -78,8 +78,9 @@ PrisonMP keeps that model and moves ownership to the server:
   (`stock_rpc_policy`), rate limits it and forwards it to its targets.
   Game speed and pause changes from games are dropped; the server sets the
   speed for everyone. Players allowed `command.speed` keep the game's speed
-  buttons, which send the server `/speed`. Every game holds itself to the
-  room's speed, and the simulator does not advance a paused world.
+  buttons, which send the server `/speed`. The simulator holds itself to
+  the room's speed, the other games follow it, and a paused world does not
+  advance.
 - **Checkpoints.** Every `checkpoint_seconds`, on the console's
   `checkpoint` and at shutdown, the server pulls the simulator's save the
   way a joiner would, replaces its copy and writes it to disk (the previous

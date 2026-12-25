@@ -52,4 +52,23 @@ private:
     uint64_t pressedAtMs_ = 0;
 };
 
+// Says when a game's own speed has to be put back to the room's. The
+// simulator's at once: its game ends its own pauses after some events. A
+// joiner's game takes its speed from the simulator's stock updates, which also
+// stop it while the simulator writes a save, so only a difference that lasts
+// is one those updates will not end.
+constexpr uint64_t kSpeedCorrectEveryMs = 1000;
+constexpr uint64_t kJoinerSpeedPatienceMs = 5000;
+
+class SpeedKeeper {
+public:
+    // A change of the speed is on its way to the game.
+    void OnChange(uint64_t nowMs);
+    bool Due(bool simulator, int32_t observed, int32_t expected, uint64_t nowMs);
+
+private:
+    uint64_t changedAtMs_ = 0;
+    uint64_t differsSinceMs_ = 0;
+};
+
 } // namespace prisonmp

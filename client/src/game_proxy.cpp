@@ -808,7 +808,7 @@ void __fastcall GameSpeedCallbackHook(void* unused1, void* unused2, int32_t spee
 // Game speed is fixed by the server in a PrisonMP session: 1x unless the
 // server (or a server resource with game.speed) sets another speed.
 std::atomic<int32_t> g_serverSpeed = 1;
-uint64_t g_lastSpeedCorrectionMs = 0;
+prisonmp::SpeedKeeper g_speedKeeper;
 
 // A server's world is loaded: from the end of its load to the next map close.
 std::atomic<bool> g_serverWorldLoaded{false};
@@ -2098,8 +2098,7 @@ bool g_resourceReadySent = false;
 // snapshot resume uses: RPC96 through the wrong-thread dispatch queue on the
 // host (the authority), the joiner-speed control on the game thread otherwise.
 void ApplySpeedHere(int32_t speed) {
-    // The change takes a few frames to arrive; EnforceServerSpeed waits.
-    g_lastSpeedCorrectionMs = prisonmp::CurrentTimeMs();
+    g_speedKeeper.OnChange(prisonmp::CurrentTimeMs());
     if (LocalIsAuthority()) {
         SubmitStockGameSpeed(speed);
         return;
@@ -2386,9 +2385,9 @@ void DriveStandaloneSession(ENetPeer* server) {
 // Loaded, host Resumed) and the joiner's post-resume SessionReady with the
 // bound transfer id. Wire order rules from DriveStandaloneSession apply.
 // Any other path that changes this game's speed is put back to the server's
-// speed, at most once a second, and never while a snapshot transfer owns the
+// speed when SpeedKeeper says so, and never while a snapshot transfer owns the
 // speed. The game has a few: it ends its own pauses and slows down for some
-// events, in every game of the room by itself.
+// events.
 void EnforceServerSpeed() {
     if (!SpeedControlsLocked() || !(LocalIsAuthority() || g_serverWorldLoaded.load()) || !g_snapshotDriver) {
         return;
@@ -2404,8 +2403,7 @@ void EnforceServerSpeed() {
         return;
     }
     const int32_t expected = g_serverSpeed.load();
-    const uint64_t now = prisonmp::CurrentTimeMs();
-    if (observed == expected || now - g_lastSpeedCorrectionMs < 1000) {
+    if (!g_speedKeeper.Due(LocalIsAuthority(), observed, expected, prisonmp::CurrentTimeMs())) {
         return;
     }
     Postf("event=speed-corrected observed=%d expected=%d", observed, expected);
@@ -2434,7 +2432,7 @@ void DriveSnapshotTransfer(ENetPeer* server) {
                 apply.kind = prisonmp::ControlKind::ApplyJoinerSpeed;
                 apply.speed = event.speed;
                 g_serverSpeed = event.speed;
-                g_lastSpeedCorrectionMs = prisonmp::CurrentTimeMs();
+                g_speedKeeper.OnChange(prisonmp::CurrentTimeMs());
                 SubmitControlMessage(apply);
                 Postf("event=joiner-speed-requested value=%d tid=%lu", event.speed,
                       GetCurrentThreadId());
@@ -2443,7 +2441,7 @@ void DriveSnapshotTransfer(ENetPeer* server) {
             // A restored speed is the server's: what was read at the pause can
             // be older than a change that was on its way.
             SubmitStockGameSpeed(event.speed == 0 ? 0 : g_serverSpeed.load());
-            g_lastSpeedCorrectionMs = prisonmp::CurrentTimeMs();
+            g_speedKeeper.OnChange(prisonmp::CurrentTimeMs());
             if (event.speed == 0) {
                 prisonmp::ControlMessage confirm;
                 confirm.kind = prisonmp::ControlKind::ConfirmSpeed;
