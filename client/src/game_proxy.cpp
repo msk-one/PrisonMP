@@ -3163,8 +3163,10 @@ void RunEnetClient() {
             }
         }
         if (rejoining && (!rejoinNoticed || now >= nextRejoinNotice)) {
+            const bool lost = prisonmp::SessionFailureRetries(g_adapter->Status().reason);
             ShowChatNotice(rejoinNoticed ? "Still trying to rejoin the server..."
-                                         : "Lost the server. Trying to rejoin, this can take a few minutes.");
+                           : lost         ? "Lost the server. Trying to rejoin, this can take a few minutes."
+                                          : "Rejoining the server...");
             Postf("event=rejoin-notice repeat=%d", rejoinNoticed ? 1 : 0);
             nextRejoinNotice = now + kRejoinNoticeEveryMs;
         }
