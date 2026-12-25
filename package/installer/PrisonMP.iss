@@ -3,6 +3,8 @@
 ;   Version   0.1.2
 ;   Package   the folder that goes into the main zip
 ;   Nui       the prisonmp_nui folder that goes into the -nui.zip
+; and, for a signed release, SignedUninstallerDir: where the uninstaller is
+; signed (tools/signing.ps1).
 
 #define Site "https://hub.prison.mp"
 #define Repo "https://github.com/msk-one/PrisonMP"
@@ -33,6 +35,10 @@ ShowLanguageDialog=no
 ; PrepareToInstall says what to close. Closing a running game or server from
 ; here would cost its player or owner the last minutes.
 CloseApplications=no
+#ifdef SignedUninstallerDir
+SignedUninstaller=yes
+SignedUninstallerDir={#SignedUninstallerDir}
+#endif
 Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes

@@ -3,9 +3,10 @@
 # the installer: out/PrisonMP-Setup-v0.1.2.exe for the name below. Run from the
 # repository root after cmake --build build --config Release.
 #   tools/package.ps1 [-Name PrisonMP-v0.1.2-windows-x64] [-RequireNui] [-RequireInstaller]
+# -UninstallerDir holds the uninstaller signed on its own (tools/signing.ps1).
 # They hold only listed files: tracked repository files and the build outputs
 # named below, never what a run left behind (logs, saved state).
-param([string]$Name, [switch]$RequireNui, [switch]$RequireInstaller)
+param([string]$Name, [switch]$RequireNui, [switch]$RequireInstaller, [string]$UninstallerDir)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Name) { $Name = "PrisonMP-$((git -C $root rev-parse --short HEAD).Trim())" }
@@ -85,7 +86,9 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\P
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if ($iscc -and (Test-Path "$nui\prisonmp_nui.exe")) {
     $setup = $Name -replace '^PrisonMP-(.+?)(-windows-x64)?$', 'PrisonMP-Setup-$1'
-    & $iscc /Qp "/DVersion=$version" "/DPackage=$stage" "/DNui=$nuiStage" "/O$(Join-Path $root 'out')" "/F$setup" "$root\package\installer\PrisonMP.iss"
+    $defines = @("/DVersion=$version", "/DPackage=$stage", "/DNui=$nuiStage")
+    if ($UninstallerDir) { $defines += "/DSignedUninstallerDir=$UninstallerDir" }
+    & $iscc /Qp $defines "/O$(Join-Path $root 'out')" "/F$setup" "$root\package\installer\PrisonMP.iss"
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
     Write-Host (Join-Path $root "out\$setup.exe")
 } elseif ($RequireInstaller) {

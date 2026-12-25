@@ -11,6 +11,10 @@ on:
         description: Run the release job on this ref without publishing
         type: boolean
         default: false
+      sign_test:
+        description: Sign with SignPath's test certificate
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,8 +22,16 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
+    permissions:
+      actions: read
+      contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+    env:
+      # Signing is off until the repository has the SignPath settings. Then
+      # every publishing run is signed, and so is a run that asks for a test.
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && ((github.ref_type == 'tag' && !inputs.release_dry_run) || inputs.sign_test) }}
+      SIGN_POLICY: ${{ (github.ref_type == 'tag' && !inputs.release_dry_run) && 'release-signing' || 'test-signing' }}
     steps:
       - uses: actions/checkout@v7
       - name: Version
@@ -33,6 +45,10 @@ jobs:
               throw "tag $env:GITHUB_REF_NAME does not match $version in CMakeLists.txt"
           }
           "version=$version" >> $env:GITHUB_OUTPUT
+          "number=$($match.Matches[0].Groups[1].Value)" >> $env:GITHUB_OUTPUT
+          $label = if ($env:GITHUB_REF_TYPE -eq 'tag' -or '${{ inputs.release_dry_run }}' -eq 'true') { $version } else { $env:GITHUB_SHA }
+          "PACKAGE=PrisonMP-$label-windows-x64" >> $env:GITHUB_ENV
+          if ('${{ inputs.sign_test }}' -eq 'true' -and $env:SIGN -ne 'true') { throw 'sign_test needs the SignPath settings (vars.SIGNPATH_ORGANIZATION_ID)' }
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
       - name: Build
@@ -46,7 +62,10 @@ jobs:
           $name = (Select-String -Path tools/fetch_cef.ps1 -Pattern '^\$name = ''(.+)''$').Matches[0].Groups[1].Value
           if (-not $name) { throw 'no CEF version in tools/fetch_cef.ps1' }
           "name=$name" >> $env:GITHUB_OUTPUT
+      # A signed build downloads CEF afresh: SignPath takes nothing that an
+      # earlier run left in a cache.
       - uses: actions/cache@v6
+        if: env.SIGN != 'true'
         with:
           path: third_party/cef/${{ steps.cef.outputs.name }}
           key: cef-${{ steps.cef.outputs.name }}
@@ -61,9 +80,72 @@ jobs:
         run: cmake -S . -B build-nui -G "Visual Studio 17 2022" -A x64 "-DPRISONMP_CEF_ROOT=${{ steps.fetch.outputs.root }}"
       - name: Build NUI
         run: cmake --build build-nui --config Release --target prisonmp_nui --parallel
+      - name: Binaries to sign
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: ./tools/signing.ps1 collect -Pass binaries -Name $env:PACKAGE
+      - uses: actions/upload-artifact@v7
+        if: env.SIGN == 'true'
+        id: binaries
+        with:
+          name: unsigned-binaries
+          path: out/signing/unsigned/
+          retention-days: 1
+          overwrite: true
+      # Waits until the request is approved in SignPath.
+      - uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        if: env.SIGN == 'true'
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGN_POLICY }}
+          artifact-configuration-slug: binaries
+          github-artifact-id: ${{ steps.binaries.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.number) }}
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: out/signing/signed
+      - name: Take the signed binaries
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: ./tools/signing.ps1 restore -Pass binaries -Name $env:PACKAGE -Release:($env:SIGN_POLICY -eq 'release-signing')
       - name: Package
         shell: pwsh
-        run: ./tools/package.ps1 -Name "PrisonMP-${{ (github.ref_type == 'tag' || inputs.release_dry_run) && steps.version.outputs.version || github.sha }}-windows-x64" -RequireNui -RequireInstaller
+        run: |
+          $signed = @{}
+          if ($env:SIGN -eq 'true') { $signed.UninstallerDir = "$PWD\out\signing\uninstaller" }
+          ./tools/package.ps1 -Name $env:PACKAGE -RequireNui -RequireInstaller @signed
+      - name: Installer to sign
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: ./tools/signing.ps1 collect -Pass installer -Name $env:PACKAGE
+      - uses: actions/upload-artifact@v7
+        if: env.SIGN == 'true'
+        id: installer
+        with:
+          name: unsigned-installer
+          path: out/signing/unsigned/
+          retention-days: 1
+          overwrite: true
+      # Waits until the request is approved in SignPath.
+      - uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        if: env.SIGN == 'true'
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGN_POLICY }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.number) }}
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: out/signing/signed
+      - name: Take the signed installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: ./tools/signing.ps1 restore -Pass installer -Name $env:PACKAGE -Release:($env:SIGN_POLICY -eq 'release-signing')
       - uses: actions/upload-artifact@v7
         with:
           name: windows

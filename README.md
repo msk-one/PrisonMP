@@ -37,13 +37,13 @@ Without an installer, for example for a server PC:
 
 To check a download against `SHA256SUMS` from the same release, run
 `Get-FileHash PrisonMP-* | ForEach-Object { Select-String $_.Hash SHA256SUMS }`
-in PowerShell: it prints a line for every file that matches. The binaries are
-not code signed, so Windows may warn when you start the installer or the
-launcher.
+in PowerShell: it prints a line for every file that matches. Windows may still
+warn when you start the installer or the launcher: releases up to 0.1.2 are not
+[code signed](#code-signing-policy), and a new release has no reputation yet.
 
 ## Code signing policy
 
-Releases up to 0.1.2 are not signed. For signed releases: free code signing
+A signed file shows SignPath Foundation as its publisher. Free code signing
 provided by [SignPath.io](https://about.signpath.io), certificate by
 [SignPath Foundation](https://signpath.org). Roles, what is signed and how it is
 built are in the [code signing policy](docs/code-signing.md), and what PrisonMP

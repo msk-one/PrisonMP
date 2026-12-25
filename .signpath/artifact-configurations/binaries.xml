@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Artifact configuration "binaries" of the SignPath project: the first
+     signing request of a release (tools/signing.ps1). Enter it in SignPath;
+     nothing reads this file from the repository. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="PrisonMP" product-version="${version}">
+      <include path="prisonmp_launcher.exe" />
+      <include path="prisonmp_server.exe" />
+      <include path="pops_api.dll" />
+      <include path="prisonmp_nui.exe" />
+      <include path="uninstaller.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

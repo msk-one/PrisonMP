@@ -1,8 +1,7 @@
 # Code signing policy
 
-Releases up to and including 0.1.2 are not code signed. PrisonMP is applying to
-the SignPath Foundation for a certificate, and this is the policy for signed
-releases.
+Releases up to and including 0.1.2 are not code signed. A signed file shows
+SignPath Foundation as its publisher.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io),
 certificate by [SignPath Foundation](https://signpath.org).

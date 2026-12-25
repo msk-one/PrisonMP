@@ -8,9 +8,10 @@ differs, it says so.
 
 ## Windows warns when I start the installer or the launcher
 
-The programs are not code signed yet, so SmartScreen may say "Windows
-protected your PC". Choose **More info**, then **Run anyway**. Only do that
-with a file from the
+SmartScreen may say "Windows protected your PC" about a release it has not seen
+much of yet, and releases up to 0.1.2 are not
+[code signed](https://github.com/msk-one/PrisonMP/blob/main/docs/code-signing.md).
+Choose **More info**, then **Run anyway**. Only do that with a file from the
 [releases page](https://github.com/msk-one/PrisonMP/releases). To check
 yours against `SHA256SUMS` from the same release, run this in PowerShell in
 the folder with the files. It prints a line for every file that matches:
