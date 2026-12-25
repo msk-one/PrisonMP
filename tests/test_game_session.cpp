@@ -1147,8 +1147,8 @@ PRISONMP_TEST(game_session_adapter_joiner_auto_reconnects_without_test_flag) {
 
 // Failed reclaim attempts back off 0, 1, 2 and 4 s from when the drop is
 // first polled. A drop after the last attempt turns into a rejoin with no
-// token, and the session fails with the dialog only when that runs out of
-// its window.
+// token, and the game stops and says why only when that runs out of its
+// window.
 PRISONMP_TEST(game_session_adapter_auto_reconnect_backs_off_then_fails) {
     AdapterFixture fixture;
     fixture.adapter->OnBeginManagedJoin();
@@ -1185,9 +1185,10 @@ PRISONMP_TEST(game_session_adapter_auto_reconnect_backs_off_then_fails) {
     fixture.adapter->OnSessionRejected(DisconnectReason::Timeout);
     Check(fixture.adapter->Phase() == SessionPhase::Idle);
     Check(!fixture.adapter->Rejoining());
-    Check(fixture.calls.resetCalls == 1);
-    Check(fixture.calls.roomResults.size() == 2);
-    Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(DisconnectReason::Timeout));
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(fixture.adapter->Status().state == prisonmp::ConnectionState::Stopped);
+    Check(fixture.adapter->Status().reason == DisconnectReason::Timeout);
 }
 
 // Reaching Ready again restores the full attempt budget, so a long session
