@@ -120,7 +120,7 @@ the `command.speed` permission.
 | `speed 1` / `speed 2` | normal or fast game speed |
 | `checkpoint` | save the live prison now |
 | `world` / `world save PATH` | describe the world / write it to a `.prison` file |
-| `start NAME`, `stop NAME`, `restart NAME` | control a resource |
+| `start NAME`, `stop NAME`, `restart NAME` | control a resource using the code loaded at server startup. Restart the server to pick up edits |
 | `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `ban IDENTIFIER [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
 | `add_ace`, `remove_ace`, `add_principal`, `remove_principal`, `aces` | permissions until restart |
 | `quit` | final checkpoint and stop |

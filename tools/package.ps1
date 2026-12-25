@@ -36,6 +36,7 @@ foreach ($doc in 'troubleshooting.md', 'hosting.md', 'server-admin.md', 'mods.md
     Copy-Item "$root\docs\$doc" "$stage\docs\"
 }
 Copy-Tracked 'worlds' "$stage\worlds"
+Copy-Tracked 'resource-kit' "$stage\resource-kit"
 Copy-Tracked 'package/windows' $stage
 # SECURITY.md goes along because docs/security.md links to it.
 foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'server.conf.example') {
