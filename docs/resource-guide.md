@@ -23,6 +23,18 @@ See [hosting.md](hosting.md) for the installer update rules. Neither
 removes a separate resource folder whose name does not clash with a
 shipped one.
 
+Try it immediately:
+
+```powershell
+.\bin\prisonmp_server.exe --try-resource night_shift --chat /hi_night_shift
+```
+
+Look for `delivered target=1 event=night_shift:greet "Hello from night_shift!"`
+twice: once on join and once for the command. This runs real server Lua
+with a simulated player. It does not open a network port or write saves.
+See [recipes](#recipes) for more. To run the server itself, follow the
+steps below.
+
 Save this as `dev.conf` next to `server.conf.example`:
 
 ```
@@ -312,6 +324,59 @@ permissions=world.edit
 - Long waits belong in `prisonmp.thread`: inside a thread,
   `prisonmp.wait(ms)` and the world natives pause the thread instead of
   blocking.
+
+## Recipes
+
+Use `--try-resource NAME` for a single folder under `resources`. Use
+`--try-config dev.conf` instead to load the selected resources together
+with their settings and dependencies. The runner starts them in order,
+brings 1 to 8 players to `player_ready`, sends each `--chat` as actor 1,
+then leaves and stops. An unknown command, load error or script failure
+gives a nonzero exit code. Saved keys live only for that run.
+
+This checks server handlers, not client Lua, built-in admin commands,
+permissions, the network or the simulation. No prison is loaded.
+Only timers already due at each step can run. `delivered` means the
+target was ready, not that anyone saw the message.
+
+### Count players before handling a command
+
+```powershell
+.\bin\prisonmp_server.exe --try-resource hello --players 2 --chat /visits
+```
+
+Look for `Welcome, Ada`, `Welcome, Bo`, then `Visits so far: 2`.
+Run it again: the count is still 2.
+
+### Stop a chat message
+
+Add this to your own `night_shift/server.lua`:
+
+```lua
+prisonmp.on('chat_message', function(actor, text)
+  if text == 'spoiler' then
+    prisonmp.log('Hidden message from ' .. actor)
+    return false
+  end
+end)
+```
+
+Run `.\bin\prisonmp_server.exe --try-resource night_shift --chat spoiler --chat hello`.
+Expect `Hidden message from 1`, `event=chat-cancelled actor=1`, then `event=chat actor=1`.
+
+### Greet a player with a setting
+
+In `night_shift/resource.conf` add `config=rule:string`. In `dev.conf`
+add `night_shift.rule=Ask before borrowing money`. Add this to `server.lua`:
+
+```lua
+prisonmp.on('player_ready', function(actor)
+  prisonmp.triggerClient('night_shift:greet', actor, prisonmp.getConfig('rule'))
+end)
+```
+
+Run `.\bin\prisonmp_server.exe --try-config dev.conf`. Expect a greeting
+followed by `delivered target=1 event=night_shift:greet "Ask before borrowing money"`.
 
 ## Preview an HTML page
 
