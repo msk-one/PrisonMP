@@ -45,10 +45,11 @@ constexpr uint64_t kHandshakeReportMs = 10000;
 constexpr double kQueryRepliesPerSecond = 50;
 constexpr double kQueryReplyBurst = 100;
 // Games up to this protocol try again without telling the player why they were
-// refused. They do show chat, so the reason goes there, and they are let go
-// only after this long, so it is not repeated every few seconds.
+// refused. They do show chat, so the reason goes there. They are let go later
+// than others, but before CheckTimeouts would do it, so that they come back and
+// repeat it less often.
 constexpr uint16_t kLastSilentProtocol = 13;
-constexpr uint64_t kSilentGameDisconnectMs = 10000;
+constexpr uint64_t kSilentGameDisconnectMs = 4000;
 constexpr uint64_t kMasterHeartbeatMs = 30000;
 constexpr uint64_t kMasterResolveMs = 10 * 60 * 1000;
 // ENet's intercept callback has no user pointer; one server per process.
@@ -965,6 +966,10 @@ void Server::RefuseVersion(ClientState& client, const HelloVersion& version) {
                                                        : DisconnectReason::BuildMismatch,
            text);
     if (silent) {
+        // Such a game holds its start, on a black screen, until it has the
+        // server's mods, and every new connection makes it wait longer. A mod
+        // list that does not match its hash makes it go on with its own mods.
+        Send(client, Channel::Bulk, EncodeModManifestChunk(ModManifestChunk{}), true);
         client.disconnectAtMs = CurrentTimeMs() + kSilentGameDisconnectMs;
     }
 }

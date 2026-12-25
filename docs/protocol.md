@@ -117,7 +117,8 @@ A server that gets a Hello of another version answers with Disconnect,
 `ProtocolMismatch` or `BuildMismatch`. The text names both releases and
 where to get the new one, and the game shows it and stops trying. Games
 up to 0.1.2 try again without showing it, so the server also sends them the
-text as a chat line. Servers up to 0.1.2 cannot read a newer Hello and
+text as a chat line, and a mod list with a wrong hash, which ends their wait
+for the server's mods at the start. Servers up to 0.1.2 cannot read a newer Hello and
 answer `Malformed`; a game takes that, before its Hello was accepted, as an
 older server.
 

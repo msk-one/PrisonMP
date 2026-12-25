@@ -2854,6 +2854,7 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 }
                 g_versionRefusedReason = disconnect.reason;
                 g_versionRefused = true;
+                prisonmp::game_mods::StopWaiting("the server runs another version");
                 Postf("event=version-refused reason=%u", static_cast<unsigned>(disconnect.reason));
             } else if (phase == prisonmp::SessionPhase::AwaitingAccepted && !prisonmp::RefusesJoin(disconnect.reason)) {
                 // The connection drops next, and the adapter asks again on

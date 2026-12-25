@@ -1,3 +1,4 @@
+#include "prisonmp/mod_sync.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/script_value.h"
 #include "prisonmp/stock_rpc_policy.h"
@@ -347,6 +348,17 @@ PRISONMP_TEST(protocol_messages_older_games_read_keep_their_layout) {
     Check(prisonmp::EncodeDisconnect(disconnect) == std::vector<uint8_t>({6, 3, 2, 1, 0, 2, 0, 'h', 'i'}));
     Check(prisonmp::EncodePresence(prisonmp::Presence{}) == std::vector<uint8_t>({21, 0, 0, 0, 0, 0, 0}));
     Check(prisonmp::EncodeChat(prisonmp::Chat{0, "hi"}) == std::vector<uint8_t>({22, 0, 0, 2, 0, 'h', 'i'}));
+    // The mod list that ends a 0.1.x game's wait: it decodes, and is refused
+    // because nothing has an all-zero hash.
+    const auto list = prisonmp::EncodeModManifestChunk(prisonmp::ModManifestChunk{});
+    std::vector<uint8_t> expected(1 + 32 + 4 + 4 + 4, 0);
+    expected[0] = 28;
+    Check(list == expected);
+    prisonmp::ModManifestChunk decoded;
+    Check(prisonmp::DecodeModManifestChunk(list.data(), list.size(), decoded));
+    prisonmp::ModReceiver receiver("");
+    std::string error;
+    Check(!receiver.OnManifestChunk(decoded, error) && error == "mod manifest does not match its hash");
 }
 
 PRISONMP_TEST(protocol_hello_accepted_roundtrip) {
