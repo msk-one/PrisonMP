@@ -1,5 +1,6 @@
 #include "server.h"
 #include "resource_starter.h"
+#include "resource_trial.h"
 
 #include <atomic>
 #include <csignal>
@@ -21,6 +22,9 @@ void SignalHandler(int) {
 int main(int argc, char** argv) {
     prisonmp::ServerCommandLine command;
     std::string error;
+    if (argc >= 3 && (std::string(argv[1]) == "--try-resource" || std::string(argv[1]) == "--try-config")) {
+        return prisonmp::RunResourceTrial(argc, argv);
+    }
     if (argc == 3 && std::string(argv[1]) == "--new-resource") {
         const std::string name = argv[2];
         if (!prisonmp::CreateResource(".", "resources", name, error)) {
@@ -35,6 +39,7 @@ int main(int argc, char** argv) {
     if (!prisonmp::ParseServerCommandLine(argc, argv, command, error)) {
         std::cerr << error << '\n';
         std::cerr << "usage: prisonmp_server --new-resource NAME\n"
+                     "       prisonmp_server (--try-resource NAME | --try-config PATH) [--players N] [--chat TEXT]...\n"
                      "       prisonmp_server [--config PATH] [--write-contract PATH] "
                      "[--duration-seconds N] [--listen-host HOST] [--listen-port N] "
                      "[--max-players N] [--server-name NAME] [--log-path PATH] "

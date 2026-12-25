@@ -3,6 +3,7 @@
 #include "game_resources.h"
 #include "resource_manager.h"
 #include "resource_starter.h"
+#include "resource_trial.h"
 
 #include "prisonmp/resource_api.h"
 #include "prisonmp/resource_manifest.h"
@@ -538,6 +539,48 @@ PRISONMP_TEST(developer_mode_waits_for_a_stable_edit_and_retries_only_on_save) {
     manager.PollEdits(config, 12000);
     Check(!logs.Has("fourth"));
     manager.StopAll();
+}
+
+PRISONMP_TEST(resource_trial_runs_ready_before_chat_and_keeps_storage_in_memory) {
+    TempDir dir("trial");
+    dir.File("root/notes/resource.conf", Conf("notes", "config=greeting:string\n"));
+    dir.File("root/notes/server.lua", R"lua(
+        assert(prisonmp.getKvp('seen') == nil)
+        prisonmp.on('player_ready', function(actor)
+            assert(#prisonmp.getPlayers() == actor)
+            prisonmp.setKvp('seen', actor)
+            prisonmp.log(prisonmp.getConfig('greeting') .. ' ' .. prisonmp.getPlayerName(actor))
+        end)
+        prisonmp.registerCommand('who', function(source)
+            assert(prisonmp.getKvp('seen') == 2)
+            prisonmp.triggerClient('notes:count', source, #prisonmp.getPlayers())
+        end)
+        prisonmp.on('chat_message', function(actor, text)
+            prisonmp.log('heard ' .. text)
+            return false
+        end)
+    )lua");
+    ServerConfig config;
+    config.resources = {"notes"};
+    config.resourceRoot = (dir.path / "root").string();
+    config.resourceDataPath = (dir.path / "saved").string();
+    config.resourceSettings["notes"]["greeting"] = "Welcome";
+    for (int i = 0; i < 2; ++i) {
+        std::ostringstream out;
+        Check(prisonmp::TryResources(config, 2, {"/who", "hello"}, out));
+        const std::string text = out.str();
+        Check(text.find("Welcome Ada") < text.find("Welcome Bo"));
+        Check(text.find("Welcome Bo") < text.find("name=who"));
+        Check(text.find("target=1 event=notes:count 2") != std::string::npos);
+        Check(text.find("heard hello") != std::string::npos && text.find("chat-cancelled") != std::string::npos);
+        Check(!fs::exists(dir.path / "saved"));
+    }
+    std::ostringstream failures;
+    Check(!prisonmp::TryResources(config, 1, {"/missing"}, failures));
+    Check(!prisonmp::TryResources(config, 0, {}, failures));
+    Check(!prisonmp::TryResources(config, 9, {}, failures));
+    Check(!prisonmp::TryResources(config, 1, {"/who"}, failures));
+    Check(failures.str().find("notes/server.lua:") != std::string::npos);
 }
 
 PRISONMP_TEST(resource_starter_refuses_bad_names_and_existing_directories) {

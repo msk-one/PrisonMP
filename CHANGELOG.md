@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Try server Lua against simulated players without running a game or opening
+  a port: `prisonmp_server --try-resource hello --players 2 --chat /visits`.
+
 - Set `developer_mode=1` on a local server to reload server Lua on save
   and see script errors in the console, admin panel log and game chat.
 
