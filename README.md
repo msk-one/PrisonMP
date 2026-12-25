@@ -38,8 +38,8 @@ Without an installer, for example for a server PC:
 To check a download against `SHA256SUMS` from the same release, run
 `Get-FileHash PrisonMP-* | ForEach-Object { Select-String $_.Hash SHA256SUMS }`
 in PowerShell: it prints a line for every file that matches. Windows may still
-warn when you start the installer or the launcher: releases up to 0.1.2 are not
-[code signed](#code-signing-policy), and a new release has no reputation yet.
+warn when you start the installer or the launcher: a new release has no
+reputation yet, and older releases are not [code signed](#code-signing-policy).
 
 ## Code signing policy
 

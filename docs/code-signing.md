@@ -1,7 +1,7 @@
 # Code signing policy
 
-Releases up to and including 0.1.2 are not code signed. A signed file shows
-SignPath Foundation as its publisher.
+A signed file shows SignPath Foundation as its publisher. Releases from before
+signing started are not code signed.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io),
 certificate by [SignPath Foundation](https://signpath.org).

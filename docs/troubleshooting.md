@@ -9,7 +9,7 @@ differs, it says so.
 ## Windows warns when I start the installer or the launcher
 
 SmartScreen may say "Windows protected your PC" about a release it has not seen
-much of yet, and releases up to 0.1.2 are not
+much of yet, and older releases are not
 [code signed](https://github.com/msk-one/PrisonMP/blob/main/docs/code-signing.md).
 Choose **More info**, then **Run anyway**. Only do that with a file from the
 [releases page](https://github.com/msk-one/PrisonMP/releases). To check
