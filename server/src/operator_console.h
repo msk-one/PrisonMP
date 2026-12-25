@@ -17,6 +17,7 @@ enum class OperatorCommandKind {
     Start,
     Stop,
     Restart,
+    Reload,
     Quit,
     Players,
     Say,
@@ -46,7 +47,7 @@ struct OperatorCommand {
     int32_t speed = 0;
 };
 
-// Exact grammar: "status", "players", "quit", "world", "checkpoint", "start|stop|restart
+// Exact grammar: "status", "players", "quit", "world", "checkpoint", "start|stop|restart|reload
 // NAME" with single spaces, "say TEXT" where TEXT follows the chat text
 // rules, or "world save PATH" (PATH in text, 1-260 printable bytes). Admin:
 // "kick ACTOR [REASON]", "ban ACTOR|IDENTIFIER [REASON]", "unban IDENTIFIER", "bans",

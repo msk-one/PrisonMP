@@ -196,7 +196,7 @@ void ScenarioConsoleLifecycle() {
 
     SendLine(server, "restart world_rules");
     WaitFor(log, "event=console-command command=restart resource=world_rules result=ok", "restart");
-    WaitFor(log, "code loaded at server startup", "restart explains which code runs");
+    WaitFor(log, "last loaded code", "restart explains which code runs");
     WaitForCount(hostOut, "event=resource-client-stopped resource=world_rules", 2, "restart stops client");
     WaitForCount(hostOut, "event=resource-speed-control resource=world_rules speed=2", 3, "restart reapplies");
     WaitForCount(hostOut, "message=server speed policy 2", 3, "restart client policy");
@@ -206,7 +206,13 @@ void ScenarioConsoleLifecycle() {
     SendLine(server, "start nope");
     WaitFor(log, "event=console-command command=start resource=nope result=error error=unknown resource nope",
             "unknown resource");
+    WriteText(root / "world_rules" / "server.lua",
+              "prisonmp.on('player_ready', function(actor) prisonmp.log('edited for ' .. actor) end)");
     SendLine(server, "reload world_rules");
+    WaitFor(log, "event=console-command command=reload resource=world_rules result=ok", "reload");
+    WaitFor(log, "message=edited for 1", "reload replays ready players");
+    WaitForCount(hostOut, "event=resource-client-started resource=world_rules", 4, "client stays connected");
+    SendLine(server, "unknown world_rules");
     WaitFor(log, "event=console-error error=unknown command", "invalid command");
     SendLine(server, std::string(1100, 'x'));
     WaitFor(log, "event=console-error error=line exceeds 1024 bytes", "overlong line");

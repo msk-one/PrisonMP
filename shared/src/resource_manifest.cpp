@@ -338,7 +338,7 @@ Sha256Digest UiHashOf(const ResourcePackage& package) {
 }
 
 bool LoadOne(const fs::path& root, const ServerConfig& config, const std::string& name,
-             ResourcePackage& package, std::string& error) {
+             ResourcePackage& package, std::string& error, const ResourcePackage* loaded = nullptr) {
     const std::string prefix = "resource '" + name + "': ";
     std::error_code ec;
     const fs::path expectedDir = root / name;
@@ -359,6 +359,11 @@ bool LoadOne(const fs::path& root, const ServerConfig& config, const std::string
     std::vector<uint8_t> descriptorBytes;
     if (!ReadBoundedFile(dir / kResourceDescriptorFile, kMaxResourceDescriptorBytes,
                          prefix + kResourceDescriptorFile, "4 KiB", descriptorBytes, error)) {
+        return false;
+    }
+    package.descriptorHash = HashBytes(descriptorBytes);
+    if (loaded && loaded->descriptorHash != package.descriptorHash) {
+        error = prefix + "resource.conf changed";
         return false;
     }
     ResourceDescriptor descriptor;
@@ -422,6 +427,8 @@ bool LoadOne(const fs::path& root, const ServerConfig& config, const std::string
 
     package.name = name;
     package.version = descriptor.version;
+    package.serverEntry = descriptor.serverEntry;
+    package.clientEntry = descriptor.clientEntry;
     package.permissions = descriptor.permissions;
     package.dependencies = descriptor.dependencies;
     package.serverHash = HashBytes(package.serverSource);
@@ -592,6 +599,53 @@ bool ParseResourceDescriptor(std::string_view text, ResourceDescriptor& out, std
         return false;
     }
     out = std::move(descriptor);
+    return true;
+}
+
+bool ReadServerEdit(const ServerConfig& config, const ResourcePackage& loaded, std::vector<uint8_t>& source,
+                    std::string& error) {
+    if (!config.configPath.empty()) {
+        std::ifstream in(config.configPath, std::ios::binary);
+        std::vector<uint8_t> bytes(config.configSize + 1);
+        in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!in.eof() || in.bad() || static_cast<size_t>(in.gcount()) != config.configSize ||
+            Sha256Hex(bytes.data(), config.configSize) != config.configDigest) {
+            error = config.configPath.filename().string() + " changed or cannot be read";
+            return false;
+        }
+    }
+    std::error_code ec;
+    const fs::path root = fs::canonical(config.resourceRoot, ec);
+    if (ec || !IsIdentifier(loaded.name)) {
+        error = "cannot find " + loaded.name + " under resource_root";
+        return false;
+    }
+    ResourcePackage disk;
+    if (!LoadOne(root, config, loaded.name, disk, error, &loaded)) {
+        return false;
+    }
+    if (disk.clientSource != loaded.clientSource) {
+        error = loaded.name + "/" + loaded.clientEntry + " changed";
+        return false;
+    }
+    if (disk.uiBundle != loaded.uiBundle) {
+        UiBundle before;
+        UiBundle after;
+        DecodeUiBundle(loaded.uiBundle.data(), loaded.uiBundle.size(), before);
+        DecodeUiBundle(disk.uiBundle.data(), disk.uiBundle.size(), after);
+        size_t index = 0;
+        while (index < before.files.size() && index < after.files.size() &&
+               before.files[index].path == after.files[index].path &&
+               before.files[index].data == after.files[index].data) {
+            ++index;
+        }
+        const std::string oldPath = index < before.files.size() ? before.files[index].path : "";
+        const std::string newPath = index < after.files.size() ? after.files[index].path : "";
+        const std::string path = oldPath.empty() || (!newPath.empty() && newPath < oldPath) ? newPath : oldPath;
+        error = loaded.name + "/" + path + " changed";
+        return false;
+    }
+    source = std::move(disk.serverSource);
     return true;
 }
 

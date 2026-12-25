@@ -1,4 +1,5 @@
 #include "prisonmp/config.h"
+#include "prisonmp/crypto.h"
 #include "prisonmp/protocol.h"
 
 #include <algorithm>
@@ -504,7 +505,13 @@ bool LoadServerConfig(const std::filesystem::path& path, ServerConfig& out, std:
         error = "cannot read config file '" + path.string() + "'";
         return false;
     }
-    return ParseServerConfig(text, out, error);
+    if (!ParseServerConfig(text, out, error)) {
+        return false;
+    }
+    out.configPath = path;
+    out.configSize = text.size();
+    out.configDigest = Sha256Hex(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    return true;
 }
 
 } // namespace prisonmp

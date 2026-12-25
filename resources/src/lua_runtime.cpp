@@ -2698,6 +2698,32 @@ LuaRuntime& LuaRuntime::operator=(LuaRuntime&& other) noexcept {
     return *this;
 }
 
+bool LuaRuntime::CheckServerSource(const std::vector<uint8_t>& source, std::string& error) const {
+    State check;
+    check.package.name = state_->package.name;
+    const std::string path = check.package.name + "/" + state_->package.serverEntry;
+    if (source.empty() || source.size() > kMaxResourceEntryBytes) {
+        error = path + ": empty or oversized server entry";
+        return false;
+    }
+    check.lua = lua_newstate(Allocate, &check);
+    if (!check.lua) {
+        error = path + ": cannot create Lua state";
+        return false;
+    }
+    const int status = luaL_loadbufferx(check.lua, reinterpret_cast<const char*>(source.data()), source.size(),
+                                        ("=" + path).c_str(), "t");
+    if (status != LUA_OK) {
+        error = ErrorText(check, status);
+    }
+    lua_close(check.lua);
+    return status == LUA_OK;
+}
+
+void LuaRuntime::SwapServerSource(std::vector<uint8_t>& source) {
+    state_->package.serverSource.swap(source);
+}
+
 bool LuaRuntime::Start(std::string& error) {
     if (!state_) {
         error = "resource runtime is empty";
@@ -2720,7 +2746,8 @@ bool LuaRuntime::Start(std::string& error) {
         error = Bounded(state, "entry point too large");
         return false;
     }
-    const std::string chunkName = "=" + state.package.name + (server ? "/server.lua" : "/client.lua");
+    const std::string chunkName = "=" + state.package.name + "/" +
+                                  (server ? state.package.serverEntry : state.package.clientEntry);
 
     state.lua = lua_newstate(Allocate, &state);
     if (state.lua == nullptr) {

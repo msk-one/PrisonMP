@@ -91,6 +91,9 @@ struct ServerConfig {
     bool workshopFetch = true;
     std::string workshopMirror;
     std::map<std::string, std::map<std::string, std::string>> resourceSettings;
+    std::filesystem::path configPath;
+    size_t configSize = 0;
+    std::string configDigest;
 };
 
 // Whether only this PC can reach the server. Any other listen_host is public.

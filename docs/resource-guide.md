@@ -41,11 +41,34 @@ You should see `message=Hello from night_shift!`. No game needed. In a
 connected game (`prisonmp://127.0.0.1:39473`), the same greeting appears
 on join and on `/hi_night_shift`.
 
-**Try an edit.** Change `greeting` in `server.lua` and save. Type `quit`
-in the server window, then press Up and Enter in PowerShell to run the
-server again. Try `hi_night_shift` again. The console, chat and panel
-**Restart** actions restart a resource with the code loaded at server
-startup. They do not read edits, even if you change `version`.
+**Try an edit.** Change `greeting` in `server.lua` and save. Type
+`reload night_shift` in the server window, then `hi_night_shift` again.
+Players stay connected. You can also click **Reload** in the admin panel
+or type `/reload night_shift` in chat with `command.reload`.
+
+## Reload or restart?
+
+- `reload night_shift` reads the server Lua file from disk. It also starts
+  a stopped or failed resource. There is no need to change `version`.
+- `restart night_shift` resets a running resource with the last code it
+  loaded successfully. It does not read files.
+- Changes to `resource.conf`, the server config, a client script or page
+  files need a server restart. Type `quit`, then press Up and Enter in
+  PowerShell to run the server again. The new client files go to every
+  player when they join.
+
+Reload checks the files and compiles the server script before stopping
+anything. A syntax error leaves the old script running. If the new code
+throws on startup, the server tries to start the previous code again and
+reports the result. This does **not** undo changes the script made, such
+as spending money, writing a saved value or sending a message.
+
+Both commands reset Lua on both sides, including running resources that
+depend on this one. Timers, threads, handlers, commands and exports start
+fresh. Saved values and state bags stay. The server calls `player_ready`
+again for everyone already ready, so a visit counter may advance. If
+you only want to count a player once per session, check a player state
+key before incrementing it and set that key the first time.
 
 On an existing server, open **My server's folder** or the unpacked zip
 and run the same creation command there. Add the name to the existing
@@ -108,8 +131,7 @@ resources=hello
 
 Once both scripts are in place, start the server. The log shows `event=resource-started resource=hello`.
 The operator console takes `stop hello`, `start hello` and
-`restart hello`; a restart reuses the files loaded at startup, so a change
-to the Lua needs a server restart.
+`restart hello`. Use `reload hello` for server Lua edits.
 
 ## 3. Server side: events and players
 
@@ -267,7 +289,7 @@ permissions=world.edit
   `event=resource-failed`; the server and the other resources carry on.
   If your command says `unknown command`, look earlier in the console or
   panel log for that event. `night_shift/server.lua:5` points to line 5.
-  Fix the script and restart the server. A missing required setting instead
+  Fix server Lua and type `reload night_shift`. A missing required setting instead
   stops the whole server before it starts and names the missing key.
 - Long waits belong in `prisonmp.thread`: inside a thread,
   `prisonmp.wait(ms)` and the world natives pause the thread instead of

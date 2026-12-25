@@ -152,9 +152,11 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         kind = OperatorCommandKind::Stop;
     } else if (verb == "restart") {
         kind = OperatorCommandKind::Restart;
+    } else if (verb == "reload") {
+        kind = OperatorCommandKind::Reload;
     } else {
         error = "unknown command (expected status, players, world, world save PATH, checkpoint, say TEXT, start NAME, "
-                "stop NAME, restart NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, aces, add_ace, "
+                "stop NAME, restart NAME, reload NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, aces, add_ace, "
                 "add_principal, speed 1|2 or quit)";
         return false;
     }

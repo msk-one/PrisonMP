@@ -355,6 +355,141 @@ PRISONMP_TEST(api_reference_covers_the_registry) {
     }
 }
 
+PRISONMP_TEST(reload_validates_before_stop_and_restores_previous_code_on_failure) {
+    TempDir dir("reload");
+    dir.File("server.conf", "config_version=1\nresource_root=" + (dir.path / "root").string() +
+                            "\nresources=base,mode\n");
+    const std::string manifest = "manifest_version=1\nname=base\nversion=1\nserver=main.lua\n"
+                                 "client=view.lua\nui_page=index.html\nfiles=*.css\n";
+    dir.File("root/base/resource.conf", manifest);
+    dir.File("root/base/view.lua", "prisonmp.log('client')");
+    dir.File("root/base/index.html", "hello");
+    dir.File("root/base/page.css", "body{}");
+    dir.File("root/base/main.lua", R"lua(
+        prisonmp.setKvp('greeting', 'hi')
+        GlobalState.value = 42
+        prisonmp.registerCommand('old', function() prisonmp.log('old runs') end)
+        prisonmp.export('version', function() return 1 end)
+        prisonmp.on('resource_stop', function() prisonmp.log('base stopped') end)
+    )lua");
+    dir.File("root/mode/resource.conf", Conf("mode", "dependencies=base\n"));
+    dir.File("root/mode/server.lua", "prisonmp.log('mode sees ' .. exports.base:version())");
+    ServerConfig config;
+    std::string error;
+    Check(prisonmp::LoadServerConfig(dir.path / "server.conf", config, error));
+    std::vector<ResourcePackage> packages;
+    Check(prisonmp::LoadResourcePackages(config, packages, error));
+    ResourceManager manager(std::move(packages));
+    Logs logs;
+    auto actions = ActionsFor(logs);
+    actions.readyActors = [] { return std::vector<uint16_t>{2}; };
+    manager.Attach(std::move(actions));
+    manager.StartAll();
+    Check(logs.Has("mode sees 1"));
+    const auto hash = manager.SetHash();
+    const auto chunks = manager.EncodedChunks();
+    const auto encoded = manager.EncodedManifest();
+    const auto reject = [&](const std::string& file) {
+        error.clear();
+        Check(!manager.Reload("base", config, error));
+        Check(error.find(file) != std::string::npos);
+        Check(!logs.Has("base stopped"));
+        Check(manager.OnCommand(0, "old"));
+        Check(manager.State("mode") == ResourceRunState::Running);
+    };
+    dir.File("root/base/main.lua", "\nlocal a = )");
+    reject("base/main.lua:2");
+    const std::string edited = R"lua(
+        assert(prisonmp.getKvp('greeting') == 'hi' and GlobalState.value == 42)
+        prisonmp.registerCommand('new', function() prisonmp.log('new runs') end)
+        prisonmp.export('version', function() return 2 end)
+        prisonmp.on('player_ready', function(actor) prisonmp.log('back ' .. actor) end)
+    )lua";
+    dir.File("root/base/main.lua", edited);
+    dir.File("root/base/view.lua", "changed");
+    reject("view.lua");
+    dir.File("root/base/view.lua", "prisonmp.log('client')");
+    dir.File("root/base/page.css", "different");
+    reject("page.css");
+    dir.File("root/base/page.css", "body{}");
+    dir.File("root/base/resource.conf", manifest + "permissions=game.speed\n");
+    reject("resource.conf");
+    dir.File("root/base/resource.conf", manifest);
+    dir.File("server.conf", "config_version=1\nresources=\n");
+    reject("server.conf");
+    dir.File("server.conf", "config_version=1\nresource_root=" + (dir.path / "root").string() +
+                            "\nresources=base,mode\n");
+    Check(manager.Reload("base", config, error));
+    Check(logs.Has("base stopped") && logs.Has("back 2") && logs.Has("mode sees 2"));
+    Check(!manager.OnCommand(0, "old"));
+    Check(manager.OnCommand(0, "new"));
+    Check(manager.SetHash() == hash && manager.EncodedChunks() == chunks && manager.EncodedManifest() == encoded);
+    dir.File("root/base/main.lua", "prisonmp.setKvp('effect', 9)\nerror('oops')");
+    Check(!manager.Reload("base", config, error));
+    Check(error.find("base/main.lua:2") != std::string::npos && error.find("restored") != std::string::npos);
+    Check(manager.OnCommand(0, "new") && manager.State("mode") == ResourceRunState::Running);
+    Check(manager.Restart("base", error) && manager.OnCommand(0, "new"));
+    dir.File("root/base/main.lua", "assert(prisonmp.getKvp('effect') == 9)\nprisonmp.log('no export')");
+    Check(!manager.Reload("base", config, error));
+    Check(logs.Has("no export") && error.find("restored") != std::string::npos);
+    Check(manager.OnCommand(0, "new") && manager.State("mode") == ResourceRunState::Running);
+    manager.StopAll();
+}
+
+PRISONMP_TEST(reload_stops_started_dependents_if_an_export_closes_the_candidate) {
+    TempDir dir("export-rollback");
+    dir.File("root/base/resource.conf", Conf("base"));
+    dir.File("root/base/server.lua", "prisonmp.export('read', function() return 1 end)");
+    dir.File("root/first/resource.conf", Conf("first", "dependencies=base\n"));
+    dir.File("root/first/server.lua", "prisonmp.log('first is up')");
+    dir.File("root/second/resource.conf", Conf("second", "dependencies=base\n"));
+    dir.File("root/second/server.lua", "assert(exports.base:read() == 1)");
+    ServerConfig config;
+    config.resourceRoot = (dir.path / "root").string();
+    config.resources = {"base", "first", "second"};
+    std::vector<ResourcePackage> packages;
+    std::string error;
+    Check(prisonmp::LoadResourcePackages(config, packages, error));
+    ResourceManager manager(std::move(packages));
+    Logs logs;
+    manager.Attach(ActionsFor(logs));
+    manager.StartAll();
+    dir.File("root/base/server.lua", "prisonmp.export('read', function() while true do end end)");
+    Check(!manager.Reload("base", config, error));
+    Check(error.find("restored") != std::string::npos);
+    for (const auto& name : config.resources) {
+        Check(manager.State(name) == ResourceRunState::Running);
+    }
+    manager.StopAll();
+}
+
+PRISONMP_TEST(reload_can_recover_a_failed_resource_without_losing_its_dependents) {
+    TempDir dir("repair");
+    dir.File("root/base/resource.conf", Conf("base"));
+    dir.File("root/base/server.lua", "prisonmp.registerCommand('breakit', function() error('oops') end)");
+    dir.File("root/mode/resource.conf", Conf("mode", "dependencies=base\n"));
+    dir.File("root/mode/server.lua", "prisonmp.log('mode started')");
+    ServerConfig config;
+    config.resourceRoot = (dir.path / "root").string();
+    config.resources = {"base", "mode"};
+    std::vector<ResourcePackage> packages;
+    std::string error;
+    Check(prisonmp::LoadResourcePackages(config, packages, error));
+    ResourceManager manager(std::move(packages));
+    Logs logs;
+    manager.Attach(ActionsFor(logs));
+    manager.StartAll();
+    Check(manager.OnCommand(0, "breakit") && manager.State("base") == ResourceRunState::Failed);
+    logs.lines.clear();
+    dir.File("root/base/server.lua", "prisonmp.log('repaired')");
+    Check(manager.Reload("base", config, error));
+    Check(logs.Has("repaired") && logs.Has("mode started"));
+    Check(manager.State("mode") == ResourceRunState::Running);
+    Check(!manager.OnCommand(0, "breakit"));
+    Check(!manager.Reload("not_loaded", config, error));
+    manager.StopAll();
+}
+
 PRISONMP_TEST(resource_starter_refuses_bad_names_and_existing_directories) {
     TempDir dir("new");
     std::string error;
