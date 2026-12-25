@@ -174,9 +174,6 @@ struct Session {
     int Join(const JoinTarget& target, fs::path gameDir) {
         log("event=join-start server=%s:%u dry-run=%d", target.host.c_str(), target.port, dryRun ? 1 : 0);
         const std::string address = target.host + ":" + std::to_string(target.port);
-        if (!dryRun && platform.GameRunning()) {
-            return Fail("Prison Architect is already running. Close it, then press Join again.");
-        }
         ServerInfo info;
         uint32_t rtt = 0;
         std::string error;
@@ -210,6 +207,22 @@ struct Session {
                         "PrisonMP to their latest versions. On Linux, run the Windows version through Proton.");
         }
         log("event=game-dir path=%s", gameDir.u8string().c_str());
+        // Only now, so that nobody closes a game for a server that would not
+        // have taken them.
+        if (!dryRun && platform.GameRunning()) {
+            const auto result = quiet ? Platform::CloseGameResult::Unavailable
+                                      : platform.OfferToCloseGame(
+                                            "Prison Architect is already running.\n\nClose it and join " + info.name +
+                                            "? Anything not saved in it is lost.");
+            if (result == Platform::CloseGameResult::Declined) {
+                log("event=join-cancelled reason=game-running");
+                return 1;
+            }
+            if (result != Platform::CloseGameResult::Closed) {
+                return Fail("Prison Architect is already running. Close it, then press Join again.");
+            }
+            log("event=game-closed");
+        }
         if (dryRun) {
             const ProxyAction action =
                 PlanProxyInstall(FileSha256(gameDir / "pops_api.dll"), FileSha256(gameDir / "pops_api_original.dll"),

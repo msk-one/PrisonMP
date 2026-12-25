@@ -5,6 +5,8 @@
 Players:
 - Removed from a server, or cut off from it, the game now says why in a panel that stays until you answer it, with **Rejoin** and **Quit game**. It no longer shows "Failed to join game" for a session you were already in.
 - While a server restarts, a panel says the game joins again by itself, and it waits fifteen minutes instead of five.
+- A refused join says why in plain words, with the admin's reason for a kick or ban. A banned player used to get nothing at all.
+- With Prison Architect already running, Join now offers to close it and join, instead of only asking you to close it.
 
 ## 0.2.0
 

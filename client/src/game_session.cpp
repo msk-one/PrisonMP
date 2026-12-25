@@ -572,6 +572,10 @@ bool RefusesVersion(DisconnectReason reason, bool helloAccepted) {
                               reason == DisconnectReason::BuildMismatch || reason == DisconnectReason::Malformed);
 }
 
+bool RefusesForGood(DisconnectReason reason, bool helloAccepted) {
+    return RefusesVersion(reason, helloAccepted) || (!helloAccepted && reason == DisconnectReason::Banned);
+}
+
 RefusalStep NextRefusalStep(SessionPhase phase, bool rejoining, bool joinReady) {
     if (phase == SessionPhase::AwaitingAccepted || rejoining) {
         return RefusalStep::Reject;

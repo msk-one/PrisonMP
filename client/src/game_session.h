@@ -222,6 +222,9 @@ enum class SessionPhase : uint8_t {
 // version. Servers up to 0.1.2 cannot read a newer Hello and call it
 // malformed. Asking again would get the same answer.
 bool RefusesVersion(DisconnectReason reason, bool helloAccepted);
+// True for a refusal the game shows once and then stops asking: another
+// version, or an address banned before the hello was answered.
+bool RefusesForGood(DisconnectReason reason, bool helloAccepted);
 
 // How the game shows such a refusal in its own failure popup.
 enum class RefusalStep : uint8_t {

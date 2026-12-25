@@ -17,8 +17,12 @@ constexpr const char* kConnectionPanelId = "connection";
 constexpr const char* kRejoinButton = "rejoin";
 constexpr const char* kQuitButton = "quit";
 
-// A sentence for a join that failed with this reason.
+// A sentence for this reason.
 std::string FailureSentence(DisconnectReason reason);
+
+// What the game's popup says under "Failed to join game:". serverMessage is
+// what the server said about it, empty when it said nothing.
+std::string JoinFailureMessage(DisconnectReason reason, const std::string& serverMessage);
 
 // Words of text on lines of at most width bytes. A longer word is cut between
 // characters. At most maxLines lines; the last one ends in "..." when text

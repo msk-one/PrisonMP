@@ -27,6 +27,9 @@ public:
     // Steam's config/loginusers.vdf files, best first, for the player name.
     virtual std::vector<std::filesystem::path> SteamLoginUserFiles() = 0;
     virtual bool GameRunning() = 0;
+    enum class CloseGameResult { Unavailable, Declined, Closed, StillRunning };
+    // Asks the player, then closes the running game as its close button does.
+    virtual CloseGameResult OfferToCloseGame(const std::string&) { return CloseGameResult::Unavailable; }
     virtual bool LaunchGame(const std::filesystem::path& gameDir, const std::vector<std::string>& arguments,
                             std::string& error) = 0;
     virtual bool RegisterProtocol() = 0;

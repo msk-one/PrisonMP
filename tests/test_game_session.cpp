@@ -2288,6 +2288,16 @@ PRISONMP_TEST(game_proxy_other_session_end_never_aborts_the_local_load) {
     Check(guard.find("prisonmp::EndsOwnSession(g_runtime.Identity(), ended.sessionId)") != std::string::npos);
 }
 
+// An address ban is refused before the hello: the game says so once instead of
+// sitting at the menu and asking again.
+PRISONMP_TEST(game_session_connect_time_ban_is_final) {
+    using prisonmp::RefusesForGood;
+    Check(RefusesForGood(DisconnectReason::Banned, false));
+    Check(!RefusesForGood(DisconnectReason::Banned, true));
+    Check(RefusesForGood(DisconnectReason::ProtocolMismatch, false));
+    Check(!RefusesForGood(DisconnectReason::ServerFull, false));
+}
+
 PRISONMP_TEST(game_session_failure_retry_reasons) {
     using prisonmp::SessionFailureRetries;
     for (const DisconnectReason reason : {DisconnectReason::Timeout, DisconnectReason::ServerShutdown,

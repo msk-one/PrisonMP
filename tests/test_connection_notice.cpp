@@ -58,6 +58,18 @@ PRISONMP_TEST(connection_notice_hides_the_protocol_words) {
     Check(!Says(panel, "permission-denied"));
 }
 
+PRISONMP_TEST(connection_notice_join_failure_is_a_sentence) {
+    using prisonmp::JoinFailureMessage;
+    Check(JoinFailureMessage(DisconnectReason::AuthFailed, "session failed") ==
+          "The server refused the password. Press Join again to retry.");
+    Check(JoinFailureMessage(DisconnectReason::Banned, "banned: griefing") ==
+          "You are banned from this server. Reason: griefing");
+    Check(JoinFailureMessage(DisconnectReason::Kicked, "kicked: ") ==
+          "You were removed from the server. No reason was given.");
+    Check(JoinFailureMessage(DisconnectReason::ProtocolMismatch, "update to join") == "update to join");
+    Check(JoinFailureMessage(DisconnectReason::ServerFull, "") == "The server is full.");
+}
+
 PRISONMP_TEST(connection_notice_wraps_long_reasons) {
     const std::vector<std::string> lines = prisonmp::WrapText("one two three four five", 9, 6);
     Check(lines.size() == 3);

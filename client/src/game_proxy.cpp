@@ -198,11 +198,11 @@ prisonmp::Sha256Digest g_joinChallenge{};
 std::mutex g_serverMessageLock;
 std::string g_serverMessage;
 prisonmp::DisconnectReason g_serverMessageReason = prisonmp::DisconnectReason::None;
-// The server runs another version (RefusesVersion): the game says so once and
-// does not connect again.
-std::atomic<bool> g_versionRefused{false};
-prisonmp::DisconnectReason g_versionRefusedReason = prisonmp::DisconnectReason::None;
-bool g_versionRefusalShown = false;
+// The server refused this game for good (RefusesForGood): the game says so
+// once and does not connect again.
+std::atomic<bool> g_refused{false};
+prisonmp::DisconnectReason g_refusedReason = prisonmp::DisconnectReason::None;
+bool g_refusalShown = false;
 
 // This PC's identity key, %LOCALAPPDATA%\PrisonMP\identity.key, created on
 // first use; null when it cannot be read or made (the game then joins with
@@ -2547,10 +2547,15 @@ void ShowChatNotice(const char* text) {
     g_chatOverlay.Invalidate();
 }
 
-// Shows a version refusal in the game's own failure popup, once the game is
+// Shows such a refusal in the game's own failure popup, once the game is
 // far enough to show one.
-void DriveVersionRefusal() {
-    if (!g_versionRefused.load() || g_versionRefusalShown || !g_adapter) {
+void DriveRefusal() {
+    if (!g_refused.load() || g_refusalShown || !g_adapter) {
+        return;
+    }
+    // A stopped game already says why over its prison.
+    if (g_adapter->Status().state == prisonmp::ConnectionState::Stopped) {
+        g_refusalShown = true;
         return;
     }
     const auto step = prisonmp::NextRefusalStep(g_adapter->Phase(), g_adapter->Rejoining(),
@@ -2568,11 +2573,11 @@ void DriveVersionRefusal() {
     }
     prisonmp::ControlMessage rejected;
     rejected.kind = prisonmp::ControlKind::SessionRejected;
-    rejected.reason = g_versionRefusedReason;
+    rejected.reason = g_refusedReason;
     // When only the first of the two went out, the next call finds the join
     // under way and lets it fail.
     if (SubmitControlMessage(rejected)) {
-        g_versionRefusalShown = true;
+        g_refusalShown = true;
         Postf("event=version-refusal-shown started-join=%d",
               step == prisonmp::RefusalStep::BeginAndReject ? 1 : 0);
     }
@@ -2599,7 +2604,8 @@ void DriveConnectionPanel() {
         }
     }
     prisonmp::ConnectionStatus status = g_adapter->Status();
-    if (status.state == prisonmp::ConnectionState::Stopped && g_versionRefused.load()) {
+    if (status.state == prisonmp::ConnectionState::Stopped && g_refused.load() &&
+        g_refusedReason != prisonmp::DisconnectReason::Banned) {
         status.reason = prisonmp::DisconnectReason::ProtocolMismatch;
         status.canRejoin = false;
     }
@@ -2620,7 +2626,7 @@ void DriveConnectionPanel() {
     std::string message;
     {
         std::lock_guard<std::mutex> lock(g_serverMessageLock);
-        if (g_serverMessageReason == status.reason || g_versionRefused.load()) {
+        if (g_serverMessageReason == status.reason || g_refused.load()) {
             message = g_serverMessage;
         }
     }
@@ -2913,17 +2919,22 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 g_serverMessageReason = disconnect.reason;
             }
             const auto phase = g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle;
-            if (prisonmp::RefusesVersion(disconnect.reason, g_enetAccepted.load())) {
+            if (prisonmp::RefusesForGood(disconnect.reason, g_enetAccepted.load())) {
                 if (disconnect.reason == prisonmp::DisconnectReason::Malformed) {
                     std::lock_guard<std::mutex> lock(g_serverMessageLock);
                     g_serverMessage = prisonmp::VersionMismatchText(
                         {}, {prisonmp::kProtocolVersion, prisonmp::kBuildId, prisonmp::kVersion},
                         prisonmp::kDownloadShort);
                 }
-                g_versionRefusedReason = disconnect.reason;
-                g_versionRefused = true;
-                prisonmp::game_mods::StopWaiting("the server runs another version");
-                Postf("event=version-refused reason=%u", static_cast<unsigned>(disconnect.reason));
+                g_refusedReason = disconnect.reason;
+                g_refused = true;
+                if (disconnect.reason == prisonmp::DisconnectReason::Banned) {
+                    prisonmp::game_mods::StopWaiting("the server banned this address");
+                    Postf("event=ban-refused");
+                } else {
+                    prisonmp::game_mods::StopWaiting("the server runs another version");
+                    Postf("event=version-refused reason=%u", static_cast<unsigned>(disconnect.reason));
+                }
             } else if (phase == prisonmp::SessionPhase::AwaitingAccepted && !prisonmp::RefusesJoin(disconnect.reason)) {
                 // The connection drops next, and the adapter asks again on
                 // the new one.
@@ -3112,9 +3123,9 @@ void RunEnetClient() {
             }
         }
         const uint64_t now = prisonmp::CurrentTimeMs();
-        DriveVersionRefusal();
+        DriveRefusal();
         DriveConnectionPanel();
-        const bool mayConnect = !server && g_adapter && !g_versionRefused.load();
+        const bool mayConnect = !server && g_adapter && !g_refused.load();
         if (mayConnect && g_adapter->PollReconnectTransport(now)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
             if (peer) {
@@ -3133,7 +3144,7 @@ void RunEnetClient() {
                 SubmitControlMessage(dropped);
             }
         }
-        const bool rejoining = g_adapter && !g_versionRefused.load() && g_adapter->Rejoining();
+        const bool rejoining = g_adapter && !g_refused.load() && g_adapter->Rejoining();
         if (!server && mayConnect && g_adapter->WantsIdleTransport() &&
             idleReconnect.PollDue(now, rejoining ? prisonmp::kRejoinReconnectMaxDelayMs
                                                  : prisonmp::kIdleReconnectMaxDelayMs)) {
@@ -3346,14 +3357,12 @@ void WireAdapterDependencies() {
         }
         prisonmp::StockRoomResult result;
         result.status = status;
-        result.message = status == 0 ? message
-                                     : prisonmp::FailureSentence(static_cast<prisonmp::DisconnectReason>(status));
-        if (status == static_cast<int32_t>(prisonmp::DisconnectReason::Kicked) ||
-            status == static_cast<int32_t>(prisonmp::DisconnectReason::Banned) || g_versionRefused.load()) {
+        result.message = message;
+        if (status != 0) {
+            const auto reason = static_cast<prisonmp::DisconnectReason>(status);
             std::lock_guard<std::mutex> lock(g_serverMessageLock);
-            if (!g_serverMessage.empty()) {
-                result.message = g_serverMessage;
-            }
+            result.message = prisonmp::JoinFailureMessage(
+                reason, g_serverMessageReason == reason || g_refused.load() ? g_serverMessage : std::string());
         }
         callback(manager, &result);
         Postf("event=room-callback-invoked host=%d status=%d tid=%lu", isHost ? 1 : 0, status, GetCurrentThreadId());

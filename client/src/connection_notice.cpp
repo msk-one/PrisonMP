@@ -44,6 +44,12 @@ std::string AfterPrefix(const std::string& text, const std::string& prefix) {
     return text.compare(0, prefix.size(), prefix) == 0 ? text.substr(prefix.size()) : text;
 }
 
+// The words of an operator's kick or ban, without the server's prefix.
+std::string Why(const std::string& serverMessage) {
+    const std::string why = AfterPrefix(AfterPrefix(serverMessage, "kicked: "), "banned: ");
+    return why.empty() || why == "kicked" || why == "banned" ? "No reason was given." : "Reason: " + why;
+}
+
 void Append(std::vector<std::string>& lines, const std::string& text) {
     for (std::string& line : WrapText(text, kLineBytes, kMessageLines)) {
         lines.push_back(std::move(line));
@@ -57,6 +63,22 @@ std::string FailureSentence(DisconnectReason reason) {
         return "The server refused something your game sent";
     }
     return Title(reason);
+}
+
+std::string JoinFailureMessage(DisconnectReason reason, const std::string& serverMessage) {
+    if (reason == DisconnectReason::Kicked || reason == DisconnectReason::Banned) {
+        return FailureSentence(reason) + ". " + Why(serverMessage);
+    }
+    // The server's own words name both versions and the download page, or the
+    // mods that differ.
+    if (!serverMessage.empty() && (OtherVersion(reason) || reason == DisconnectReason::Malformed ||
+                                   reason == DisconnectReason::ModMismatch)) {
+        return serverMessage;
+    }
+    if (reason == DisconnectReason::AuthFailed) {
+        return FailureSentence(reason) + ". Press Join again to retry.";
+    }
+    return FailureSentence(reason) + ".";
 }
 
 std::vector<std::string> WrapText(const std::string& text, size_t width, size_t maxLines) {
@@ -127,9 +149,7 @@ UiPanel ConnectionPanel(const ConnectionStatus& status, const std::string& serve
     }
     panel.title = Title(status.reason);
     if (status.reason == DisconnectReason::Kicked || status.reason == DisconnectReason::Banned) {
-        const std::string why = AfterPrefix(AfterPrefix(serverMessage, "kicked: "), "banned: ");
-        Append(panel.lines, why.empty() || why == "kicked" || why == "banned" ? "No reason was given."
-                                                                              : "Reason: " + why);
+        Append(panel.lines, Why(serverMessage));
     } else if (status.reason == DisconnectReason::PermissionDenied) {
         panel.lines.push_back(FailureSentence(status.reason) + ".");
     } else if (status.reason == DisconnectReason::ServerShutdown || status.reason == DisconnectReason::Timeout) {
