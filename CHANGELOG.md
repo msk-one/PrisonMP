@@ -5,8 +5,9 @@
 - Start a Lua resource with `prisonmp_server --new-resource night_shift`.
   Open its folder in LuaLS for completion and hover help. The resource
   guide shows how to try a command without the game and preview an HTML page.
-- The console, admin panel and chat now explain that restarting a resource
-  uses the code loaded at server startup. Restart the server to pick up edits.
+- `reload NAME` picks up server Lua edits without disconnecting players.
+  Use the console, the admin panel or `/reload NAME` with `command.reload`.
+  `restart NAME` still resets the resource with its last loaded code.
 
 ## 0.2.0
 

@@ -63,7 +63,7 @@ input:focus { outline: none; border-color: var(--accent); }
 <main>
   <section><h2>Players</h2><div id="players"></div></section>
   <section><h2>Resources</h2><div id="resources"></div>
-    <div class="hint">Restart runs the code loaded at server startup. Restart the server to pick up edits.</div>
+    <div class="hint">Restart runs the last loaded code. Reload reads the server Lua file and replays player_ready. Other edits need a server restart.</div>
   </section>
   <section class="wide"><h2>Server log</h2><div id="log"></div>
     <form class="row" id="commandForm"><input id="commandInput" autocomplete="off" placeholder="Console command, such as players, say hello, restart quiet_shift, add_ace ..."><button>Run</button></form>
@@ -146,6 +146,7 @@ input:focus { outline: none; border-color: var(--accent); }
         ? [el('button', { text: 'Restart', onclick: function () { run('restart ' + r.name); } }), document.createTextNode(' '),
            el('button', { 'class': 'bad', text: 'Stop', onclick: function () { run('stop ' + r.name); } })]
         : [el('button', { text: 'Start', onclick: function () { run('start ' + r.name); } })];
+      buttons.push(document.createTextNode(' '), el('button', { text: 'Reload', onclick: function () { run('reload ' + r.name); } }));
       return el('tr', {}, [el('td', { text: r.name }), el('td', { 'class': 'state-' + r.state, text: r.state }), el('td', {}, buttons)]);
     });
     document.getElementById('resources').replaceChildren(table(['Resource', 'State', ''], resources));

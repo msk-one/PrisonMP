@@ -279,6 +279,66 @@ bool ResourceManager::Restart(const std::string& name, std::string& error) {
     return true;
 }
 
+bool ResourceManager::Reload(const std::string& name, const ServerConfig& config, std::string& error) {
+    size_t index = 0;
+    Instance* instance = Find(name, &index);
+    if (!instance) {
+        error = "unknown resource " + name;
+        return false;
+    }
+    std::vector<uint8_t> source;
+    if (!ReadServerEdit(config, packages_[index], source, error)) {
+        error += ". Fix the file or restart the server to load the whole set.";
+        return false;
+    }
+    if (!instance->runtime.CheckServerSource(source, error)) {
+        return false;
+    }
+    const bool wasRunning = instance->state == ResourceRunState::Running;
+    const auto dependents = RunningDependents(index);
+    if (wasRunning) {
+        if (!Stop(name, error)) {
+            return false;
+        }
+    } else {
+        for (auto it = dependents.rbegin(); it != dependents.rend(); ++it) {
+            if (!Stop(packages_[*it].name, error)) {
+                return false;
+            }
+        }
+    }
+    const auto startGroup = [&](std::string& reason) {
+        if (!Start(name, reason)) {
+            return false;
+        }
+        for (size_t dependent : dependents) {
+            if (!Start(packages_[dependent].name, reason)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    instance->runtime.SwapServerSource(source);
+    if (startGroup(error)) {
+        Log("event=resource-reloaded resource=" + name);
+        return true;
+    }
+    std::string recovery;
+    if (instance->state == ResourceRunState::Running) {
+        Stop(name, recovery);
+    }
+    instance->runtime.SwapServerSource(source);
+    if (!wasRunning && dependents.empty()) {
+        error += ". Previous code retained, resource not running.";
+    } else if (startGroup(recovery)) {
+        error += ". Previous code restored.";
+    } else {
+        error += ". Previous code failed to restart: " + recovery;
+    }
+    error += " Side effects were not undone.";
+    return false;
+}
+
 std::vector<size_t> ResourceManager::RunningDependents(size_t index) const {
     std::vector<bool> affected(packages_.size(), false);
     affected[index] = true;

@@ -140,6 +140,8 @@ public:
     LuaRuntime& operator=(const LuaRuntime&) = delete;
 
     bool Start(std::string& error);
+    bool CheckServerSource(const std::vector<uint8_t>& source, std::string& error) const;
+    void SwapServerSource(std::vector<uint8_t>& source);
     // vetoed, when given, is set when any handler returns false.
     bool Call(const std::string& event, const std::vector<ScriptValue>& args, std::string& error,
               bool* vetoed = nullptr);

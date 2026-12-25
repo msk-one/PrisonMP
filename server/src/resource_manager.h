@@ -47,9 +47,8 @@ struct ResourceHostActions {
 constexpr size_t kMaxLocalEventsPerDrain = 256;
 
 // The server's resource set, loaded once at startup: the packages, their
-// manifest and encoded client chunks (content changes need a server restart),
-// plus one server VM per package with its runtime lifecycle. Lifecycle
-// commands reuse the already distributed packages and never reload files.
+// manifest and encoded client chunks, plus one server VM per package.
+// Reload changes only the VM's server source, not the distributed set.
 class ResourceManager {
 public:
     explicit ResourceManager(std::vector<ResourcePackage> packages);
@@ -75,6 +74,7 @@ public:
     bool Start(const std::string& name, std::string& error);
     bool Stop(const std::string& name, std::string& error);
     bool Restart(const std::string& name, std::string& error);
+    bool Reload(const std::string& name, const ServerConfig& config, std::string& error);
     // Shutdown: runs resource_stop and closes every VM without client events,
     // then writes key/value storage.
     void StopAll();

@@ -55,6 +55,9 @@ struct ResourcePackage {
     std::vector<uint8_t> uiBundle;
     Sha256Digest uiHash{};
     std::vector<std::string> dependencies;
+    Sha256Digest descriptorHash{};
+    std::string serverEntry = "server.lua";
+    std::string clientEntry = "client.lua";
 };
 
 // A resource's UI files as delivered to games: the page to show and every
@@ -87,6 +90,8 @@ bool DecodeUiBundle(const uint8_t* data, size_t size, UiBundle& out);
 // values.
 bool LoadResourcePackages(const ServerConfig& config, std::vector<ResourcePackage>& out,
                           std::string& error);
+bool ReadServerEdit(const ServerConfig& config, const ResourcePackage& loaded, std::vector<uint8_t>& source,
+                    std::string& error);
 
 // SHA-256 over the ordered list of (name, version, server, client and config
 // hashes). An empty list hashes the empty byte string.

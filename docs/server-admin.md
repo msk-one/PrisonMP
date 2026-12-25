@@ -98,7 +98,7 @@ Admins can type these in the game's chat; each needs `command.<name>`
 /ban ACTOR [REASON], /ban IDENTIFIER [REASON]
 /unban IDENTIFIER
 /checkpoint
-/start NAME, /stop NAME, /restart NAME
+/start NAME, /stop NAME, /restart NAME, /reload NAME
 ```
 
 The result, or why it failed, comes back as a chat line only the admin
@@ -108,11 +108,16 @@ sees. A player without the permission gets "You are not allowed to use
 and the panel. A resource command with the same name as one of these never
 runs from the game's chat.
 
+`/reload NAME` reads the server Lua file from disk. `/restart NAME` runs
+the last loaded code again. Both reset the resource and replay
+`player_ready`. Only grant `command.reload` to admins you trust to run
+edited code. [What resets](resource-guide.md#reload-or-restart).
+
 ## The web panel
 
 With `admin_web=127.0.0.1:40120` in server.conf (the Windows package sets
 it), the server also serves a small admin panel in the browser: players
-with Kick and Ban, the game speed, resources with Start, Stop and Restart,
+with Kick and Ban, the game speed, resources with Start, Stop, Restart and Reload,
 bans with Unban, the live server log, and a command box that takes anything
 the console takes. On Windows, `admin-panel.bat` opens it signed in.
 

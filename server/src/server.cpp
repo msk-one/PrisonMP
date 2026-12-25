@@ -83,7 +83,8 @@ constexpr double kStockBurstSeconds = 2;
 constexpr double kChatMessagesPerSecond = 1;
 constexpr double kChatBurst = 5;
 constexpr uint32_t kMaxChatDropsInRow = 20;
-constexpr char kRestartNote[] = "Using code loaded at server startup. Restart the server to pick up edits.";
+constexpr char kRestartNote[] = "Using the last loaded code. Use reload for server Lua edits.";
+constexpr char kReloadNote[] = "Fresh Lua state. Stored values and state bags kept. Replayed player_ready; counters may advance.";
 // Client script events: per player, dropped past the rate and rejected after
 // a long run of drops.
 constexpr double kScriptEventsPerSecond = 30;
@@ -3739,11 +3740,15 @@ void Server::RunConsoleLine(const std::string& rawLine) {
         verb = "restart";
         ok = resources_.Restart(command.resource, error);
         break;
+    case OperatorCommandKind::Reload:
+        verb = "reload";
+        ok = resources_.Reload(command.resource, command_.config, error);
+        break;
     }
     if (ok) {
-        if (command.kind == OperatorCommandKind::Restart) {
+        if (command.kind == OperatorCommandKind::Restart || command.kind == OperatorCommandKind::Reload) {
             Logf("event=console-command command=%s resource=%s result=ok note=%s", verb, command.resource.c_str(),
-                 kRestartNote);
+                 command.kind == OperatorCommandKind::Restart ? kRestartNote : kReloadNote);
         } else {
             Logf("event=console-command command=%s resource=%s result=ok", verb, command.resource.c_str());
         }
@@ -4252,7 +4257,7 @@ bool Server::SetServerSpeed(int32_t speed, const std::string& by, const std::str
 }
 
 bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
-    static const char* const kVerbs[] = {"speed", "say", "kick", "ban", "unban", "checkpoint", "start", "stop", "restart"};
+    static const char* const kVerbs[] = {"speed", "say", "kick", "ban", "unban", "checkpoint", "start", "stop", "restart", "reload"};
     const std::string verb = line.substr(0, line.find(' '));
     if (std::find(std::begin(kVerbs), std::end(kVerbs), verb) == std::end(kVerbs)) {
         return false;
@@ -4316,6 +4321,16 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
         case OperatorCommandKind::Restart:
             ok = resources_.Restart(command.resource, error);
             done = "Restarted " + command.resource + ". " + kRestartNote;
+            break;
+        case OperatorCommandKind::Reload:
+            ok = resources_.Reload(command.resource, command_.config, error);
+            done = "Reloaded " + command.resource + ". " + kReloadNote;
+            if (!ok) {
+                Logf("event=resource-reload-failed resource=%s error=%s", command.resource.c_str(), error.c_str());
+                if (!ValidChatText(error)) {
+                    error = "Reload failed. See the server log for details.";
+                }
+            }
             break;
         default:
             ok = false;
