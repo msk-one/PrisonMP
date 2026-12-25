@@ -124,7 +124,8 @@ Follow along in `resources/hello` without editing the shipped files. It greets
 each player, counts visits across server restarts, shows the count in a
 panel, lets players wave with F9 and offers the count to other resources.
 
-The full list of functions and events is in [resource-api.md](resource-api.md).
+See [the API reference](resource-api.md) for functions, events and
+[what stays compatible when you update](resource-api.md#compatibility).
 
 ## 1. The folder
 
