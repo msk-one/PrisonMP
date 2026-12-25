@@ -34,6 +34,15 @@ panel** in the Start menu, or `admin-panel.bat`, opens the web admin panel
 the samples, so change a copy of a sample under another name. Uninstalling
 leaves your server's own files there.
 
+## Updating
+
+Players can only join a server whose PrisonMP plays together with theirs, so
+update when a release says that everyone has to. Type `quit` in the server's
+window, run the new installer or unpack the new zip over the old folder, and
+start the server again. `server.conf`, the prison and its checkpoints, bans and
+identities stay. Players on the old version read which version the server runs
+and where to get it.
+
 ## Password or open
 
 A public server has a join password, or it is open and anyone can join with

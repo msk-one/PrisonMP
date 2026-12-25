@@ -53,7 +53,7 @@ body:
     attributes:
       label: PrisonMP version
       description: The number in the name of the file you downloaded. Windows shows it too, under Apps.
-      placeholder: "0.1.2"
+      placeholder: "0.2.0"
     validations:
       required: true
   - type: input
