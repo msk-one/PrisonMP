@@ -44,6 +44,12 @@ foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 
 # collect-logs.bat puts this line in its report.
 $version = (Select-String -Path "$root\CMakeLists.txt" -Pattern '^project\(PrisonMP VERSION (\d+\.\d+\.\d+) ').Matches[0].Groups[1].Value
 Set-Content -LiteralPath "$stage\version.txt" -Encoding ASCII -Value "$version ($((git -C $root rev-parse --short HEAD).Trim()))"
+# Code signing requires the product name and version on every binary of ours.
+function Assert-Stamped([string]$path) {
+    $info = (Get-Item -LiteralPath $path).VersionInfo
+    if ($info.ProductName -cne 'PrisonMP' -or $info.ProductVersion -cne $version) { throw "$path is not stamped PrisonMP $version (rebuild it)" }
+}
+foreach ($binary in 'bin\prisonmp_server.exe', 'proxy\pops_api.dll', 'PrisonMP Launcher.exe') { Assert-Stamped "$stage\$binary" }
 # The NUI host is its own download (about 175 MB zipped, 360 MB unpacked): a
 # prisonmp_nui folder that players unpack into the PrisonMP folder. install
 # and the launcher copy it to %LOCALAPPDATA%\PrisonMP\nui for the proxy.
@@ -61,6 +67,7 @@ if (Test-Path "$nui\prisonmp_nui.exe") {
         if (Test-Path -LiteralPath "$nui\$file") { Copy-Item -LiteralPath "$nui\$file" $nuiStage }
     }
     if (-not (Test-Path "$nuiStage\libcef.dll")) { throw "build-nui has no CEF runtime next to prisonmp_nui.exe" }
+    Assert-Stamped "$nuiStage\prisonmp_nui.exe"
     # Chromium falls back to en-US for any other language; the rest is 50 MB.
     Copy-Item "$nui\locales\en-US*.pak" "$nuiStage\locales"
     Copy-Item "$cefRoot\CREDITS.html" $nuiStage

@@ -21,5 +21,6 @@ set_target_properties(prisonmp_nui PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin/Debug/nui"
 )
 ADD_WINDOWS_MANIFEST("${CMAKE_CURRENT_SOURCE_DIR}/src" prisonmp_nui "exe")
+prisonmp_version_info(prisonmp_nui prisonmp_nui.exe "PrisonMP page host")
 COPY_FILES(prisonmp_nui "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${CEF_TARGET_OUT_DIR}")
 COPY_FILES(prisonmp_nui "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${CEF_TARGET_OUT_DIR}")

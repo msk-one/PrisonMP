@@ -180,6 +180,11 @@ if(WIN32)
         client/src/gl_layer.cpp)
     target_compile_definitions(prisonmp_chat_overlay_demo PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     target_link_libraries(prisonmp_chat_overlay_demo PRIVATE prisonmp_game_session user32 gdi32 opengl32)
+
+    include(cmake/VersionInfo.cmake)
+    prisonmp_version_info(prisonmp_server prisonmp_server.exe "PrisonMP server")
+    prisonmp_version_info(prisonmp_launcher prisonmp_launcher.exe "PrisonMP Launcher")
+    prisonmp_version_info(prisonmp_game_proxy pops_api.dll "PrisonMP game proxy")
 endif()
 
 include(CTest)

@@ -41,6 +41,14 @@ in PowerShell: it prints a line for every file that matches. The binaries are
 not code signed, so Windows may warn when you start the installer or the
 launcher.
 
+## Code signing policy
+
+Releases up to 0.1.2 are not signed. For signed releases: free code signing
+provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). Roles, what is signed and how it is
+built are in the [code signing policy](docs/code-signing.md), and what PrisonMP
+sends over the network is in [Privacy](docs/privacy.md).
+
 ## Playing
 
 1. [Download](#download) the installer and run it.
