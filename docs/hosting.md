@@ -103,8 +103,9 @@ the `command.speed` permission.
 
 - `resources=a,b` turns on resources from `resource_root` (the package's
   `resources` folder). The package includes samples: `hello`,
-  `quiet_shift` (co-op), `warden_duel` (two teams), `warden_tablet` (an
-  HTML tablet; players who use the zip need the NUI download) and `world_rules`.
+  `admin_tools` (`/money` and `/research` for admins), `quiet_shift`
+  (co-op), `warden_duel` (two teams), `warden_tablet` (an HTML tablet;
+  players who use the zip need the NUI download) and `world_rules`.
   Writing your own: [resource-guide.md](resource-guide.md).
 - `mods=` lists game mods every player runs, by folder name or Steam
   Workshop id. Players download what they are missing when they join. See
