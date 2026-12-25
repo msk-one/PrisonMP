@@ -141,6 +141,29 @@ that line does not come within a minute, the port is not reachable from the
 internet. Everything else about
 running a server is in [hosting.md](hosting.md).
 
+## What does PrisonMP change on my PC?
+
+**In the game folder:** nothing until you join a server. Then PrisonMP replaces
+one file, `pops_api.dll`, and keeps the original next to it as
+`pops_api_original.dll`. A normal start from Steam still plays stock. The
+game's EXE is never modified.
+
+**Outside the game folder:** PrisonMP installs into
+`%LOCALAPPDATA%\Programs\PrisonMP` for your Windows user only, without
+administrator rights. It registers `prisonmp://` links, adds a PrisonMP folder
+to the Start menu and keeps its data in `%LOCALAPPDATA%\PrisonMP`.
+
+**Your mods:** a server can bring its own. One of yours that would clash is set
+aside while you play there and comes back when you leave
+([more on mods](mods.md#what-players-see)).
+
+[Uninstalling](#how-do-i-uninstall-it) undoes all of it. Only your player
+identity and logs stay, in `%LOCALAPPDATA%\PrisonMP`, and your own server's
+settings and saves if you hosted.
+
+PrisonMP is an unofficial community project, not affiliated with or endorsed by
+Introversion Software or Paradox Interactive.
+
 ## How do I uninstall it?
 
 Close the game and uninstall PrisonMP in the Windows settings, under Apps. That

@@ -78,7 +78,9 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\P
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if ($iscc -and (Test-Path "$nui\prisonmp_nui.exe")) {
     $setup = $Name -replace '^PrisonMP-(.+?)(-windows-x64)?$', 'PrisonMP-Setup-$1'
-    & $iscc /Qp "/DVersion=$version" "/DPackage=$stage" "/DNui=$nuiStage" "/O$(Join-Path $root 'out')" "/F$setup" "$root\package\installer\PrisonMP.iss"
+    $art = Join-Path $root 'out\installer-art'
+    & "$root\package\installer\art.ps1" -Out $art
+    & $iscc /Qp "/DVersion=$version" "/DPackage=$stage" "/DNui=$nuiStage" "/DArt=$art" "/O$(Join-Path $root 'out')" "/F$setup" "$root\package\installer\PrisonMP.iss"
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
     Write-Host (Join-Path $root "out\$setup.exe")
 } elseif ($RequireInstaller) {

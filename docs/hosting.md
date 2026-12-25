@@ -8,12 +8,12 @@ from source).
 
 ## Quick start (Windows)
 
-1. Run the installer and choose **Play and host a server**. Or unpack the
-   zip somewhere it can stay.
-2. Open **Set up and start my server** in the Start menu under PrisonMP, or
-   run `start-server.bat` from the zip. The first time it asks whether
-   players need a password (the default, it makes one up) or anyone can
-   join, and writes `server.conf`.
+1. Run the installer and tick **I also want to run a server on this PC**. Or
+   unpack the zip somewhere it can stay.
+2. Press **Set up my server** at the end of the installer, or open **Set up
+   and start my server** in the Start menu under PrisonMP. With the zip, run
+   `start-server.bat`. The first time it asks whether players need a password
+   (the default, it makes one up) or anyone can join, and writes `server.conf`.
 3. Keep the window open. It prints the join password if there is one.
 4. Forward UDP port 27150 on your router to this PC, or play over a LAN or
    VPN.

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- The installer welcomes you: one page about what PrisonMP is, one button to install, then straight to the server list. What it changes on your PC is one line, with the [details](docs/troubleshooting.md#what-does-prisonmp-change-on-my-pc) a click away, also in the Start menu.
+- Running a newer installer over your version greets you as an update: it says which version you have, what is new and that your settings stay.
+- The installer and the uninstaller have the dark look of hub.prison.mp and stay sharp at every display scale.
+- [Reporting a problem](https://github.com/msk-one/PrisonMP/issues/new/choose) takes one box, what happened, and a place to drop the log zip. Suggestions are one box too.
+
+Server owners:
+- Hosting is a checkbox on the installer's first page. When it is done, one button sets up your server, or starts it if you already have one.
+
 ## 0.2.0
 
 **Everyone has to update.** Games and servers from 0.1.x and 0.2.0 cannot play together, because this release changes the messages between them. Run the new installer over the old version; settings, player identity and a server's prison stay.
