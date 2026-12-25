@@ -6,7 +6,8 @@
 //   --game-dir DIR   use and remember this game folder
 //   --game-running   exit code 2 while Prison Architect runs, else 0
 //   --quiet          no windows, only the exit code and the log
-//   --dry-run        everything except starting the game (for checks)
+//   --dry-run        change nothing and show nothing: the log says what this
+//                    run would do, the exit code whether it could
 
 #include <windows.h>
 #include <shellapi.h>
@@ -151,6 +152,13 @@ public:
 
     void ShowInfo(const std::string& message) override {
         MessageBoxW(nullptr, Widen(message).c_str(), kTitle, MB_OK | MB_ICONINFORMATION);
+    }
+
+    void OfferDownload(const std::string& message, const std::string& url) override {
+        if (MessageBoxW(nullptr, Widen(message + "\n\nOpen the download page now?").c_str(), kTitle,
+                        MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND) == IDYES) {
+            ShellExecuteW(nullptr, L"open", Widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
     }
 
     bool PromptPassword(const std::string& serverName, std::string& password) override {

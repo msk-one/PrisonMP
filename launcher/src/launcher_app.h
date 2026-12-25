@@ -17,6 +17,8 @@ public:
     // Messages are UTF-8. Dry runs never show dialogs.
     virtual void ShowError(const std::string& message) = 0;
     virtual void ShowInfo(const std::string& message) = 0;
+    // Shows message and offers to open url, the download page.
+    virtual void OfferDownload(const std::string& message, const std::string& url) = 0;
     virtual bool PromptPassword(const std::string& serverName, std::string& password) = 0;
     virtual std::filesystem::path PromptGameDir() = 0;
     // Folders that may hold the game, best first (Steam libraries and common
@@ -32,6 +34,9 @@ public:
     // Settings and logs live here.
     virtual std::filesystem::path DataDir() = 0;
     virtual std::filesystem::path BundledProxy() = 0;
+    // True for the Prison Architect build PrisonMP supports. Tests, which have
+    // no game, answer for themselves.
+    virtual bool SupportedGame(const std::filesystem::path& exe);
     // The game's mods folder in the player's profile; empty when unknown.
     virtual std::filesystem::path GameModsDir() { return {}; }
 };

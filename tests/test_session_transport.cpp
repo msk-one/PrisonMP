@@ -4,6 +4,7 @@
 #include "prisonmp/crypto.h"
 #include "prisonmp/log_time.h"
 #include "prisonmp/resource_api.h"
+#include "prisonmp/version.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -346,6 +347,9 @@ void ScenarioJoinAuthentication() {
     ExpectConnectorRejected(server.dir, "host-no-secrets", hostArgs({}), "reason=16");
     ExpectConnectorRejected(server.dir, "host-wrong-password", hostArgs({"--join-password", "letmein-0000"}),
                             "reason=16");
+    // The right password, but the answer to another connection's challenge.
+    ExpectConnectorRejected(server.dir, "host-stale-answer",
+                            hostArgs({"--join-password", "letmein-7731", "--stale-join-proof"}), "reason=16");
     Check(prisonmp::test::CountOccurrences(prisonmp::test::ReadTextFile(server.logPath),
                                            "event=resource-manifest-sent") == 0);
 
@@ -372,7 +376,7 @@ void ScenarioJoinAuthentication() {
     ExpectProcessExit(host, "host", 25000);
     StopServer(server);
     const std::string& log = server.output;
-    Check(prisonmp::test::CountOccurrences(log, "reason=16") >= 3);
+    Check(prisonmp::test::CountOccurrences(log, "reason=16") >= 4);
     Check(prisonmp::test::CountOccurrences(log, "event=config-ignored key=host_key") == 1);
     Check(log.find("event=world-missing") == std::string::npos);
     Check(log.find("letmein") == std::string::npos);
@@ -464,6 +468,27 @@ void ScenarioWrongProtocolAndBuild() {
                                  "--expect-reject"});
         ExpectConnectorRejected(server.dir, "protocol", args, "reason=1");
     }
+    // A 0.1.x game: it would not say why it was refused, so the reason comes
+    // as chat too, before the refusal.
+    const std::string release = std::string("PrisonMP ") + prisonmp::kVersion;
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "old-game", "--protocol-version", "13", "--expect-reject"});
+        const ConnectorRun run = ExpectConnectorRejected(server.dir, "old-game", args, "reason=1");
+        const size_t roster = run.output.find("event=presence change=roster actor=0 reason=0 players=0");
+        const size_t chat = run.output.find("event=chat-received actor=0 text=This server runs " + release +
+                                            ", you have PrisonMP 0.1.x. Update to join: hub.prison.mp/download");
+        Check(roster != std::string::npos && chat != std::string::npos && roster < chat);
+        Check(chat < run.output.find("reason=1"));
+    }
+    // A game of a later version shows the refusal itself.
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "new-game", "--protocol-version", "15", "--expect-reject"});
+        const ConnectorRun run = ExpectConnectorRejected(server.dir, "new-game", args, "reason=1");
+        Check(run.output.find("event=chat-received") == std::string::npos);
+        Check(run.output.find("message=This server runs " + release) != std::string::npos);
+    }
     {
         std::vector<std::string> args = BaseConnectorArgs(3);
         args.insert(args.end(), {"--name", "wrong-build", "--build-id", "10630056",
@@ -477,6 +502,31 @@ void ScenarioWrongProtocolAndBuild() {
         ExpectConnectorOk(server.dir, "healthy", args);
     }
     StopServer(server);
+    Check(server.output.find("event=version-refused transport=3 protocol=13 build=10630057 release=unknown") !=
+          std::string::npos);
+    Check(server.output.find("event=version-refused transport=4 protocol=15 build=10630057 release=" +
+                             std::string(prisonmp::kVersion)) != std::string::npos);
+}
+
+// Scenario: the server logs which PrisonMP a game runs, and a later release of
+// the same protocol, whose Hello and SessionRequest carry more, still joins.
+void ScenarioClientInfoAndAddedFields() {
+    ServerGuard server;
+    StartRunningServer(server, "client-info", 8, {});
+    {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "from-launcher", "--standalone-host", "--expect-actor", "1",
+                                 "--launcher-release", "0.2.7", "--added-field-bytes", "300"});
+        const ConnectorRun run = ExpectConnectorOk(server.dir, "from-launcher", args);
+        Check(run.output.find(std::string(" release=") + prisonmp::kVersion) != std::string::npos);
+    }
+    ExpectConnectorRejected(server.dir, "too-many-added",
+                            {"--host", kListenHost, "--port", std::to_string(g_listenPort), "--seconds", "3", "--name",
+                             "too-many", "--added-field-bytes", "1025", "--expect-reject"},
+                            "reason=3");
+    StopServer(server);
+    Check(server.output.find("event=client-info transport=2 release=" + std::string(prisonmp::kVersion) +
+                             " launcher=0.2.7 package=installer platform=windows") != std::string::npos);
 }
 
 // Scenario: a nonzero expected resource-set hash that does not match the
@@ -775,20 +825,21 @@ void ScenarioMalformedPacketRejected() {
     Check(server.output.find("event=session-ready session=1 actor=1") != std::string::npos);
 }
 
-// Scenario: the server only runs standalone sessions. A StockHello from an
-// old stock-compat client is refused before any resource delivery or
-// session assignment.
-void ScenarioStockHelloRefused() {
+// Scenario: a message type that is retired (8, the old stock hello) or that no
+// release has yet is refused before any resource delivery or session
+// assignment.
+void ScenarioUnknownMessageRefused() {
     ServerGuard server;
-    StartRunningServer(server, "stock-hello-refused", 8, {});
-    std::vector<std::string> args = BaseConnectorArgs(3);
-    args.insert(args.end(), {"--name", "stock-client", "--stock-hello", "1", "--expect-reject"});
-    ConnectorRun run = ExpectConnectorRejected(server.dir, "stockhello", args, "reason=3");
-    Check(run.output.find("message=stock hello is not supported") != std::string::npos);
-    Check(run.output.find("event=session-accepted") == std::string::npos);
+    StartRunningServer(server, "unknown-message-refused", 8, {});
+    for (const char* type : {"8", "200"}) {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "stock-client", "--unknown-message", type, "--expect-reject"});
+        ConnectorRun run = ExpectConnectorRejected(server.dir, std::string("unknown-") + type, args, "reason=3");
+        Check(run.output.find("message=message type not supported by this server version") != std::string::npos);
+        Check(run.output.find("event=session-accepted") == std::string::npos);
+    }
     StopServer(server);
     Check(server.output.find("mode=standalone") != std::string::npos);
-    Check(server.output.find("event=stock-hello ") == std::string::npos);
     Check(server.output.find("event=session-assigned") == std::string::npos);
 }
 
@@ -857,7 +908,14 @@ void ScenarioServerQueryAndListing() {
     std::vector<std::string> queryArgs = {"--host", kListenHost, "--port", std::to_string(g_listenPort), "--query"};
     ConnectorRun empty = ExpectConnectorOk(server.dir, "query-empty", queryArgs);
     Check(empty.output.find("event=server-info name=PrisonMP-Integration players=0 max=8 password=0 server-speed=1 "
-                            "protocol=13") != std::string::npos);
+                            "protocol=14 build=10630057 release=" + std::string(prisonmp::kVersion)) !=
+          std::string::npos);
+    // The launcher and the server list of 0.1.x ask the old way.
+    std::vector<std::string> oldQueryArgs = queryArgs;
+    oldQueryArgs.back() = "--query-first-format";
+    ConnectorRun old = ExpectConnectorOk(server.dir, "query-first-format", oldQueryArgs);
+    Check(old.output.find("players=0 max=8 password=0 server-speed=1 protocol=14 build=10630057 release=unknown") !=
+          std::string::npos);
 
     std::filesystem::path hostOut;
     std::vector<std::string> hostArgs = BaseConnectorArgs(5);
@@ -881,10 +939,16 @@ void ScenarioServerQueryAndListing() {
     Check(server.output.find("event=public-listing master=127.0.0.1:27163") != std::string::npos);
     Check(server.output.find("event=master-heartbeat sent=1") != std::string::npos);
     Check(server.output.find("event=master-bye sent=1") != std::string::npos);
-    Check(server.output.find("queries-answered=2") != std::string::npos);
+    // Three queries from here and the list's check. Its query with another
+    // token stays unanswered.
+    Check(server.output.find("queries-answered=4") != std::string::npos);
+    Check(prisonmp::test::CountOccurrences(server.output, "event=master-check ") == 1);
     const std::string heartbeats = prisonmp::test::ReadTextFile(masterOut);
-    Check(heartbeats.find("event=heartbeat from-port=" + std::to_string(g_listenPort) + " protocol=13") !=
+    Check(heartbeats.find("event=heartbeat from-port=" + std::to_string(g_listenPort) + " protocol=14") !=
           std::string::npos);
+    Check(heartbeats.find("event=server-status from-port=" + std::to_string(g_listenPort) +
+                          " challenge=7 token-set=1 protocol=14 release=" + prisonmp::kVersion) != std::string::npos);
+    Check(heartbeats.find("challenge=8") == std::string::npos);
     Check(heartbeats.find("event=bye from-port=" + std::to_string(g_listenPort) + " token-set=1") != std::string::npos);
     Check(heartbeats.find("heartbeat-invalid") == std::string::npos);
 }
@@ -1179,6 +1243,33 @@ void ScenarioBanByIpIdentifier() {
     room.ExpectUndisturbed();
 }
 
+// Scenario: queries that use up the server's reply budget do not keep the
+// server list's own check from being answered.
+void ScenarioQueryFloodKeepsTheListing() {
+    ServerGuard server;
+    PrepareServerDir(server, "query-flood", 8, {});
+    {
+        std::ofstream config(server.configPath, std::ios::app);
+        config << "public_listing=1\nmaster_server=127.0.0.1:27165\n";
+    }
+    std::filesystem::path masterOut;
+    prisonmp::test::ChildProcess master = StartLongConnector(
+        server.dir, "master", {"--listen-heartbeats", "27165", "--check-delay-ms", "4000", "--seconds", "9"}, masterOut);
+    ExpectOutput(masterOut, "event=heartbeat-listening", 5000, "master");
+    LaunchServer(server, {"--duration-seconds", "9"});
+    ExpectServerLog(server, "event=server-listen", 8000);
+    // Runs before, during and after the check.
+    ConnectorRun flood = ExpectConnectorOk(
+        server.dir, "flood", {"--host", kListenHost, "--port", std::to_string(g_listenPort), "--query-flood", "6"});
+    ExpectOutput(masterOut, "event=server-status from-port=" + std::to_string(g_listenPort), 100, "master");
+    // The budget was really gone: 100 at once and 50 a second.
+    Check(SummaryValue(flood.output, "sent") > 5000);
+    Check(SummaryValue(flood.output, "answered") >= 100 && SummaryValue(flood.output, "answered") < 500);
+    ExpectProcessExit(master, "master", 15000);
+    uint32_t exitCode = 0;
+    Check(server.process.WaitExit(15000, exitCode) && exitCode == 0);
+}
+
 struct NamedScenario {
     const char* name;
     void (*run)();
@@ -1201,7 +1292,7 @@ const NamedScenario kSessionScenarios[] = {
     {"write-contract", ScenarioWriteContract},
     {"pending-authorization", ScenarioPendingAuthorization},
     {"malformed-packet", ScenarioMalformedPacketRejected},
-    {"stock-hello-refused", ScenarioStockHelloRefused},
+    {"unknown-message-refused", ScenarioUnknownMessageRefused},
     {"grace-expiry", ScenarioGraceExpiryAndFreshProcess},
     {"server-query-and-listing", ScenarioServerQueryAndListing},
     {"presence-and-chat", ScenarioPresenceAndChat},
@@ -1212,6 +1303,8 @@ const NamedScenario kSessionScenarios[] = {
     {"join-flood", ScenarioJoinFlood},
     {"full-room-rejoins-from-one-address", ScenarioFullRoomRejoinsFromOneAddress},
     {"ban-by-ip-identifier", ScenarioBanByIpIdentifier},
+    {"client-info-and-added-fields", ScenarioClientInfoAndAddedFields},
+    {"query-flood-keeps-the-listing", ScenarioQueryFloodKeepsTheListing},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so

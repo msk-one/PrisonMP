@@ -47,10 +47,16 @@ enum class ProxyAction {
 ProxyAction PlanProxyInstall(const std::string& installedHash, const std::string& backupHash,
                              const std::string& bundledHash);
 
-// Game arguments for a join. The password, the player name and the
-// SteamID64 are passed only when non-empty.
+// Game arguments for a join. The password, the player name, the SteamID64 and
+// the package kind (installer or zip) are passed only when non-empty. The
+// launcher's own release always goes along, so the server knows it.
 std::vector<std::string> GameArguments(const JoinTarget& target, const std::string& password,
-                                       const std::string& playerName = {}, const std::string& steamId = {});
+                                       const std::string& playerName = {}, const std::string& steamId = {},
+                                       const std::string& package = {});
+
+// "installer" or "zip" by what lies next to the launcher in dir: Inno Setup's
+// uninstaller, or only the package's version.txt. Empty for a developer build.
+std::string DetectPackage(const std::filesystem::path& dir);
 
 struct SteamAccount {
     std::string name;

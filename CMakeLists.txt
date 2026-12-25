@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # The one place the version lives: logs, the launcher and the admin panel show
 # it, and a release tag has to be "v" plus this version.
-project(PrisonMP VERSION 0.1.2 LANGUAGES C CXX)
+project(PrisonMP VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -75,6 +75,7 @@ add_library(prisonmp_shared STATIC
     shared/src/snapshot_coordinator.cpp
     shared/src/sync_check.cpp
     shared/src/server_query.cpp
+    shared/src/version_notice.cpp
     shared/src/chat.cpp
     shared/src/resource_manifest.cpp
     shared/src/fuzz_corpus.cpp
@@ -137,6 +138,7 @@ target_link_libraries(prisonmp_query_client PUBLIC prisonmp_shared enet)
 
 add_library(prisonmp_launcher_core STATIC launcher/src/launcher_core.cpp)
 target_include_directories(prisonmp_launcher_core PUBLIC launcher/src)
+target_link_libraries(prisonmp_launcher_core PUBLIC prisonmp_shared)
 
 add_library(prisonmp_launcher_app STATIC launcher/src/launcher_app.cpp)
 target_link_libraries(prisonmp_launcher_app PUBLIC prisonmp_launcher_core prisonmp_query_client prisonmp_shared enet)
@@ -217,6 +219,7 @@ if(BUILD_TESTING)
         tests/test_world_events.cpp
         tests/test_game_lua_sandbox.cpp
         tests/test_launcher_uninstall.cpp
+        tests/test_launcher_version.cpp
         tests/test_collect_logs.cpp
         tests/test_package_config.cpp
         tests/test_resource_api.cpp

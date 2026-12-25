@@ -4,11 +4,16 @@
 #include "prisonmp/script_value.h"
 #include "prisonmp/stock_save.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
+#include <iterator>
+#include <map>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -27,9 +32,11 @@ using prisonmp::Sha256Digest;
 // valid encoding is mutated many times; a decoder must never crash, must
 // reject every truncation and any trailing byte, and anything it accepts must
 // re-encode to exactly the bytes it was given (one canonical encoding, so two
-// peers can never read the same bytes differently).
+// peers can never read the same bytes differently). The messages that may grow
+// skip a bounded tail and re-encode to the bytes before it.
 struct FuzzTarget {
     const char* name;
+    bool grows = false;
     std::vector<uint8_t> seed;
     // Decodes and re-encodes; returns false when the decoder rejects.
     std::function<bool(const std::vector<uint8_t>&, std::vector<uint8_t>&)> roundtrip;
@@ -38,9 +45,10 @@ struct FuzzTarget {
 template <typename Message>
 FuzzTarget MakeTarget(const char* name, const Message& sample,
                       std::vector<uint8_t> (*encode)(const Message&),
-                      bool (*decode)(const uint8_t*, size_t, Message&)) {
+                      bool (*decode)(const uint8_t*, size_t, Message&), bool grows = false) {
     FuzzTarget target;
     target.name = name;
+    target.grows = grows;
     target.seed = encode(sample);
     target.roundtrip = [encode, decode](const std::vector<uint8_t>& in, std::vector<uint8_t>& out) {
         Message message;
@@ -51,6 +59,15 @@ FuzzTarget MakeTarget(const char* name, const Message& sample,
         return true;
     };
     return target;
+}
+
+bool IsCanonical(const FuzzTarget& target, const std::vector<uint8_t>& input, const std::vector<uint8_t>& reencoded) {
+    if (!target.grows) {
+        return reencoded == input;
+    }
+    return !reencoded.empty() && reencoded.size() <= input.size() &&
+           input.size() - reencoded.size() <= prisonmp::kMaxAddedFieldBytes &&
+           std::equal(reencoded.begin(), reencoded.end(), input.begin());
 }
 
 Sha256Digest Digest(uint8_t fill) {
@@ -67,15 +84,17 @@ std::vector<FuzzTarget> AllTargets() {
     prisonmp::Hello hello;
     hello.clientName = "fuzz client";
     hello.nonce = 77;
-    targets.push_back(MakeTarget("Hello", hello, prisonmp::EncodeHello, prisonmp::DecodeHello));
+    hello.launcherRelease = "0.2.0";
+    hello.package = prisonmp::PackageKind::Zip;
+    targets.push_back(MakeTarget("Hello", hello, prisonmp::EncodeHello, prisonmp::DecodeHello, true));
 
     prisonmp::HelloAccepted accepted;
     accepted.clientId = 3;
     accepted.serverTimeMs = 123456789;
-    accepted.flags = 1;
     accepted.serverName = "fuzz server";
+    accepted.joinChallenge = Digest(9);
     targets.push_back(MakeTarget("HelloAccepted", accepted, prisonmp::EncodeHelloAccepted,
-                                 prisonmp::DecodeHelloAccepted));
+                                 prisonmp::DecodeHelloAccepted, true));
 
     prisonmp::Heartbeat heartbeat{3, 9, 1000};
     targets.push_back(MakeTarget("Heartbeat", heartbeat, prisonmp::EncodeHeartbeat,
@@ -100,10 +119,6 @@ std::vector<FuzzTarget> AllTargets() {
     targets.push_back(MakeTarget("Disconnect", disconnect, prisonmp::EncodeDisconnect,
                                  prisonmp::DecodeDisconnect));
 
-    prisonmp::StockHello stockHello{2, prisonmp::StockRole::Client};
-    targets.push_back(MakeTarget("StockHello", stockHello, prisonmp::EncodeStockHello,
-                                 prisonmp::DecodeStockHello));
-
     prisonmp::StockEvent stock;
     stock.rpcId = 42;
     stock.sourceActor = 2;
@@ -120,10 +135,9 @@ std::vector<FuzzTarget> AllTargets() {
     request.requestNonce = 5;
     request.expectedResourceSet = Digest(1);
     request.reconnectToken = 0x0123456789ABCDEFull;
-    request.joinPassword = "fuzz-pass";
-    request.hostKey = "fuzz-key";
+    request.joinProof = Digest(4);
     targets.push_back(MakeTarget("SessionRequest", request, prisonmp::EncodeSessionRequest,
-                                 prisonmp::DecodeSessionRequest));
+                                 prisonmp::DecodeSessionRequest, true));
 
     prisonmp::SessionAccepted sessionAccepted;
     sessionAccepted.sessionId = 7;
@@ -332,9 +346,103 @@ std::string Hex(const std::vector<uint8_t>& bytes) {
 
 } // namespace
 
+// docs/protocol.md lists what protocol.h defines, and names as growing exactly
+// the messages whose decoders skip added fields.
+PRISONMP_TEST(protocol_docs_match_the_code) {
+    const auto read = [](const std::string& path) {
+        std::ifstream in(std::string(PRISONMP_SOURCE_ROOT) + "/" + path, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    const auto names = [](const std::string& text) {
+        std::vector<std::string> found;
+        std::string word;
+        for (const char c : text + ",") {
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+                word += c;
+            } else if (!word.empty()) {
+                found.push_back(word);
+                word.clear();
+            }
+        }
+        return found;
+    };
+
+    const std::string header = read("shared/include/prisonmp/protocol.h");
+    std::map<int, std::string> inCode;
+    size_t at = header.find("enum class MessageType : uint8_t {");
+    Check(at != std::string::npos);
+    const size_t end = header.find("};", at);
+    at = header.find('\n', at) + 1;
+    while (at < end) {
+        const size_t stop = header.find('\n', at);
+        const std::string line = header.substr(at, stop - at);
+        at = stop + 1;
+        const size_t equals = line.find(" = ");
+        if (line.find("//") == std::string::npos && equals != std::string::npos) {
+            inCode[std::atoi(line.c_str() + equals + 3)] = names(line.substr(0, equals)).at(0);
+        }
+    }
+    Check(inCode.size() == 30 && inCode.count(8) == 0);
+
+    const std::string docs = read("docs/protocol.md");
+    std::map<int, std::string> inDocs;
+    at = docs.find("| Id | Message |");
+    Check(at != std::string::npos);
+    at = docs.find('\n', docs.find('\n', at) + 1) + 1;
+    while (docs[at] == '|') {
+        const size_t stop = docs.find('\n', at);
+        const std::string line = docs.substr(at, stop - at);
+        at = stop + 1;
+        const size_t second = line.find('|', 1);
+        const std::string ids = line.substr(1, second - 1);
+        std::vector<int> numbers;
+        for (size_t i = 0; i < ids.size(); ++i) {
+            if (ids[i] >= '0' && ids[i] <= '9' && (i == 0 || ids[i - 1] < '0' || ids[i - 1] > '9')) {
+                numbers.push_back(std::atoi(ids.c_str() + i));
+            }
+        }
+        if (ids.find('-') != std::string::npos) {
+            const int last = numbers.at(1);
+            numbers.pop_back();
+            while (numbers.back() < last) {
+                numbers.push_back(numbers.back() + 1);
+            }
+        }
+        const std::vector<std::string> messages = names(line.substr(second, line.find('|', second + 1) - second));
+        Check(messages.size() == numbers.size());
+        for (size_t i = 0; i < numbers.size(); ++i) {
+            inDocs[numbers[i]] = messages[i];
+        }
+    }
+    Check(inDocs == inCode);
+    Check(docs.find("`kProtocolVersion` (currently " + std::to_string(prisonmp::kProtocolVersion) + ")") !=
+          std::string::npos);
+
+    const std::string marker = "Messages that may grow: ";
+    at = docs.find(marker);
+    Check(at != std::string::npos);
+    at += marker.size();
+    const std::vector<std::string> listed = names(docs.substr(at, docs.find('.', at) - at));
+    std::set<std::string> growing;
+    std::set<std::string> covered;
+    for (const FuzzTarget& target : AllTargets()) {
+        std::vector<uint8_t> grown = target.seed;
+        grown.push_back(0);
+        std::vector<uint8_t> again;
+        if (target.roundtrip(grown, again)) {
+            growing.insert(target.name);
+        }
+        covered.insert(target.name);
+    }
+    Check(growing == std::set<std::string>(listed.begin(), listed.end()));
+    for (const auto& [id, name] : inCode) {
+        Check(covered.count(name) == 1);
+    }
+}
+
 PRISONMP_TEST(protocol_fuzz_shared_corpus_covers_every_message_type) {
     const auto seeds = prisonmp::WireFuzzSeeds();
-    Check(seeds.size() == 18);
+    Check(seeds.size() == 17);
     std::vector<bool> types(19, false);
     for (const auto& seed : seeds) {
         Check(!seed.empty());
@@ -342,7 +450,8 @@ PRISONMP_TEST(protocol_fuzz_shared_corpus_covers_every_message_type) {
         types[seed[0]] = true;
     }
     for (size_t type = 1; type < types.size(); ++type) {
-        Check(types[type]);
+        // 8 is retired.
+        Check(types[type] == (type != 8));
     }
 }
 
@@ -363,7 +472,7 @@ PRISONMP_TEST(protocol_fuzz_seeds_roundtrip_and_reject_truncation) {
             }
         }
         std::vector<uint8_t> trailing = target.seed;
-        trailing.push_back(0);
+        trailing.resize(trailing.size() + (target.grows ? prisonmp::kMaxAddedFieldBytes + 1 : 1), 0);
         if (target.roundtrip(trailing, again)) {
             Fail(std::string(target.name) + ": accepted a trailing byte");
         }
@@ -377,7 +486,7 @@ PRISONMP_TEST(protocol_fuzz_mutations_are_rejected_or_canonical) {
         for (uint32_t round = 0; round < kRounds; ++round) {
             const std::vector<uint8_t> input = Mutate(target.seed, rng);
             std::vector<uint8_t> reencoded;
-            if (target.roundtrip(input, reencoded) && reencoded != input) {
+            if (target.roundtrip(input, reencoded) && !IsCanonical(target, input, reencoded)) {
                 Fail(std::string(target.name) + ": accepted non-canonical bytes " + Hex(input) +
                      " which re-encode as " + Hex(reencoded));
             }
@@ -391,7 +500,7 @@ PRISONMP_TEST(protocol_fuzz_mutations_are_rejected_or_canonical) {
                 input[0] = target.seed[0];
             }
             std::vector<uint8_t> reencoded;
-            if (target.roundtrip(input, reencoded) && reencoded != input) {
+            if (target.roundtrip(input, reencoded) && !IsCanonical(target, input, reencoded)) {
                 Fail(std::string(target.name) + ": accepted non-canonical garbage " + Hex(input));
             }
         }

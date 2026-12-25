@@ -37,6 +37,13 @@ constexpr size_t kMaxBanReasonBytes = 200;
 bool IsZeroDigest(const Sha256Digest& digest);
 // The proof a game sends to the server with this id.
 Sha256Digest IdentityProof(const IdentityKey& key, const Sha256Digest& serverId);
+// The answer to a server's join challenge: HMAC-SHA256 with the join password
+// as the key, over the server's id and the challenge. The password never goes
+// over the network, and an answer is worthless on any other connection. All
+// zero for an empty password.
+Sha256Digest JoinProof(std::string_view password, const Sha256Digest& serverId, const Sha256Digest& challenge);
+// Compares without telling through its timing where two digests differ.
+bool SameDigest(const Sha256Digest& a, const Sha256Digest& b);
 // "license:<40 hex>" for a proof; empty for the all-zero proof (no identity).
 std::string LicenseIdentifier(const Sha256Digest& proof);
 std::string SteamIdentifier(uint64_t steamId);

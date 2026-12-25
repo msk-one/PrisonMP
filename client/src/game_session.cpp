@@ -155,6 +155,8 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
     bool seenPassword = false;
     bool seenName = false;
     bool seenSteamId = false;
+    bool seenLauncher = false;
+    bool seenPackage = false;
     std::string connectValue;
     std::string passwordValue;
 
@@ -211,6 +213,24 @@ bool ParseStandaloneOptions(const std::vector<std::string>& args, StandaloneOpti
                 const unsigned long long parsed = std::strtoull(value.c_str(), nullptr, 10);
                 out.steamId = errno == 0 ? static_cast<uint64_t>(parsed) : 0;
             }
+        } else if (arg.rfind("--prisonmp-launcher=", 0) == 0) {
+            if (seenLauncher) {
+                error = "duplicate --prisonmp-launcher";
+                return false;
+            }
+            seenLauncher = true;
+            const std::string value = arg.substr(std::string("--prisonmp-launcher=").size());
+            out.launcherRelease = IsReleaseText(value) ? value : std::string();
+        } else if (arg.rfind("--prisonmp-package=", 0) == 0) {
+            if (seenPackage) {
+                error = "duplicate --prisonmp-package";
+                return false;
+            }
+            seenPackage = true;
+            const std::string value = arg.substr(std::string("--prisonmp-package=").size());
+            out.package = value == PackageKindName(PackageKind::Installer) ? PackageKind::Installer
+                          : value == PackageKindName(PackageKind::Zip)     ? PackageKind::Zip
+                                                                           : PackageKind::Unknown;
         } else {
             error = "unknown argument: " + arg;
             return false;
@@ -547,6 +567,18 @@ ForwardingDecision DecideStockForwarding(StockRole role, uint16_t actor, uint64_
     return ForwardingDecision::Forward;
 }
 
+bool RefusesVersion(DisconnectReason reason, bool helloAccepted) {
+    return !helloAccepted && (reason == DisconnectReason::ProtocolMismatch ||
+                              reason == DisconnectReason::BuildMismatch || reason == DisconnectReason::Malformed);
+}
+
+RefusalStep NextRefusalStep(SessionPhase phase, bool rejoining, bool joinReady) {
+    if (phase == SessionPhase::AwaitingAccepted || rejoining) {
+        return RefusalStep::Reject;
+    }
+    return phase == SessionPhase::Idle && joinReady ? RefusalStep::BeginAndReject : RefusalStep::Wait;
+}
+
 bool RefusesJoin(DisconnectReason reason) { return reason != DisconnectReason::Timeout; }
 
 bool AdmitsRoomTraffic(SessionPhase phase) { return phase != SessionPhase::Idle; }
@@ -819,6 +851,9 @@ void GameSessionAdapter::OnSessionRejected(DisconnectReason reason) {
             // The rejoin ran out of its window: the player is told what
             // ended the session, not that the last wait timed out.
             reason = rejoinReason_;
+            action = FailLocked(reason, false);
+        } else if (phase_ == SessionPhase::Idle && rejoinPending_ && !SessionFailureRetries(reason)) {
+            // The server came back as one this game cannot join.
             action = FailLocked(reason, false);
         } else {
             return;

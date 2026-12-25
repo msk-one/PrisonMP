@@ -142,6 +142,8 @@ private:
         bool modsActive = false;
         bool sessionHeldForMods = false;
         SessionRequest heldRequest;
+        // What this connection's SessionRequest has to answer (JoinProof).
+        Sha256Digest joinChallenge{};
         // license: and steam: identifiers from the SessionRequest, then ip:.
         std::vector<std::string> identifiers;
         // The peer's address, kept in memory only: shown live by the
@@ -248,9 +250,10 @@ private:
     void LogRefusals(uint64_t now);
     void OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet);
     void OnHello(ClientState& client, const ENetPacket* packet);
+    // Tells a game of another version what to do, and logs what it runs.
+    void RefuseVersion(ClientState& client, const HelloVersion& version);
     void OnHeartbeat(ClientState& client, const ENetPacket* packet);
     void OnCustomEvent(ClientState& client, const ENetPacket* packet);
-    void OnStockHello(ClientState& client);
     void OnStockEvent(ClientState& client, const ENetPacket* packet);
     // Coordinated snapshot: validates a joining client's
     // AuthoriseConnection (RPC 5) targeting the ready host and either begins
@@ -507,6 +510,8 @@ private:
     TokenBucket queryReplies_;
     uint64_t queryRepliesSent_ = 0;
     uint64_t listingToken_ = 0;
+    // The master's first check of this run was answered.
+    bool masterChecked_ = false;
     ENetAddress masterAddress_{};
     bool masterResolved_ = false;
     uint64_t masterResolvedAtMs_ = 0;

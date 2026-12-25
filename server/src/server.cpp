@@ -8,6 +8,7 @@
 #include "prisonmp/stock_rpc_policy.h"
 #include "prisonmp/stock_save.h"
 #include "prisonmp/version.h"
+#include "prisonmp/version_notice.h"
 #include "prisonmp/workshop.h"
 
 #include <algorithm>
@@ -43,6 +44,11 @@ constexpr uint64_t kHandshakeReportMs = 10000;
 // Server query replies across all askers; queries past this are dropped.
 constexpr double kQueryRepliesPerSecond = 50;
 constexpr double kQueryReplyBurst = 100;
+// Games up to this protocol try again without telling the player why they were
+// refused. They do show chat, so the reason goes there, and they are let go
+// only after this long, so it is not repeated every few seconds.
+constexpr uint16_t kLastSilentProtocol = 13;
+constexpr uint64_t kSilentGameDisconnectMs = 10000;
 constexpr uint64_t kMasterHeartbeatMs = 30000;
 constexpr uint64_t kMasterResolveMs = 10 * 60 * 1000;
 // ENet's intercept callback has no user pointer; one server per process.
@@ -140,19 +146,6 @@ bool ParseU64Auto(std::string_view text, uint64_t& out) {
         return result.ec == std::errc() && result.ptr == text.data() + text.size();
     }
     return ParseUnsigned(text, out);
-}
-
-// Constant-time comparison of a configured join secret; an unset secret
-// accepts anything.
-bool SecretMatches(const std::string& expected, const std::string& given) {
-    if (expected.empty()) {
-        return true;
-    }
-    unsigned char diff = expected.size() == given.size() ? 0 : 1;
-    for (size_t i = 0; i < expected.size(); ++i) {
-        diff |= static_cast<unsigned char>(expected[i] ^ (i < given.size() ? given[i] : 0));
-    }
-    return diff == 0;
 }
 
 TokenGenerator MakeTokenGenerator(uint64_t testBase) {
@@ -611,7 +604,9 @@ int Server::Run() {
         Logf("event=config-ignored key=host_key reason=no-game-hosts");
     }
     if (command_.config.publicListing) {
-        listingToken_ = MakeTokenGenerator(0)();
+        while (listingToken_ == 0) {
+            listingToken_ = MakeTokenGenerator(0)();
+        }
         Logf("event=public-listing master=%s", command_.config.masterServer.c_str());
     }
     LogWorld();
@@ -833,9 +828,6 @@ void Server::OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet
     case MessageType::CustomEvent:
         OnCustomEvent(client, packet);
         break;
-    case MessageType::StockHello:
-        OnStockHello(client);
-        break;
     case MessageType::StockEvent: {
         StockEvent peek;
         const bool saveRpc = DecodeStockEvent(packet->data, packet->dataLength, peek) &&
@@ -907,17 +899,28 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
         Reject(client, DisconnectReason::Malformed, "duplicate hello");
         return;
     }
+    // The versions come first and are read on their own: the rest of another
+    // version's Hello may look different.
+    HelloVersion version;
+    if (!DecodeHelloVersion(packet->data, packet->dataLength, version)) {
+        Reject(client, DisconnectReason::Malformed, "invalid hello");
+        return;
+    }
+    if (version.protocolVersion != kProtocolVersion || version.buildId != kBuildId) {
+        RefuseVersion(client, version);
+        return;
+    }
     Hello hello;
     if (!DecodeHello(packet->data, packet->dataLength, hello)) {
         Reject(client, DisconnectReason::Malformed, "invalid hello");
         return;
     }
-    if (hello.protocolVersion != kProtocolVersion) {
-        Reject(client, DisconnectReason::ProtocolMismatch, "protocol mismatch");
+    if (hello.gameSha256 != kExpectedGameSha256) {
+        Reject(client, DisconnectReason::BuildMismatch, "game build mismatch");
         return;
     }
-    if (hello.buildId != kBuildId || hello.gameSha256 != kExpectedGameSha256) {
-        Reject(client, DisconnectReason::BuildMismatch, "game build mismatch");
+    if (!SecureRandomBytes(client.joinChallenge.data(), client.joinChallenge.size())) {
+        Reject(client, DisconnectReason::Aborted, "the server has no random numbers");
         return;
     }
     client.ready = true;
@@ -925,12 +928,15 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     client.requestedName = hello.clientName;
     Logf("event=hello-accepted transport=%u name=%s nonce=%u", id, client.name.c_str(),
          hello.nonce);
+    Logf("event=client-info transport=%u release=%s launcher=%s package=%s platform=%s", id, hello.release.c_str(),
+         hello.launcherRelease.empty() ? "none" : hello.launcherRelease.c_str(), PackageKindName(hello.package),
+         ClientPlatformName(hello.platform));
     HelloAccepted accepted;
     accepted.clientId = id;
     accepted.serverTimeMs = CurrentTimeMs();
-    accepted.flags = 0;
     accepted.serverName = command_.config.serverName;
     accepted.serverId = serverId_;
+    accepted.joinChallenge = client.joinChallenge;
     Send(client, Channel::Control, EncodeHelloAccepted(accepted), true);
     // Every client gets the mod set, even an empty one: the game must report
     // the set it scanned before it gets a session.
@@ -940,6 +946,27 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     Logf("event=mod-manifest-sent transport=%u set=%s mods=%zu files=%zu bytes=%llu", id,
          HexDigest(modSetHash_).c_str(), mods_.mods.size(), modIndex_.size(),
          static_cast<unsigned long long>(ModSetBytes(mods_)));
+}
+
+void Server::RefuseVersion(ClientState& client, const HelloVersion& version) {
+    Logf("event=version-refused transport=%u protocol=%u build=%u release=%s", IdFor(client), version.protocolVersion,
+         static_cast<unsigned>(version.buildId), version.release.empty() ? "unknown" : version.release.c_str());
+    const std::string text =
+        VersionMismatchText({kProtocolVersion, kBuildId, kVersion},
+                            {version.protocolVersion, version.buildId, version.release}, kDownloadShort);
+    const bool silent = version.protocolVersion <= kLastSilentProtocol;
+    if (silent) {
+        // The chat area opens with the first roster.
+        Send(client, Channel::Control, EncodePresence(Presence{}), true);
+        Send(client, Channel::Control, EncodeChat(Chat{0, text}), true);
+    }
+    Reject(client,
+           version.protocolVersion != kProtocolVersion ? DisconnectReason::ProtocolMismatch
+                                                       : DisconnectReason::BuildMismatch,
+           text);
+    if (silent) {
+        client.disconnectAtMs = CurrentTimeMs() + kSilentGameDisconnectMs;
+    }
 }
 
 void Server::OnHeartbeat(ClientState& client, const ENetPacket* packet) {
@@ -1002,11 +1029,6 @@ void Server::OnCustomEvent(ClientState& client, const ENetPacket* packet) {
     Logf("event=custom-event transport=%u event-id=%u name=%s payload-size=%llu recipients=%u",
          id, custom.eventId, custom.name.c_str(),
          static_cast<unsigned long long>(custom.payload.size()), recipients);
-}
-
-// Only clients of the removed stock-compat mode send StockHello.
-void Server::OnStockHello(ClientState& client) {
-    Reject(client, DisconnectReason::Malformed, "stock hello is not supported");
 }
 
 void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
@@ -2563,8 +2585,9 @@ void Server::OnSessionRequest(ClientState& client, const ENetPacket* packet) {
                "no game hosts on this server; its owner must set world= in server.conf");
         return;
     }
-    // The password is never logged.
-    if (!SecretMatches(command_.config.joinPassword, request.joinPassword)) {
+    // The game proves it knows the password with this connection's challenge.
+    if (!command_.config.joinPassword.empty() &&
+        !SameDigest(JoinProof(command_.config.joinPassword, serverId_, client.joinChallenge), request.joinProof)) {
         Reject(client, DisconnectReason::AuthFailed, ReasonText(DisconnectReason::AuthFailed));
         return;
     }
@@ -2936,13 +2959,23 @@ int Server::InterceptDatagram(ENetHost* host, ENetEvent* /*event*/) {
 }
 
 void Server::AnswerServerQuery(const ENetAddress& from, const uint8_t* data, size_t size) {
-    uint32_t challenge = 0;
-    if (!DecodeServerQuery(data, size, challenge) ||
-        !queryReplies_.Take(1, kQueryRepliesPerSecond, kQueryReplyBurst, CurrentTimeMs())) {
+    ServerInfo info;
+    uint32_t firstFormatChallenge = 0;
+    const bool firstFormat = DecodeServerQuery(data, size, firstFormatChallenge);
+    if (firstFormat) {
+        info.challenge = firstFormatChallenge;
+    } else if (!DecodeServerStatusQuery(data, size, info.challenge, info.token)) {
         return;
     }
-    ServerInfo info;
-    info.challenge = challenge;
+    // Only the master, answering a heartbeat of this run, knows the token.
+    // Somebody else's heartbeat in this server's name brings another one.
+    if (info.token != 0 && (!command_.config.publicListing || info.token != listingToken_)) {
+        return;
+    }
+    // The master's check is not held up by a flood of everyone else's queries.
+    if (info.token == 0 && !queryReplies_.Take(1, kQueryRepliesPerSecond, kQueryReplyBurst, CurrentTimeMs())) {
+        return;
+    }
     info.protocolVersion = kProtocolVersion;
     info.buildId = kBuildId;
     info.maxPlayers = static_cast<uint8_t>(command_.config.maxPlayers);
@@ -2950,12 +2983,17 @@ void Server::AnswerServerQuery(const ENetAddress& from, const uint8_t* data, siz
     info.flags = static_cast<uint8_t>((command_.config.joinPassword.empty() ? 0 : kServerInfoPassword) |
                                       kServerInfoServerSpeed);
     info.name = command_.config.serverName;
-    const auto reply = EncodeServerInfo(info);
+    info.release = kVersion;
+    const auto reply = firstFormat ? EncodeServerInfo(info) : EncodeServerStatus(info);
     ENetBuffer buffer;
     buffer.data = const_cast<uint8_t*>(reply.data());
     buffer.dataLength = reply.size();
     if (!reply.empty() && enet_socket_send(host_->socket, &from, &buffer, 1) > 0) {
         ++queryRepliesSent_;
+        if (info.token != 0 && !masterChecked_) {
+            masterChecked_ = true;
+            Logf("event=master-check detail=the server list reached this server");
+        }
     }
 }
 

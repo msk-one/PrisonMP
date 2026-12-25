@@ -1,0 +1,250 @@
+#include "launcher_app.h"
+#include "launcher_core.h"
+#include "prisonmp/protocol.h"
+#include "prisonmp/server_query.h"
+#include "prisonmp/version_notice.h"
+
+#include "test_support.h"
+
+#include <enet/enet.h>
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+class RecordingPlatform : public prisonmp::launcher::Platform {
+public:
+    explicit RecordingPlatform(fs::path base) : base_(std::move(base)) {}
+    void ShowError(const std::string& message) override { errors.push_back(message); }
+    void ShowInfo(const std::string&) override {}
+    void OfferDownload(const std::string& message, const std::string& url) override {
+        offers.push_back(message);
+        offeredUrl = url;
+    }
+    bool PromptPassword(const std::string&, std::string&) override { return false; }
+    fs::path PromptGameDir() override { return {}; }
+    std::vector<fs::path> GameDirCandidates() override { return {}; }
+    std::vector<fs::path> SteamLoginUserFiles() override { return {}; }
+    bool GameRunning() override { return false; }
+    bool LaunchGame(const fs::path&, const std::vector<std::string>&, std::string&) override { return false; }
+    bool RegisterProtocol() override {
+        ++changes;
+        return true;
+    }
+    void UnregisterProtocol() override { ++changes; }
+    fs::path DataDir() override { return base_; }
+    fs::path BundledProxy() override { return bundled; }
+    bool SupportedGame(const fs::path&) override { return true; }
+
+    fs::path bundled;
+    int changes = 0;
+
+    std::vector<std::string> errors;
+    std::vector<std::string> offers;
+    std::string offeredUrl;
+
+private:
+    fs::path base_;
+};
+
+// Answers server queries on a free loopback port until it goes away.
+class FakeServer {
+public:
+    using Answer = std::function<std::vector<uint8_t>(const uint8_t* data, size_t size)>;
+
+    explicit FakeServer(Answer answer) : answer_(std::move(answer)) {
+        Check(enet_initialize() == 0);
+        socket_ = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+        ENetAddress address{};
+        Check(enet_address_set_host(&address, "127.0.0.1") == 0);
+        Check(socket_ != ENET_SOCKET_NULL && enet_socket_bind(socket_, &address) == 0);
+        Check(enet_socket_get_address(socket_, &address) == 0);
+        port = address.port;
+        thread_ = std::thread([this] { Run(); });
+    }
+
+    ~FakeServer() {
+        stop_ = true;
+        thread_.join();
+        enet_socket_destroy(socket_);
+        enet_deinitialize();
+    }
+
+    uint16_t port = 0;
+
+private:
+    void Run() {
+        while (!stop_) {
+            enet_uint32 condition = ENET_SOCKET_WAIT_RECEIVE;
+            if (enet_socket_wait(socket_, &condition, 20) != 0 || !(condition & ENET_SOCKET_WAIT_RECEIVE)) {
+                continue;
+            }
+            uint8_t data[512];
+            ENetBuffer in;
+            in.data = data;
+            in.dataLength = sizeof(data);
+            ENetAddress from{};
+            const int received = enet_socket_receive(socket_, &from, &in, 1);
+            std::vector<uint8_t> reply =
+                received > 0 ? answer_(data, static_cast<size_t>(received)) : std::vector<uint8_t>();
+            if (!reply.empty()) {
+                ENetBuffer out;
+                out.data = reply.data();
+                out.dataLength = reply.size();
+                enet_socket_send(socket_, &from, &out, 1);
+            }
+        }
+    }
+
+    Answer answer_;
+    ENetSocket socket_ = ENET_SOCKET_NULL;
+    std::atomic<bool> stop_{false};
+    std::thread thread_;
+};
+
+prisonmp::ServerInfo Info(uint16_t protocol, const std::string& release) {
+    prisonmp::ServerInfo info;
+    info.protocolVersion = protocol;
+    info.buildId = prisonmp::kBuildId;
+    info.maxPlayers = 8;
+    info.name = "Yard";
+    info.release = release;
+    return info;
+}
+
+std::vector<uint8_t> AnswerStatus(prisonmp::ServerInfo info, const uint8_t* data, size_t size) {
+    if (!prisonmp::DecodeServerStatusQuery(data, size, info.challenge, info.token)) {
+        return {};
+    }
+    return prisonmp::EncodeServerStatus(info);
+}
+
+std::vector<uint8_t> AnswerFirstFormat(prisonmp::ServerInfo info, const uint8_t* data, size_t size) {
+    uint32_t challenge = 0;
+    if (!prisonmp::DecodeServerQuery(data, size, challenge)) {
+        return {};
+    }
+    info.challenge = challenge;
+    return prisonmp::EncodeServerInfo(info);
+}
+
+int Join(RecordingPlatform& platform, const FakeServer& server) {
+    return prisonmp::launcher::RunLauncher(platform, {"prisonmp://127.0.0.1:" + std::to_string(server.port)});
+}
+
+} // namespace
+
+PRISONMP_TEST(launcher_offers_the_download_when_the_server_is_newer) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-newer";
+    RecordingPlatform platform(base);
+    FakeServer server([](const uint8_t* data, size_t size) {
+        return AnswerStatus(Info(prisonmp::kProtocolVersion + 1, "9.9.9"), data, size);
+    });
+    Check(Join(platform, server) == 1);
+    Check(platform.errors.empty() && platform.offers.size() == 1);
+    Check(platform.offers[0].find("This server runs PrisonMP 9.9.9") == 0);
+    Check(platform.offers[0].find(prisonmp::kDownloadUrl) != std::string::npos);
+    Check(platform.offeredUrl == prisonmp::kDownloadUrl);
+    std::error_code ec;
+    fs::remove_all(base, ec);
+}
+
+// A 0.1.x server does not answer the second query format, only the first.
+PRISONMP_TEST(launcher_names_an_older_server_and_what_to_do) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-older";
+    RecordingPlatform platform(base);
+    FakeServer server([](const uint8_t* data, size_t size) { return AnswerFirstFormat(Info(13, ""), data, size); });
+    Check(Join(platform, server) == 1);
+    Check(platform.offers.empty() && platform.errors.size() == 1);
+    Check(platform.errors[0].find("This server runs PrisonMP 0.1.x") == 0);
+    Check(platform.errors[0].find("Its owner has to update it") != std::string::npos);
+    Check(platform.errors[0].find(prisonmp::kDownloadUrl) != std::string::npos);
+    std::error_code ec;
+    fs::remove_all(base, ec);
+}
+
+// The same version gets past the check, to the search for the game.
+PRISONMP_TEST(launcher_accepts_a_server_of_its_own_version) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-same";
+    RecordingPlatform platform(base);
+    FakeServer server([](const uint8_t* data, size_t size) {
+        return AnswerStatus(Info(prisonmp::kProtocolVersion, prisonmp::kVersion), data, size);
+    });
+    Check(Join(platform, server) == 1);
+    Check(platform.offers.empty() && platform.errors.empty());
+    std::ifstream in(base / "logs" / "launcher.log");
+    const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Check(log.find(std::string("release=") + prisonmp::kVersion + " rtt-ms=") != std::string::npos);
+    Check(log.find("event=join-cancelled reason=no-game-dir") != std::string::npos);
+    in.close();
+    std::error_code ec;
+    fs::remove_all(base, ec);
+}
+
+// --dry-run reports what a run would do and leaves the game folder, the links
+// and the launcher's settings alone.
+PRISONMP_TEST(launcher_dry_run_changes_nothing) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-dry-run";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    const fs::path game = base / "game";
+    fs::create_directories(game);
+    fs::create_directories(base / "package" / "proxy");
+    fs::create_directories(base / "package" / "prisonmp_nui");
+    const auto write = [](const fs::path& path, const char* text) { std::ofstream(path, std::ios::binary) << text; };
+    const auto read = [](const fs::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    write(game / "Prison Architect64.exe", "game");
+    write(game / "pops_api.dll", "other");
+    write(game / "prisonmp.ini", "mode=off\n");
+    write(base / "package" / "proxy" / "pops_api.dll", "proxy");
+    write(base / "package" / "prisonmp_nui" / "prisonmp_nui.exe", "host");
+
+    RecordingPlatform platform(base / "data");
+    platform.bundled = base / "package" / "proxy" / "pops_api.dll";
+    FakeServer server([](const uint8_t* data, size_t size) {
+        return AnswerStatus(Info(prisonmp::kProtocolVersion, prisonmp::kVersion), data, size);
+    });
+    const std::string link = "prisonmp://127.0.0.1:" + std::to_string(server.port);
+    // The DLL here is neither the stock one nor backed up, which a real run
+    // refuses, so the dry run fails as well.
+    Check(prisonmp::launcher::RunLauncher(platform, {"--dry-run", "--game-dir", game.u8string(), link}) == 1);
+    for (const std::vector<std::string>& args :
+         {std::vector<std::string>{"--dry-run"}, std::vector<std::string>{"--dry-run", "--register"},
+          std::vector<std::string>{"--dry-run", "--unregister"},
+          std::vector<std::string>{"--dry-run", "--uninstall", "--game-dir", game.u8string()}}) {
+        Check(prisonmp::launcher::RunLauncher(platform, args) == 0);
+    }
+    Check(read(game / "pops_api.dll") == "other" && fs::exists(game / "prisonmp.ini"));
+    Check(!fs::exists(game / "pops_api_original.dll"));
+    Check(platform.changes == 0 && platform.errors.empty());
+    Check(!fs::exists(base / "data" / "nui") && !fs::exists(base / "data" / "launcher.ini"));
+    const std::string log = read(base / "data" / "logs" / "launcher.log");
+    Check(log.find("event=dry-run would=start-game proxy=unknown-dll") != std::string::npos);
+    Check(log.find("event=dry-run would=register") != std::string::npos);
+    Check(log.find("event=dry-run would=uninstall") != std::string::npos);
+    fs::remove_all(base, ec);
+}
+
+PRISONMP_TEST(launcher_tells_installer_and_zip_apart) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-package";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base);
+    Check(prisonmp::launcher::DetectPackage(base).empty());
+    std::ofstream(base / "version.txt") << "0.2.0";
+    Check(prisonmp::launcher::DetectPackage(base) == "zip");
+    std::ofstream(base / "unins000.exe") << "x";
+    Check(prisonmp::launcher::DetectPackage(base) == "installer");
+    fs::remove_all(base, ec);
+}

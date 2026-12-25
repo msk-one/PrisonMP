@@ -53,6 +53,7 @@
 #include "prisonmp/simulator_eval.h"
 #include "prisonmp/stock_save.h"
 #include "prisonmp/version.h"
+#include "prisonmp/version_notice.h"
 #include "prisonmp/world_directory.h"
 
 // Compile-time half of the wiring/signature regression gate (the unit test
@@ -189,10 +190,17 @@ void ModLog(const char* line) {
 
 // The joined server's id from HelloAccepted (network thread only).
 prisonmp::Sha256Digest g_serverId{};
+// This connection's join challenge from HelloAccepted (network thread only).
+prisonmp::Sha256Digest g_joinChallenge{};
 // The text of the server's last Disconnect ("kicked: REASON"), shown in the
-// game's failure popup for a kick or a ban.
+// game's failure popup for a kick, a ban or another version.
 std::mutex g_serverMessageLock;
 std::string g_serverMessage;
+// The server runs another version (RefusesVersion): the game says so once and
+// does not connect again.
+std::atomic<bool> g_versionRefused{false};
+prisonmp::DisconnectReason g_versionRefusedReason = prisonmp::DisconnectReason::None;
+bool g_versionRefusalShown = false;
 
 // This PC's identity key, %LOCALAPPDATA%\PrisonMP\identity.key, created on
 // first use; null when it cannot be read or made (the game then joins with
@@ -216,6 +224,13 @@ const prisonmp::IdentityKey* IdentityKey() {
         }
     }
     return ok ? &key : nullptr;
+}
+
+prisonmp::ClientPlatform RunningPlatform() {
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    return ntdll != nullptr && GetProcAddress(ntdll, "wine_get_version") != nullptr
+               ? prisonmp::ClientPlatform::Wine
+               : prisonmp::ClientPlatform::Windows;
 }
 
 void SendControl(ENetPeer* peer, const std::vector<uint8_t>& encoded) {
@@ -2191,7 +2206,7 @@ void DriveStandaloneSession(ENetPeer* server) {
             g_resourceReadySent = false;
             g_resourceHost.Reset();
             g_expectedResourceSet = request.expectedResourceSet;
-            request.joinPassword = g_options.joinPassword;
+            request.joinProof = prisonmp::JoinProof(g_options.joinPassword, g_serverId, g_joinChallenge);
             const auto encoded = prisonmp::EncodeSessionRequest(request);
             ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
             if (packet) {
@@ -2527,6 +2542,37 @@ void ShowChatNotice(const char* text) {
     g_chatOverlay.Invalidate();
 }
 
+// Shows a version refusal in the game's own failure popup, once the game is
+// far enough to show one.
+void DriveVersionRefusal() {
+    if (!g_versionRefused.load() || g_versionRefusalShown || !g_adapter) {
+        return;
+    }
+    const auto step = prisonmp::NextRefusalStep(g_adapter->Phase(), g_adapter->Rejoining(),
+                                                g_runtime.Manager() != nullptr && g_workerReady.load());
+    if (step == prisonmp::RefusalStep::Wait) {
+        return;
+    }
+    if (step == prisonmp::RefusalStep::BeginAndReject) {
+        prisonmp::ControlMessage begin;
+        begin.kind = prisonmp::ControlKind::BeginManagedJoin;
+        if (!SubmitControlMessage(begin)) {
+            return;
+        }
+        g_beginJoinSubmitted = true;
+    }
+    prisonmp::ControlMessage rejected;
+    rejected.kind = prisonmp::ControlKind::SessionRejected;
+    rejected.reason = g_versionRefusedReason;
+    // When only the first of the two went out, the next call finds the join
+    // under way and lets it fail.
+    if (SubmitControlMessage(rejected)) {
+        g_versionRefusalShown = true;
+        Postf("event=version-refusal-shown started-join=%d",
+              step == prisonmp::RefusalStep::BeginAndReject ? 1 : 0);
+    }
+}
+
 void HandleStandaloneReceive(const ENetEvent& event) {
     const uint64_t roomEpoch = RoomEpoch();
     const auto type = static_cast<prisonmp::MessageType>(event.packet->data[0]);
@@ -2536,8 +2582,10 @@ void HandleStandaloneReceive(const ENetEvent& event) {
             prisonmp::ValidateStandaloneHelloAccepted(accepted)) {
             g_clientId = accepted.clientId;
             g_serverId = accepted.serverId;
+            g_joinChallenge = accepted.joinChallenge;
             g_enetAccepted = true;
-            Postf("event=enet-hello-accepted client=%u mode=standalone", accepted.clientId);
+            Postf("event=enet-hello-accepted client=%u mode=standalone server-release=%s", accepted.clientId,
+                  accepted.release.c_str());
         } else {
             // Never falsely accept: no client id adoption, no accepted flag.
             Postf("event=standalone-hello-rejected");
@@ -2797,7 +2845,17 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 g_serverMessage = disconnect.message;
             }
             const auto phase = g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle;
-            if (phase == prisonmp::SessionPhase::AwaitingAccepted && !prisonmp::RefusesJoin(disconnect.reason)) {
+            if (prisonmp::RefusesVersion(disconnect.reason, g_enetAccepted.load())) {
+                if (disconnect.reason == prisonmp::DisconnectReason::Malformed) {
+                    std::lock_guard<std::mutex> lock(g_serverMessageLock);
+                    g_serverMessage = prisonmp::VersionMismatchText(
+                        {}, {prisonmp::kProtocolVersion, prisonmp::kBuildId, prisonmp::kVersion},
+                        prisonmp::kDownloadShort);
+                }
+                g_versionRefusedReason = disconnect.reason;
+                g_versionRefused = true;
+                Postf("event=version-refused reason=%u", static_cast<unsigned>(disconnect.reason));
+            } else if (phase == prisonmp::SessionPhase::AwaitingAccepted && !prisonmp::RefusesJoin(disconnect.reason)) {
                 // The connection drops next, and the adapter asks again on
                 // the new one.
                 Postf("event=session-request-kept reason=%u", static_cast<uint16_t>(disconnect.reason));
@@ -2941,6 +2999,9 @@ void RunEnetClient() {
                 g_enetAccepted = false;
                 prisonmp::Hello hello;
                 hello.clientName = g_options.playerName;
+                hello.launcherRelease = g_options.launcherRelease;
+                hello.package = g_options.package;
+                hello.platform = RunningPlatform();
                 hello.nonce = static_cast<uint32_t>(prisonmp::CurrentTimeMs());
                 const auto encoded = prisonmp::EncodeHello(hello);
                 ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
@@ -2982,7 +3043,9 @@ void RunEnetClient() {
             }
         }
         const uint64_t now = prisonmp::CurrentTimeMs();
-        if (!server && g_adapter && g_adapter->PollReconnectTransport(now)) {
+        DriveVersionRefusal();
+        const bool mayConnect = !server && g_adapter && !g_versionRefused.load();
+        if (mayConnect && g_adapter->PollReconnectTransport(now)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
             if (peer) {
                 // A dead server fails the attempt in a few seconds instead of
@@ -3000,8 +3063,8 @@ void RunEnetClient() {
                 SubmitControlMessage(dropped);
             }
         }
-        const bool rejoining = g_adapter && g_adapter->Rejoining();
-        if (!server && g_adapter && g_adapter->WantsIdleTransport() &&
+        const bool rejoining = g_adapter && !g_versionRefused.load() && g_adapter->Rejoining();
+        if (!server && mayConnect && g_adapter->WantsIdleTransport() &&
             idleReconnect.PollDue(now, rejoining ? prisonmp::kRejoinReconnectMaxDelayMs
                                                  : prisonmp::kIdleReconnectMaxDelayMs)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
@@ -3215,7 +3278,7 @@ void WireAdapterDependencies() {
         result.status = status;
         result.message = message;
         if (status == static_cast<int32_t>(prisonmp::DisconnectReason::Kicked) ||
-            status == static_cast<int32_t>(prisonmp::DisconnectReason::Banned)) {
+            status == static_cast<int32_t>(prisonmp::DisconnectReason::Banned) || g_versionRefused.load()) {
             std::lock_guard<std::mutex> lock(g_serverMessageLock);
             if (!g_serverMessage.empty()) {
                 result.message = g_serverMessage;
@@ -3299,6 +3362,7 @@ DWORD __stdcall TraceThread(void*) {
     // game executable, so a plain Steam launch works and secrets stay off the
     // command line. Its values are never logged.
     wchar_t exePath[MAX_PATH];
+    bool fromIni = false;
     if (!hasFlags && GetModuleFileNameW(nullptr, exePath, MAX_PATH)) {
         std::ifstream ini(std::filesystem::path(exePath).parent_path() / L"prisonmp.ini", std::ios::binary);
         if (ini) {
@@ -3307,6 +3371,8 @@ DWORD __stdcall TraceThread(void*) {
             std::string iniError;
             if (prisonmp::ProxyIniArguments(text, iniArgs, iniError)) {
                 args.insert(args.end(), iniArgs.begin(), iniArgs.end());
+                // install.bat, which only the zip has, writes this file.
+                fromIni = true;
                 Postf("event=ini-loaded settings=%zu", iniArgs.size());
             } else {
                 Postf("event=ini-parse-failed error=%s", iniError.c_str());
@@ -3317,6 +3383,9 @@ DWORD __stdcall TraceThread(void*) {
     if (!prisonmp::ParseStandaloneOptions(args, g_options, parseError)) {
         Postf("event=mode-parse-failed error=%s", parseError.c_str());
         g_options = prisonmp::StandaloneOptions{};
+    }
+    if (fromIni) {
+        g_options.package = prisonmp::PackageKind::Zip;
     }
     prisonmp::game_mods::SetLaunchMode(g_options.mode == prisonmp::StandaloneMode::Connect);
     Postf("event=modes mode=%u reconnect-test=%d endpoint=%s:%u",

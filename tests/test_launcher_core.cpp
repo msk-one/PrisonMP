@@ -1,5 +1,7 @@
 #include "launcher_core.h"
 
+#include "prisonmp/version.h"
+
 #include <string>
 #include <vector>
 
@@ -68,12 +70,16 @@ PRISONMP_TEST(launcher_plans_proxy_install) {
 
 PRISONMP_TEST(launcher_game_arguments_and_quoting) {
     const launcher::JoinTarget target{"203.0.113.7", 27150};
+    const std::string release = std::string("--prisonmp-launcher=") + prisonmp::kVersion;
     auto args = launcher::GameArguments(target, "");
-    Check(args.size() == 2 && args[0] == "--launched-from-launcher" && args[1] == "--prisonmp-connect=203.0.113.7:27150");
+    Check(args.size() == 3 && args[0] == "--launched-from-launcher" && args[1] == "--prisonmp-connect=203.0.113.7:27150" &&
+          args[2] == release);
     args = launcher::GameArguments(target, "pw");
-    Check(args.size() == 3 && args[2] == "--prisonmp-password=pw");
+    Check(args.size() == 4 && args[2] == "--prisonmp-password=pw" && args[3] == release);
     args = launcher::GameArguments(target, "", "Warden Alpha");
-    Check(args.size() == 3 && args[2] == "--prisonmp-name=Warden Alpha");
+    Check(args.size() == 4 && args[2] == "--prisonmp-name=Warden Alpha" && args[3] == release);
+    args = launcher::GameArguments(target, "", "", "", "installer");
+    Check(args.size() == 4 && args[2] == release && args[3] == "--prisonmp-package=installer");
     Check(launcher::QuoteArgument(L"plain") == L"plain");
     Check(launcher::QuoteArgument(L"C:\\Program Files\\x.exe") == L"\"C:\\Program Files\\x.exe\"");
     Check(launcher::QuoteArgument(L"a\"b") == L"\"a\\\"b\"");

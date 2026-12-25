@@ -13,6 +13,9 @@ page is the map.
   Every field has a bound; anything over it, trailing bytes, or a second
   encoding of the same value is rejected (one canonical encoding per
   message, which the fuzz tests check).
+- Hello, HelloAccepted and SessionRequest may end in fields a newer release
+  added. A reader skips up to 1024 bytes of them
+  ([Growing without a bump](#growing-without-a-bump)).
 - A packet is at most 64 KiB. Larger data (worlds, mod files, resources)
   travels in chunks.
 
@@ -28,14 +31,13 @@ page is the map.
 
 | Id | Message | Direction | Purpose |
 |---:|---|---|---|
-| 1 | Hello | game to server | protocol version, game build, game SHA-256, name |
-| 2 | HelloAccepted | server to game | client id, server time, server name, server id |
+| 1 | Hello | game to server | protocol version, game build, PrisonMP release, the launcher's release, installer or zip, Windows or Wine, game SHA-256, name |
+| 2 | HelloAccepted | server to game | protocol version, game build, PrisonMP release, client id, server time, server name, server id, join challenge |
 | 3, 4 | Heartbeat, HeartbeatAck | both | liveness and round-trip time |
 | 5 | CustomEvent | both | small named events |
 | 6 | Disconnect | both | a reason code and text |
 | 7 | StockEvent | both | one stock game RPC with its source and targets |
-| 8 | StockHello | game to server | reserved; the server refuses it with Malformed |
-| 9 | SessionRequest | game to server | role, join password, a host key the server ignores, identity proof, SteamID, reconnect token |
+| 9 | SessionRequest | game to server | role, answer to the join challenge, identity proof, SteamID, reconnect token |
 | 10, 11, 12 | SessionAccepted, SessionEnded, SessionReady | both | the actor (1-8), session end with a reason, ready after the world loads |
 | 13, 18 | SnapshotControl, SnapshotData | both | world snapshot pacing and data |
 | 14, 15, 16 | ResourceManifest, ResourceChunk, ResourceReady | server to game, then game to server | resource delivery and verification |
@@ -48,6 +50,24 @@ page is the map.
 | 26 | ScriptEvent | both | resource events with table payloads |
 | 27 | StateBagChange | both | state bag updates |
 | 28-31 | ModManifestChunk, ModFileRequest, ModFileChunk, ModsInstalled | both | mod sync |
+
+Id 8 was a message until protocol 13 and is not used again.
+
+A game asks to join as a client. The host role is left for servers that
+listen on loopback and have no world of their own, which the test suites use:
+there the first test client brings the world. A server with a world, and every
+public one, refuses it.
+
+## Join password
+
+The password itself is never sent. HelloAccepted carries 32 random bytes, new
+for every connection, and SessionRequest answers with HMAC-SHA256, keyed with
+the password, over `prisonmp-join-v1` with a closing zero byte, the server id
+and those bytes. Without a password the answer is all zeros. The server
+computes the same and compares in constant time. An open server does not look
+at it. A recorded answer is useless on any other connection, but it lets
+someone try passwords on their own PC, so a short or common one can still be
+guessed.
 
 ## Disconnect reasons
 
@@ -82,9 +102,50 @@ runs its own world: they come from the world the game is about to replace.
 
 ## Versioning
 
-`kProtocolVersion` (currently 13) must match exactly, as must the game
-build. Any change to a message, its bounds or its meaning bumps the version
-and updates the tests that pin it.
+`kProtocolVersion` (currently 14) must match exactly, as must the game
+build. PrisonMP releases with the same protocol and build play together.
+
+These parts are the same in every protocol version, so two sides of any
+versions can tell each other what is wrong:
+
+- The start of Hello: type 1, a 32-bit magic, the protocol version (16 bits),
+  the game build (32 bits) and, from protocol 14 on, the release as a string.
+- Disconnect: type 6, a 16-bit client id, a 16-bit reason and the text.
+- The server query formats ([server-query-protocol.md](server-query-protocol.md)).
+
+A server that gets a Hello of another version answers with Disconnect,
+`ProtocolMismatch` or `BuildMismatch`. The text names both releases and
+where to get the new one, and the game shows it and stops trying. Games
+up to 0.1.2 try again without showing it, so the server also sends them the
+text as a chat line. Servers up to 0.1.2 cannot read a newer Hello and
+answer `Malformed`; a game takes that, before its Hello was accepted, as an
+older server.
+
+### Growing without a bump
+
+Messages that may grow: Hello, HelloAccepted, SessionRequest.
+
+May be added in a release without changing `kProtocolVersion`:
+
+- Fields at the end of those three. An older reader skips them, a newer one
+  has to work without them.
+- Values of the package and platform fields in Hello. An older server reads
+  them as unknown.
+- An optional feature that both sides have said they know. The first one adds
+  a field of feature bits to the end of Hello and HelloAccepted. A game may
+  use the feature, new message types included, only when the server's
+  HelloAccepted has its bit, and a server only when the game's Hello has it.
+- Fields at the end of a Status, the reply to a server query.
+
+Needs a new `kProtocolVersion`:
+
+- Any other change to a message: a field in the middle, its bounds, its
+  meaning, or a field added to a message that is not in the list above.
+- A message or value that a side has to understand to play along, or one sent
+  without the other side having said that it knows it. A server refuses
+  unknown messages with `Malformed`.
+- A change to the rules of a session: who may send what and when, how a game
+  joins, loads the world or rejoins.
 
 ## Stock game messages
 

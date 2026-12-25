@@ -27,6 +27,7 @@ public:
     explicit FakePlatform(fs::path base) : base_(std::move(base)) {}
     void ShowError(const std::string&) override { ++dialogs; }
     void ShowInfo(const std::string&) override { ++dialogs; }
+    void OfferDownload(const std::string&, const std::string&) override { ++dialogs; }
     bool PromptPassword(const std::string&, std::string&) override { return false; }
     fs::path PromptGameDir() override { return {}; }
     std::vector<fs::path> GameDirCandidates() override { return {base_ / "game"}; }
@@ -81,11 +82,11 @@ PRISONMP_TEST(launcher_uninstall_restores_player_mods_left_by_a_killed_game) {
 
     // With the game still running nothing is moved under it.
     platform.running = true;
-    Check(prisonmp::launcher::RunLauncher(platform, {"--uninstall", "--dry-run"}) == 0);
+    Check(prisonmp::launcher::RunLauncher(platform, {"--uninstall", "--quiet"}) == 0);
     Check(Read(mods / "LabMarker" / "manifest.txt") == "Name LabMarker server");
 
     platform.running = false;
-    Check(prisonmp::launcher::RunLauncher(platform, {"--uninstall", "--dry-run"}) == 0);
+    Check(prisonmp::launcher::RunLauncher(platform, {"--uninstall", "--quiet"}) == 0);
     Check(Read(mods / "LabMarker" / "manifest.txt") == "Name LabMarker mine");
     Check(!fs::exists(mods / "LabMarker" / prisonmp::kModMarkerFile));
     Check(!fs::exists(fs::path(mods.string() + prisonmp::kModOwnSuffix)));

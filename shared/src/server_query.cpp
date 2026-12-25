@@ -73,12 +73,12 @@ bool DecodeServerQuery(const uint8_t* data, size_t size, uint32_t& challenge) {
 }
 
 std::vector<uint8_t> EncodeServerInfo(const ServerInfo& info) {
-    if (info.name.size() > kMaxServerNameBytes || info.players > info.maxPlayers) {
+    if (info.name.size() > kMaxServerNameBytes || info.players > info.maxPlayers || info.challenge > UINT32_MAX) {
         return {};
     }
     Writer writer;
     WriteHeader(writer, ServerQueryKind::Reply);
-    writer.U32(info.challenge);
+    writer.U32(static_cast<uint32_t>(info.challenge));
     writer.U16(info.protocolVersion);
     writer.U32(info.buildId);
     writer.U8(info.players);
@@ -91,10 +91,66 @@ std::vector<uint8_t> EncodeServerInfo(const ServerInfo& info) {
 bool DecodeServerInfo(const uint8_t* data, size_t size, ServerInfo& info) {
     Reader reader(data, size);
     ServerInfo decoded;
-    if (!ReadHeader(reader, ServerQueryKind::Reply) || !reader.U32(decoded.challenge) ||
+    uint32_t challenge = 0;
+    if (!ReadHeader(reader, ServerQueryKind::Reply) || !reader.U32(challenge) ||
         !reader.U16(decoded.protocolVersion) || !reader.U32(decoded.buildId) || !reader.U8(decoded.players) ||
         !reader.U8(decoded.maxPlayers) || !reader.U8(decoded.flags) ||
         !reader.String(decoded.name, kMaxServerNameBytes) || !reader.Finish() ||
+        decoded.players > decoded.maxPlayers) {
+        return false;
+    }
+    decoded.challenge = challenge;
+    info = std::move(decoded);
+    return true;
+}
+
+std::vector<uint8_t> EncodeServerStatusQuery(uint64_t challenge, uint64_t token) {
+    Writer writer;
+    WriteHeader(writer, ServerQueryKind::StatusQuery);
+    writer.U64(challenge);
+    writer.U64(token);
+    return Padded(writer);
+}
+
+bool DecodeServerStatusQuery(const uint8_t* data, size_t size, uint64_t& challenge, uint64_t& token) {
+    Reader reader(data, size);
+    uint64_t challengeValue = 0;
+    uint64_t tokenValue = 0;
+    if (size != kServerQueryDatagramBytes || !ReadHeader(reader, ServerQueryKind::StatusQuery) ||
+        !reader.U64(challengeValue) || !reader.U64(tokenValue) || !PaddingIsZero(data, size, 21)) {
+        return false;
+    }
+    challenge = challengeValue;
+    token = tokenValue;
+    return true;
+}
+
+std::vector<uint8_t> EncodeServerStatus(const ServerInfo& info) {
+    if (info.name.size() > kMaxServerNameBytes || info.players > info.maxPlayers || !IsReleaseText(info.release)) {
+        return {};
+    }
+    Writer writer;
+    WriteHeader(writer, ServerQueryKind::Status);
+    writer.U64(info.challenge);
+    writer.U64(info.token);
+    writer.U16(info.protocolVersion);
+    writer.U32(info.buildId);
+    writer.U8(info.players);
+    writer.U8(info.maxPlayers);
+    writer.U8(info.flags);
+    writer.String(info.name);
+    writer.String(info.release);
+    return writer.Finish();
+}
+
+bool DecodeServerStatus(const uint8_t* data, size_t size, ServerInfo& info) {
+    Reader reader(data, size);
+    ServerInfo decoded;
+    if (size > kServerQueryDatagramBytes || !ReadHeader(reader, ServerQueryKind::Status) ||
+        !reader.U64(decoded.challenge) || !reader.U64(decoded.token) || !reader.U16(decoded.protocolVersion) ||
+        !reader.U32(decoded.buildId) || !reader.U8(decoded.players) || !reader.U8(decoded.maxPlayers) ||
+        !reader.U8(decoded.flags) || !reader.String(decoded.name, kMaxServerNameBytes) ||
+        !reader.String(decoded.release, kMaxReleaseBytes) || !IsReleaseText(decoded.release) ||
         decoded.players > decoded.maxPlayers) {
         return false;
     }
