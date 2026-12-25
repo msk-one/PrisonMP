@@ -60,6 +60,10 @@ plays together, and so does everything from 0.2.x, but not one with the other.
   run it over your version, with the game closed. With the zip, unpack the new
   one over the old folder and run `PrisonMP Launcher.exe` once. If you joined
   through `install.bat`, run that again too. Your identity and settings stay.
+- **You did update and still read this?** An older copy of PrisonMP is still on
+  your PC, for example in the folder of a zip, and it opened the link. Open
+  **PrisonMP** on your desktop or in the Start menu, press Join again and
+  delete the old folder. From 0.2.1 on, older copies no longer take the links.
 - **"Its owner has to update it"**: the server is the older one. Pick another
   on [hub.prison.mp](https://hub.prison.mp), or tell its owner.
 
@@ -68,9 +72,9 @@ PrisonMP version (protocol 14)". The answer is the same: update.
 
 ## I press Join and nothing happens
 
-1. Run the installer again, then press Join again. That sets up the links.
-   With the zip, run `PrisonMP Launcher.exe` once instead, and again whenever
-   you move the folder.
+1. Open **PrisonMP** on your desktop or in the Start menu, then press Join
+   again. That sets up the links. With the zip, run `PrisonMP Launcher.exe`
+   once instead, and again whenever you move the folder.
 2. When the browser asks whether to open PrisonMP, allow it.
 3. Close Prison Architect if it is running, and start Steam.
 4. Look for a PrisonMP window behind the browser, such as the password
@@ -151,7 +155,8 @@ game's EXE is never modified.
 **Outside the game folder:** PrisonMP installs into
 `%LOCALAPPDATA%\Programs\PrisonMP` for your Windows user only, without
 administrator rights. It registers `prisonmp://` links, adds a PrisonMP folder
-to the Start menu and keeps its data in `%LOCALAPPDATA%\PrisonMP`.
+to the Start menu and an icon to the desktop, and keeps its data in
+`%LOCALAPPDATA%\PrisonMP`.
 
 **Your mods:** a server can bring its own. One of yours that would clash is set
 aside while you play there and comes back when you leave

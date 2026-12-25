@@ -1,6 +1,7 @@
 // PrisonMP launcher, Windows front end: a headless app behind prisonmp://.
 //
-//   PrisonMP Launcher.exe                   register the prisonmp:// handler
+//   PrisonMP Launcher.exe                   register the prisonmp:// handler;
+//                                           from the installer: open the server list too
 //   PrisonMP Launcher.exe prisonmp://H:P    join H:P (what the browser runs)
 //   --register | --unregister | --uninstall (restore stock DLL, unregister)
 //   --game-dir DIR   use and remember this game folder
@@ -22,6 +23,7 @@
 #include "launcher_app.h"
 #include "launcher_core.h"
 #include "prisonmp/protocol.h"
+#include "prisonmp/version.h"
 
 namespace fs = std::filesystem;
 using namespace prisonmp::launcher;
@@ -82,6 +84,9 @@ std::wstring RegString(HKEY root, const wchar_t* subKey, const wchar_t* name) {
     }
     return buffer;
 }
+
+constexpr const wchar_t* kLinkScheme = L"Software\\Classes\\prisonmp";
+constexpr const wchar_t* kLinkClass = L"Software\\Classes\\PrisonMP.Link";
 
 // Password prompt: plain Win32, no resources.
 struct PasswordDialog {
@@ -157,7 +162,7 @@ public:
     void OfferDownload(const std::string& message, const std::string& url) override {
         if (MessageBoxW(nullptr, Widen(message + "\n\nOK opens the download page.").c_str(), kTitle,
                         MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND) == IDOK) {
-            ShellExecuteW(nullptr, L"open", Widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            OpenUrl(url);
         }
     }
 
@@ -308,17 +313,43 @@ public:
         return true;
     }
 
+    // Launchers up to 0.2.0 take the links back whenever somebody starts them,
+    // by writing the command into kLinkScheme. Windows does not look there when
+    // CurVer names another key, and they know nothing of that one.
     bool RegisterProtocol() override {
         const std::wstring exe = SelfPath().wstring();
-        const std::wstring base = L"Software\\Classes\\prisonmp";
-        return SetRegString(HKEY_CURRENT_USER, base, nullptr, L"URL:PrisonMP") &&
-               SetRegString(HKEY_CURRENT_USER, base, L"URL Protocol", L"") &&
-               SetRegString(HKEY_CURRENT_USER, base + L"\\DefaultIcon", nullptr, L"\"" + exe + L"\",0") &&
-               SetRegString(HKEY_CURRENT_USER, base + L"\\shell\\open\\command", nullptr,
-                            L"\"" + exe + L"\" \"%1\"");
+        for (const std::wstring key : {kLinkClass, kLinkScheme}) {
+            if (!SetRegString(HKEY_CURRENT_USER, key, nullptr, L"URL:PrisonMP") ||
+                !SetRegString(HKEY_CURRENT_USER, key, L"URL Protocol", L"") ||
+                !SetRegString(HKEY_CURRENT_USER, key + L"\\DefaultIcon", nullptr, L"\"" + exe + L"\",0") ||
+                !SetRegString(HKEY_CURRENT_USER, key + L"\\shell\\open\\command", nullptr,
+                              L"\"" + exe + L"\" \"%1\"")) {
+                return false;
+            }
+        }
+        return SetRegString(HKEY_CURRENT_USER, kLinkClass, L"Launcher", exe) &&
+               SetRegString(HKEY_CURRENT_USER, kLinkClass, L"Release", Widen(prisonmp::kVersion)) &&
+               SetRegString(HKEY_CURRENT_USER, kLinkScheme + std::wstring(L"\\CurVer"), nullptr, L"PrisonMP.Link");
     }
 
-    void UnregisterProtocol() override { RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\prisonmp"); }
+    void UnregisterProtocol() override {
+        RegDeleteTreeW(HKEY_CURRENT_USER, kLinkScheme);
+        RegDeleteTreeW(HKEY_CURRENT_USER, kLinkClass);
+    }
+
+    OtherLauncher LinkOwner() override {
+        const fs::path owner = RegString(HKEY_CURRENT_USER, kLinkClass, L"Launcher");
+        std::error_code error;
+        if (RegString(HKEY_CURRENT_USER, L"Software\\Classes\\prisonmp\\CurVer", nullptr).empty() || owner.empty() ||
+            !fs::is_regular_file(owner, error) || fs::equivalent(owner, SelfPath(), error)) {
+            return {};
+        }
+        return {owner, Narrow(RegString(HKEY_CURRENT_USER, kLinkClass, L"Release").c_str())};
+    }
+
+    void OpenUrl(const std::string& url) override {
+        ShellExecuteW(nullptr, L"open", Widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
 
     fs::path DataDir() override {
         wchar_t buffer[MAX_PATH];

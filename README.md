@@ -46,7 +46,8 @@ launcher.
 ## Playing
 
 1. [Download](#download) the installer and run it.
-2. Pick a server on [hub.prison.mp](https://hub.prison.mp) and press Join.
+2. Pick a server on [hub.prison.mp](https://hub.prison.mp) and press Join. Next
+   time, **PrisonMP** on your desktop or in the Start menu takes you there.
 
 PrisonMP finds the game, checks it is the supported build, installs itself
 into it and starts the game straight into the session. Uninstalling it in the

@@ -23,6 +23,15 @@ namespace prisonmp::launcher {
 
 namespace {
 
+// The server list. The mark tells it that this PrisonMP takes a player name in
+// a join link.
+constexpr const char* kServerListUrl = "https://hub.prison.mp/#names";
+
+std::string PackageKindOf(const fs::path& bundledProxy) {
+    const fs::path dir = bundledProxy.parent_path();
+    return bundledProxy.empty() ? std::string() : DetectPackage(dir.filename() == "proxy" ? dir.parent_path() : dir);
+}
+
 class Log {
 public:
     explicit Log(const fs::path& dir) {
@@ -132,6 +141,16 @@ struct Session {
 
     fs::path SettingsPath() { return platform.DataDir() / "launcher.ini"; }
 
+    // Links that another copy opens are not this one's to remove.
+    void UnregisterLinks() {
+        if (const OtherLauncher other = platform.LinkOwner(); !other.path.empty()) {
+            log("event=links-kept path=%s", other.path.u8string().c_str());
+            return;
+        }
+        platform.UnregisterProtocol();
+        log("event=protocol-unregistered");
+    }
+
     SteamAccount PlayerAccount() {
         for (const auto& file : platform.SteamLoginUserFiles()) {
             std::ifstream in(file);
@@ -236,9 +255,7 @@ struct Session {
         log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
         const SteamAccount account = PlayerAccount();
         log("event=player-name found=%d steam-id=%d", account.name.empty() ? 0 : 1, account.steamId.empty() ? 0 : 1);
-        const fs::path proxyDir = bundled.parent_path();
-        const std::string package =
-            DetectPackage(proxyDir.filename() == "proxy" ? proxyDir.parent_path() : proxyDir);
+        const std::string package = PackageKindOf(bundled);
         auto arguments = GameArguments(target, password, account.name, account.steamId, package);
         std::fill(password.begin(), password.end(), '\0');
         const bool started = platform.LaunchGame(gameDir, arguments, error);
@@ -380,8 +397,7 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         return 0;
     }
     if (uninstall) {
-        platform.UnregisterProtocol();
-        session.log("event=protocol-unregistered");
+        session.UnregisterLinks();
         const fs::path dir = gameDir.empty() ? session.DetectGameDir() : gameDir;
         if (!dir.empty()) {
             if (const std::string problem = RestoreStock(dir); !problem.empty()) {
@@ -412,8 +428,7 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         return 0;
     }
     if (unregister) {
-        platform.UnregisterProtocol();
-        session.log("event=protocol-unregistered");
+        session.UnregisterLinks();
         return 0;
     }
     if (!uri.empty()) {
@@ -429,6 +444,18 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         return status;
     }
     if (registerOnly) {
+        // The desktop and Start menu entries of the installer start it like this.
+        const bool openList = args.empty() && PackageKindOf(platform.BundledProxy()) == "installer";
+        if (const OtherLauncher other = platform.LinkOwner(); NewerRelease(other.release, kVersion)) {
+            session.log("event=links-kept release=%s path=%s", other.release.c_str(), other.path.u8string().c_str());
+            if (openList) {
+                platform.OpenUrl(kServerListUrl);
+            } else if (!session.quiet) {
+                platform.ShowInfo("This is an older PrisonMP, " + std::string(kVersion) + ". PrisonMP " + other.release +
+                                  " is on this PC too and opens the join links:\n\n" + other.path.u8string());
+            }
+            return 0;
+        }
         const bool ok = platform.RegisterProtocol();
         session.log("event=protocol-registered ok=%d", ok ? 1 : 0);
         if (!ok) {
@@ -440,7 +467,10 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
             bundled.empty() ? "absent" : EnsureNui(BundledNui(bundled), platform.DataDir() / "nui", nuiError);
         session.log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
         const bool nuiOn = nui == "installed" || nui == "up-to-date" || nui == "earlier";
-        if (!session.quiet) {
+        if (openList) {
+            session.log("event=server-list-opened");
+            platform.OpenUrl(kServerListUrl);
+        } else if (!session.quiet) {
             platform.ShowInfo(std::string("PrisonMP ") + kVersion + " is ready. Pick a server on hub.prison.mp and press Join.\n\n" +
                               (nuiOn             ? std::string("HTML pages (NUI) are on.")
                                : nui == "failed" ? "HTML pages (NUI) could not be set up (" + nuiError +

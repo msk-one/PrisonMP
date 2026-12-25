@@ -4,6 +4,8 @@
 
 Players:
 - The installer welcomes you: one page about what PrisonMP is, one button to install, then straight to the server list. What it changes on your PC is one line, with the [details](docs/troubleshooting.md#what-does-prisonmp-change-on-my-pc) a click away, also in the Start menu.
+- **PrisonMP** on your desktop and in the Start menu opens the server list. It is there when the installer is done, and it takes the place of the Start menu entry "PrisonMP server list". Delete the icon and it stays away.
+- Join always starts the newest PrisonMP. An older copy, like one from a zip, took the join links back whenever you opened it, and servers then said that your version does not match. That no longer happens, also with copies of 0.1.x and 0.2.0 you still have.
 - Running a newer installer over your version greets you as an update: it says which version you have, what is new and that your settings stay.
 - The installer and the uninstaller have the dark look of hub.prison.mp and stay sharp at every display scale.
 - [Reporting a problem](https://github.com/msk-one/PrisonMP/issues/new/choose) takes one box, what happened, and a place to drop the log zip. Suggestions are one box too.

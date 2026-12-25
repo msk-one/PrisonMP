@@ -6,9 +6,9 @@
 ;   Art       the folder art.ps1 drew the pictures into
 ;   Samples   the list samples.ps1 wrote
 
-#define Site "https://hub.prison.mp"
 ; The mark tells the list that this PrisonMP takes a player name in a join link.
-#define ServerList Site + "/#names"
+; The launcher opens the same address.
+#define ServerList "https://hub.prison.mp/#names"
 #define Repo "https://github.com/msk-one/PrisonMP"
 #define Docs Repo + "/blob/v" + Version + "/docs/troubleshooting.md"
 #define Changes Docs + "#what-does-prisonmp-change-on-my-pc"
@@ -82,8 +82,11 @@ Name: "server"; Description: "Run a server on this PC, with sample resources and
 
 [InstallDelete]
 Type: filesandordirs; Name: "{localappdata}\PrisonMP\nui"
+; What the entry PrisonMP was called up to 0.2.0.
+Type: files; Name: "{group}\PrisonMP server list.url"
 
 [Files]
+Source: "{#Art}\PrisonMP.ico"; DestDir: "{app}"; Flags: ignoreversion; Components: game
 ; install.bat and uninstall.bat are for the zip: here the launcher sets up the
 ; game and Windows uninstalls.
 Source: "{#Package}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Components: game; Excludes: "\install.bat,\uninstall.bat,\scripts\install.ps1,\scripts\uninstall.ps1,\start-server.bat,\scripts\start-server.ps1,\admin-panel.bat,\scripts\admin-panel.ps1,\server.conf.example,\bin,\resources,\worlds"
@@ -103,14 +106,24 @@ Source: "{#Samples}"; DestName: "samples.txt"; Flags: dontcopy
 Source: "{#Nui}\*"; DestDir: "{localappdata}\PrisonMP\nui"; Flags: ignoreversion recursesubdirs; Components: game
 
 [Registry]
-; What the launcher's --register writes.
+; What the launcher's --register writes. It says why there are two keys.
 Root: HKCU; Subkey: "Software\Classes\prisonmp"; ValueType: string; ValueName: ""; ValueData: "URL:PrisonMP"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\prisonmp"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\prisonmp\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\PrisonMP Launcher.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\prisonmp\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\PrisonMP Launcher.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\prisonmp\CurVer"; ValueType: string; ValueName: ""; ValueData: "PrisonMP.Link"
+Root: HKCU; Subkey: "Software\Classes\PrisonMP.Link"; ValueType: string; ValueName: ""; ValueData: "URL:PrisonMP"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\PrisonMP.Link"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\PrisonMP.Link"; ValueType: string; ValueName: "Launcher"; ValueData: "{app}\PrisonMP Launcher.exe"
+Root: HKCU; Subkey: "Software\Classes\PrisonMP.Link"; ValueType: string; ValueName: "Release"; ValueData: "{#Version}"
+Root: HKCU; Subkey: "Software\Classes\PrisonMP.Link\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\PrisonMP Launcher.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\PrisonMP.Link\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\PrisonMP Launcher.exe"" ""%1"""
 
 [Icons]
-Name: "{group}\PrisonMP server list"; Filename: "{#ServerList}"
+; The one thing to open for a player: the launcher takes the join links back if
+; an older copy has them, and opens the server list.
+Name: "{group}\PrisonMP"; Filename: "{app}\PrisonMP Launcher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\PrisonMP.ico"; Comment: "Open the server list"
+Name: "{autodesktop}\PrisonMP"; Filename: "{app}\PrisonMP Launcher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\PrisonMP.ico"; Comment: "Open the server list"; Check: WantsDesktopIcon
 Name: "{group}\Change my player name"; Filename: "{app}\PrisonMP Launcher.exe"; Parameters: "--name"; WorkingDir: "{app}"
 Name: "{group}\Troubleshooting"; Filename: "{#Docs}"
 Name: "{group}\What PrisonMP changes on my PC"; Filename: "{#Changes}"
@@ -542,6 +555,17 @@ begin
   Known.SaveToFile(ExpandConstant('{app}\samples.txt'));
 end;
 
+{ Somebody who removed the icon does not get it again with the next update. }
+function WantsDesktopIcon(): Boolean;
+begin
+  Result := (GetPreviousData('DesktopIcon', '') = '') or FileExists(ExpandConstant('{autodesktop}\PrisonMP.lnk'));
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'DesktopIcon', 'offered');
+end;
+
 function MayReplace(): Boolean;
 begin
   Result := (Changed = nil) or
@@ -590,7 +614,7 @@ begin
   end;
   WizardForm.FinishedHeadingLabel.Caption := Heading;
   WizardForm.AdjustLabelHeight(WizardForm.FinishedHeadingLabel);
-  WizardForm.FinishedLabel.Caption := Text + #13#10#13#10 + 'The server list, your player name and help are in the Start menu under PrisonMP.';
+  WizardForm.FinishedLabel.Caption := Text + #13#10#13#10 + 'Next time, open PrisonMP on your desktop or in the Start menu. It takes you to the server list.';
   WizardForm.FinishedLabel.Top := WizardForm.FinishedHeadingLabel.Top + WizardForm.FinishedHeadingLabel.Height + ScaleY(8);
   WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
   Paint(WizardForm.FinishedHeadingLabel, Light);

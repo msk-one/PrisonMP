@@ -3,6 +3,7 @@
 #include "prisonmp/version.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <map>
 
@@ -188,6 +189,23 @@ std::string DetectPackage(const std::filesystem::path& dir) {
         return "installer";
     }
     return std::filesystem::exists(dir / "version.txt", error) ? "zip" : "";
+}
+
+bool NewerRelease(std::string_view a, std::string_view b) {
+    const auto parse = [](std::string_view text) {
+        std::array<int, 3> parts{};
+        for (int& part : parts) {
+            const size_t dot = text.find('.');
+            const std::string_view digits = text.substr(0, dot);
+            if (!IsDigits(digits) || digits.size() > 6) {
+                break;
+            }
+            part = std::stoi(std::string(digits));
+            text = dot == std::string_view::npos ? std::string_view() : text.substr(dot + 1);
+        }
+        return parts;
+    };
+    return parse(a) > parse(b);
 }
 
 SteamAccount ParseSteamAccount(std::string_view vdf) {
