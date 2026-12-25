@@ -1671,14 +1671,23 @@ PRISONMP_TEST(game_proxy_fixed_speed_wiring) {
                              "{\"PauseKeyAuthorityCheck\", 0x0D}", "{\"ResumeKeyAuthorityCheck\", 0x14}"}) {
         Check(source.find(site) != std::string::npos);
     }
-    Check(source.find("CreateNamedHook(\"ClockWindowCreate\", &ClockWindowCreateHook") != std::string::npos);
-    Check(source.find("ResolveDirectCall(\"WindowRemoveButton\", g_windowRemoveButton)") != std::string::npos);
-    const size_t clockAt = source.find("void __fastcall ClockWindowCreateHook(");
-    Check(clockAt != std::string::npos);
-    const std::string clock = source.substr(clockAt, source.find("\n}\n", clockAt) - clockAt);
-    Check(clock.find("g_clockWindowCreate(window);") < clock.find("g_windowRemoveButton(window"));
-    Check(clock.find("StandaloneSessionEnabled()") != std::string::npos);
-    Check(clock.find("\"Speed_%d\"") != std::string::npos);
+    // The buttons themselves: drawn and pressed as SpeedStrip says, and a
+    // press is only ever a chat command, never the game's own speed change.
+    Check(source.find("CreateNamedHook(\"ClockButtonRender\", &ClockButtonRenderHook") != std::string::npos);
+    Check(source.find("CreateNamedHook(\"ClockButtonEvent\", &ClockButtonEventHook") != std::string::npos);
+    const size_t eventAt = source.find("void __fastcall ClockButtonEventHook(");
+    Check(eventAt != std::string::npos);
+    const std::string event = source.substr(eventAt, source.find("\n}\n", eventAt) - eventAt);
+    const size_t pressAt = event.find("g_windowButtonEvent(window, input);");
+    Check(event.find("SpeedStripMode::Game") < pressAt && pressAt != std::string::npos);
+    Check(event.find("g_clockButtonEvent(", pressAt) == std::string::npos);
+    Check(event.find("QueueChatLine(", pressAt) != std::string::npos);
+    Check(source.find("g_speedStrip.OnSessionReset();") != std::string::npos);
+    // A paused room does not simulate, whatever the game does to its speed.
+    const size_t simulateAt = source.find("void __fastcall WorldSimulateHook(");
+    const std::string simulate = source.substr(simulateAt, source.find("\n}\n", simulateAt) - simulateAt);
+    const size_t heldAt = simulate.find("SpeedControlsLocked() && g_serverSpeed.load() == 0");
+    Check(heldAt != std::string::npos && heldAt < simulate.find("g_worldSimulate(world, dt);"));
     const size_t hookAt = source.find("bool __fastcall ManagerIsAuthorityHook(");
     Check(hookAt != std::string::npos);
     const std::string body = source.substr(hookAt, source.find("\n}\n", hookAt) - hookAt);
@@ -1962,7 +1971,8 @@ PRISONMP_TEST(game_proxy_resource_event_wiring) {
     const size_t requestAt = source.find("EncodeSessionRequest(request)");
     const size_t resetAt = source.rfind("g_resourceHost.Reset();", requestAt);
     Check(resetAt != std::string::npos && requestAt - resetAt < 600);
-    const size_t speedAt = source.find("void ApplyServerResourceSpeed(");
+    Check(source.find("    g_serverSpeed = speed;\n    ApplySpeedHere(speed);") != std::string::npos);
+    const size_t speedAt = source.find("void ApplySpeedHere(");
     Check(speedAt != std::string::npos);
     const std::string speed = source.substr(speedAt, source.find("\n}\n", speedAt) - speedAt);
     Check(speed.find("LocalIsAuthority()") != std::string::npos);

@@ -51,6 +51,7 @@ PRISONMP_TEST(resource_api_registry_has_narrow_surface) {
     const std::set<std::string> server = {
         "prisonmp.log",           "prisonmp.on",             "prisonmp.getConfig",    "prisonmp.emit",
         "prisonmp.setGameSpeed",  "prisonmp.triggerClient",  "prisonmp.trigger",      "prisonmp.setGlobalState",
+        "prisonmp.getGameSpeed",
         "prisonmp.getGlobalState", "prisonmp.setPlayerState", "prisonmp.getPlayerState", "prisonmp.getPlayers",
         "prisonmp.setObjectState", "prisonmp.getObjectState",
         "prisonmp.getPlayerName", "prisonmp.worldInfo",      "prisonmp.worldValue",   "prisonmp.worldCount",

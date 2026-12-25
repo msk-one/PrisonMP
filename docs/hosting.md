@@ -72,7 +72,8 @@ If your own game joins through `install.bat`, run it again after a switch.
 - The server checkpoints the live prison every `checkpoint_seconds`
   (default 300), when you type `checkpoint`, and when it stops. The file is
   the world path plus `.checkpoint` unless `checkpoint_path=` says
-  otherwise; the previous one is kept as `.prev`.
+  otherwise; the previous one is kept as `.prev`. The game speed is kept
+  beside it as `.speed`.
 - At start a readable checkpoint wins over `world=`. To start over from
   the world file, delete the checkpoint.
 - The game's failure conditions are off in the prison the server serves,
@@ -94,10 +95,15 @@ If your own game joins through `install.bat`, run it again after a switch.
 
 ## Game speed
 
-Speed is the same for everyone. Players' own speed and pause buttons are
-removed in a session. Set it with `speed 1` or `speed 2` on the console,
-the 1x and 2x buttons in the panel, or `/speed` in chat for players with
-the `command.speed` permission.
+Speed is the same for everyone: paused, normal, fast or fastest. Set it with
+`speed 0` to `speed 3` on the console or the buttons in the panel. Players
+with the `command.speed` permission have the game's own buttons under the
+clock, and `/speed` in chat; everyone else sees the speed and the number of
+players there. To give yourself the buttons, see
+[server-admin.md](server-admin.md#game-speed).
+
+A paused prison stays paused, also when everyone has left and after a
+restart. `status` and the panel say since when and by whom.
 
 ## Resources and mods
 
@@ -117,7 +123,7 @@ the `command.speed` permission.
 | `status` | server summary |
 | `players` | players with their identifiers; addresses print to this window only |
 | `say TEXT` | a chat line from the server |
-| `speed 1` / `speed 2` | normal or fast game speed |
+| `speed 0`, `speed 1`, `speed 2`, `speed 3` | paused, normal, fast or fastest game speed |
 | `checkpoint` | save the live prison now |
 | `world` / `world save PATH` | describe the world / write it to a `.prison` file |
 | `start NAME`, `stop NAME`, `restart NAME` | control a resource |

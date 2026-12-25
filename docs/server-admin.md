@@ -77,14 +77,43 @@ identifiers depend on it.
 
 ## Game speed
 
-The game runs at normal speed, and its own speed and pause buttons are
-gone in a session, so one player cannot speed up everyone's prison.
-Operators and admins change it for everyone: `speed 2` (fast) or
-`speed 1` (normal) on the console, the 1x and 2x buttons in the web
-panel, or `/speed 2` in the game's chat for players allowed
-`command.speed`. Everyone sees "Game speed set to 2x" in chat, and new
-players join at the current speed. Resources can set it too
-(`prisonmp.setGameSpeed`, permission `game.speed`).
+The speed is the same for everyone and starts at normal. Players allowed
+`command.speed` have the game's own buttons under the clock: pause, normal,
+fast and fastest (three times normal). Pressing one sets it for the whole
+room.
+
+```
+add_ace group.admin command.speed allow
+```
+
+Everyone else sees the speed and the number of players there, like
+"1x - 3 players" or "Paused - 3 players". A rule you add or remove on the
+console shows in their game at once. The speed and pause keys do nothing in a
+session.
+
+The other ways do the same, with 0 for paused, 1 for normal, 2 for fast and 3
+for fastest: `speed 0` on the console, the buttons in the web panel, and
+`/speed 0` in the game's chat for players allowed `command.speed`. Everyone
+sees the change and who made it in chat. Resources can set it too
+(`prisonmp.setGameSpeed`, permission `game.speed`), and the buttons and the
+line under the clock follow. While a player is joining, a change is refused
+with a message; try again a few seconds later.
+
+### A paused server
+
+A pause holds until someone sets another speed. It outlasts the admin who
+paused it, a new simulator, an empty room and a restart of the server, so a
+public server that an admin paused and left is paused for everyone who comes
+after. `status` on the console and the top of the web panel say "paused
+since" when and by whom, and `speed 1` or the panel's 1x resumes it.
+
+### Players on PrisonMP 0.2.0
+
+A 0.2.0 game knows normal and fast only. With one in the room, pause and
+fastest are refused, and the message names who has to update. A room that is
+paused or at 3x turns such a game away and tells its player why. The buttons
+need 0.2.1 or newer on both sides; `/speed 1` and `/speed 2` work in every
+mix.
 
 ## Commands in the game
 
@@ -92,7 +121,7 @@ Admins can type these in the game's chat; each needs `command.<name>`
 (`add_ace group.admin command allow` covers them all):
 
 ```
-/speed 1|2
+/speed 0|1|2|3
 /say TEXT
 /kick ACTOR [REASON]
 /ban ACTOR [REASON], /ban IDENTIFIER [REASON]

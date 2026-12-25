@@ -1,6 +1,7 @@
 #include "world_store.h"
 
 #include "prisonmp/crypto.h"
+#include "prisonmp/protocol.h"
 
 #include <algorithm>
 #include <fstream>
@@ -212,6 +213,45 @@ namespace {
 constexpr char kCheckpointMagic[8] = {'P', 'M', 'P', 'C', 'K', 'P', 'T', '1'};
 constexpr size_t kCheckpointHeaderBytes = sizeof(kCheckpointMagic) + 4;
 } // namespace
+
+namespace {
+std::filesystem::path RoomSpeedPath(std::filesystem::path checkpoint) {
+    checkpoint += ".speed";
+    return checkpoint;
+}
+} // namespace
+
+bool SaveRoomSpeed(const std::filesystem::path& checkpoint, const RoomSpeed& room) {
+    const std::filesystem::path path = RoomSpeedPath(checkpoint);
+    std::filesystem::path temp = path;
+    temp += ".tmp";
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        out << room.speed << ' ' << room.sinceUnixSeconds << ' ' << room.by << '\n';
+        out.flush();
+        if (!out.good()) {
+            return false;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(temp, path, ec);
+    return !ec;
+}
+
+RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint) {
+    std::ifstream in(RoomSpeedPath(checkpoint), std::ios::binary);
+    RoomSpeed room;
+    if (!(in >> room.speed >> room.sinceUnixSeconds) || !IsRoomSpeed(room.speed)) {
+        return {};
+    }
+    std::getline(in >> std::ws, room.by);
+    return room;
+}
+
+void ForgetRoomSpeed(const std::filesystem::path& checkpoint) {
+    std::error_code ec;
+    std::filesystem::remove(RoomSpeedPath(checkpoint), ec);
+}
 
 bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, std::string& error) {
     if (!world.Loaded()) {

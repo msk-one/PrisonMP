@@ -191,7 +191,8 @@ permissions=world.edit
 
 `world.edit` covers the world natives and `simulatorEval`,
 `world.checkpoint` covers `checkpoint`, `game.speed` covers
-`setGameSpeed`.
+`setGameSpeed`. A resource that sets a speed for joining players should leave
+a pause alone: `if prisonmp.getGameSpeed() == 0 then return end`.
 
 ## 10. When things go wrong
 

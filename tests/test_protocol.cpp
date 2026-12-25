@@ -288,6 +288,7 @@ PRISONMP_TEST(protocol_hello_roundtrip) {
     Check(output.package == prisonmp::PackageKind::Installer && output.platform == prisonmp::ClientPlatform::Wine);
     Check(output.clientName == "Warden" && output.nonce == 5 && output.gameSha256 == prisonmp::kExpectedGameSha256);
     ExpectReject<prisonmp::Hello>(std::vector<uint8_t>(bytes.begin(), bytes.end() - 1), &prisonmp::DecodeHello);
+    Check(output.features == prisonmp::kFeatures);
 
     // A game started from Steam has no launcher.
     input.launcherRelease.clear();
@@ -376,6 +377,54 @@ PRISONMP_TEST(protocol_hello_accepted_roundtrip) {
     Check(output.serverName == "Cell Block" && output.serverId == input.serverId);
     Check(output.joinChallenge == input.joinChallenge);
     ExpectMalformedFraming<prisonmp::HelloAccepted>(bytes, &prisonmp::DecodeHelloAccepted, true);
+}
+
+// 0.2.0 has no feature bits in its handshake: both sides then know nothing
+// optional of each other, and a bit from a later release changes nothing here.
+PRISONMP_TEST(protocol_feature_bits_are_optional) {
+    prisonmp::Hello hello;
+    hello.clientName = "older";
+    hello.features = 0;
+    const auto olderHello = prisonmp::EncodeHello(hello);
+    hello.features = prisonmp::kFeatureSpeedStatus | 0x80000000u;
+    const auto newerHello = prisonmp::EncodeHello(hello);
+    Check(newerHello.size() == olderHello.size() + 4);
+    prisonmp::Hello helloOut;
+    Check(prisonmp::DecodeHello(olderHello.data(), olderHello.size(), helloOut) && helloOut.features == 0);
+    Check(prisonmp::DecodeHello(newerHello.data(), newerHello.size(), helloOut));
+    Check(helloOut.features == (prisonmp::kFeatureSpeedStatus | 0x80000000u));
+
+    prisonmp::HelloAccepted accepted;
+    accepted.clientId = 3;
+    accepted.features = 0;
+    const auto olderAccepted = prisonmp::EncodeHelloAccepted(accepted);
+    accepted.features = prisonmp::kFeatures;
+    const auto newerAccepted = prisonmp::EncodeHelloAccepted(accepted);
+    Check(newerAccepted.size() == olderAccepted.size() + 4);
+    prisonmp::HelloAccepted acceptedOut;
+    Check(prisonmp::DecodeHelloAccepted(olderAccepted.data(), olderAccepted.size(), acceptedOut) &&
+          acceptedOut.features == 0);
+    Check(prisonmp::DecodeHelloAccepted(newerAccepted.data(), newerAccepted.size(), acceptedOut) &&
+          acceptedOut.features == prisonmp::kFeatures);
+}
+
+PRISONMP_TEST(protocol_speed_status_roundtrip) {
+    for (const int32_t speed : prisonmp::kRoomSpeeds) {
+        Check(prisonmp::IsRoomSpeed(speed));
+        for (const bool mayChange : {false, true}) {
+            const auto bytes = prisonmp::EncodeSpeedStatus({speed, mayChange});
+            Check(bytes.size() == 3);
+            prisonmp::SpeedStatus output;
+            Check(prisonmp::DecodeSpeedStatus(bytes.data(), bytes.size(), output));
+            Check(output.speed == speed && output.mayChange == mayChange);
+            ExpectMalformedFraming<prisonmp::SpeedStatus>(bytes, &prisonmp::DecodeSpeedStatus);
+        }
+    }
+    Check(prisonmp::EncodeSpeedStatus({-1, false}).empty() && prisonmp::EncodeSpeedStatus({10, true}).empty());
+    const uint8_t type = static_cast<uint8_t>(MessageType::SpeedStatus);
+    ExpectReject<prisonmp::SpeedStatus>({type, 10, 0}, &prisonmp::DecodeSpeedStatus);
+    ExpectReject<prisonmp::SpeedStatus>({type, 255, 0}, &prisonmp::DecodeSpeedStatus);
+    ExpectReject<prisonmp::SpeedStatus>({type, 1, 2}, &prisonmp::DecodeSpeedStatus);
 }
 
 // Fields a later release of the same protocol adds at the end are skipped.

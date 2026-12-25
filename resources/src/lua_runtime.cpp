@@ -384,8 +384,8 @@ int ApiSetGameSpeed(lua_State* lua) {
         return luaL_error(lua, "setGameSpeed: speed must be an integer");
     }
     const lua_Integer speed = lua_tointeger(lua, 1);
-    if (speed != 1 && speed != 2) {
-        return luaL_error(lua, "setGameSpeed: speed must be 1 or 2");
+    if (!IsRoomSpeed(speed)) {
+        return luaL_error(lua, "setGameSpeed: speed must be 0 (paused), 1, 2 or %d", static_cast<int>(kFastestSpeed));
     }
     State* state = StateOf(lua);
     if (state->emits >= kMaxLuaEmitsPerInvocation) {
@@ -1403,6 +1403,11 @@ int ApiIsAllowed(lua_State* lua) {
     return 1;
 }
 
+int ApiGetGameSpeed(lua_State* lua) {
+    lua_settop(lua, 0);
+    return QueryWith(lua, "gameSpeed", 1);
+}
+
 int ApiGetLocalActor(lua_State* lua) {
     lua_settop(lua, 0);
     return QueryWith(lua, "localActor", 1);
@@ -2149,6 +2154,7 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.getConfig", ApiGetConfig},
     {"prisonmp.emit", ApiEmit},
     {"prisonmp.setGameSpeed", ApiSetGameSpeed},
+    {"prisonmp.getGameSpeed", ApiGetGameSpeed},
     {"prisonmp.triggerClient", ApiTriggerClient},
     {"prisonmp.triggerServer", ApiTriggerServer},
     {"prisonmp.trigger", ApiTrigger},

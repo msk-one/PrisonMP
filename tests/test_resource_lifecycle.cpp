@@ -107,7 +107,7 @@ void ScenarioConsoleLifecycle() {
     WriteServerResource(root, "rogue_speed", "",
                         "prisonmp.on('player_ready', function() prisonmp.setGameSpeed(2) end)\n");
     WriteServerResource(root, "pause_speed", "game.speed",
-                        "prisonmp.on('player_ready', function() prisonmp.setGameSpeed(0) end)\n");
+                        "prisonmp.on('player_ready', function() prisonmp.setGameSpeed(9) end)\n");
     // Sandbox failures at runtime: a server entry that never returns, and a
     // client entry that reaches for os.execute.
     WriteServerResource(root, "spin_server", "", "while true do end\n");
@@ -155,7 +155,7 @@ void ScenarioConsoleLifecycle() {
     WaitFor(log, "event=resource-failed resource=rogue_speed", "rogue denied");
     WaitFor(log, "permission denied: prisonmp.setGameSpeed requires game.speed", "rogue reason");
     WaitFor(log, "event=resource-failed resource=pause_speed", "pause denied");
-    WaitFor(log, "setGameSpeed: speed must be 1 or 2", "pause reason");
+    WaitFor(log, "setGameSpeed: speed must be 0 (paused), 1, 2 or", "pause reason");
     WaitFor(hostOut, "event=resource-client-started resource=world_rules", "client start");
     WaitFor(hostOut, "message=server speed policy 2", "client policy");
     WaitFor(hostOut, "event=resource-client-failed resource=bad_client", "client sandbox failure");

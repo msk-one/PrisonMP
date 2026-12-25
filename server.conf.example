@@ -23,10 +23,11 @@ stock_rpc_policy=enforce
 # lines in the log.
 sync_check_seconds=15
 
-# Game speed starts at 1x and no game's own buttons change it or pause. The
-# console and the admin panel set it ("speed 1" or "speed 2"), so do players
-# allowed command.speed (/speed 2 in chat) and resources with the game.speed
-# permission (prisonmp.setGameSpeed, see world_rules below).
+# Game speed starts at 1x and is the same for everyone. The console and the
+# admin panel set it ("speed 0" for paused to "speed 3"), so do players allowed
+# command.speed (buttons under the clock, or /speed 2 in chat) and resources
+# with the game.speed permission (prisonmp.setGameSpeed, see world_rules
+# below). A pause stays until someone sets another speed.
 
 # Set to 1 to list this server on hub.prison.mp (needs UDP 27150 reachable from
 # the internet).

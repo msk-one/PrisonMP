@@ -125,6 +125,27 @@ PRISONMP_TEST(console_parses_checkpoint) {
     Check(!prisonmp::ParseOperatorCommand("checkpoint now", command, error));
 }
 
+// The room's speed outlives a restart, and a file that is damaged or from a
+// later release never leaves a server at a speed it does not know.
+PRISONMP_TEST(world_store_keeps_the_room_speed_beside_the_checkpoint) {
+    const std::filesystem::path checkpoint = std::filesystem::temp_directory_path() / "prisonmp_test_speed.checkpoint";
+    std::filesystem::path file = checkpoint;
+    file += ".speed";
+    prisonmp::ForgetRoomSpeed(checkpoint);
+    Check(prisonmp::LoadRoomSpeed(checkpoint).speed == 1);
+    Check(prisonmp::SaveRoomSpeed(checkpoint, {0, 1798217000, "the console"}));
+    const prisonmp::RoomSpeed paused = prisonmp::LoadRoomSpeed(checkpoint);
+    Check(paused.speed == 0 && paused.sinceUnixSeconds == 1798217000 && paused.by == "the console");
+    Check(prisonmp::SaveRoomSpeed(checkpoint, {2, 1798217001, ""}));
+    Check(prisonmp::LoadRoomSpeed(checkpoint).speed == 2 && prisonmp::LoadRoomSpeed(checkpoint).by.empty());
+    for (const char* bad : {"", "9 1 x", "-1 1 x", "fast", "0"}) {
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << bad;
+        Check(prisonmp::LoadRoomSpeed(checkpoint).speed == 1);
+    }
+    prisonmp::ForgetRoomSpeed(checkpoint);
+    Check(!std::filesystem::exists(file));
+}
+
 PRISONMP_TEST(world_store_checkpoint_round_trip_and_boot_preference) {
     const std::filesystem::path path = TempWorld("prisonmp_test_checkpoint_world.prison", kTinySave);
     prisonmp::ServerConfig config;

@@ -284,7 +284,7 @@ PRISONMP_TEST(lua_api_table_matches_registry_per_side) {
     Check(serverRuntime.Start(error));
     Check(joined(server.logs) == ApiNames(ResourceSide::Server));
     Check(joined(server.logs) ==
-          "banPlayer,callExport,checkpoint,clearTimer,deleteKvp,deleteObject,emit,export,findObjects,getCell,getConfig,getGameTime,getGlobalState,"
+          "banPlayer,callExport,checkpoint,clearTimer,deleteKvp,deleteObject,emit,export,findObjects,getCell,getConfig,getGameSpeed,getGameTime,getGlobalState,"
           "getKvp,getKvpKeys,getMoney,getObject,getObjectPosition,getObjectProperty,getObjectState,getPlayerIdentifiers,getPlayerName,getPlayerState,getPlayers,isAllowed,kickPlayer,log,moveObject,"
           "navigateObject,now,on,registerCommand,setCellMaterial,setGameSpeed,setGlobalState,setInterval,setKvp,setMoney,"
           "setObjectProperty,setObjectState,setPlayerState,setTimeout,simulatorEval,spawnObject,thread,trigger,triggerClient,wait,"
@@ -352,7 +352,7 @@ PRISONMP_TEST(lua_set_game_speed_requires_permission_and_range) {
 
     Options allowed = denied;
     allowed.permissions = {"game.speed"};
-    for (const int64_t speed : {1, 2}) {
+    for (const int64_t speed : prisonmp::kRoomSpeeds) {
         Captured captured;
         allowed.config["speed"] = Int(speed);
         LuaRuntime runtime = MakeRuntime(request, captured, allowed);
@@ -371,7 +371,7 @@ PRISONMP_TEST(lua_set_game_speed_requires_permission_and_range) {
         Check(captured.emits.size() == 1);
         Check(captured.emits[0].second.type == ScriptValueType::Bool && !captured.emits[0].second.boolValue);
     }
-    for (const char* source : {"prisonmp.setGameSpeed(0)", "prisonmp.setGameSpeed(3)",
+    for (const char* source : {"prisonmp.setGameSpeed(9)", "prisonmp.setGameSpeed(10)",
                                "prisonmp.setGameSpeed(-1)", "prisonmp.setGameSpeed(1.5)",
                                "prisonmp.setGameSpeed('fast')", "prisonmp.setGameSpeed()"}) {
         Captured captured;

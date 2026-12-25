@@ -10,6 +10,7 @@
 #include <windows.h>
 
 #include "prisonmp/crypto.h"
+#include "prisonmp/protocol.h"
 #include "prisonmp/world_directory.h"
 
 #include <algorithm>
@@ -1663,6 +1664,54 @@ void SendConsoleLine(ServerGuard& server, const std::string& line) {
     Check(written == bytes.size());
 }
 
+// Scenario: every game that knows SpeedStatus hears the speed and whether its
+// player may change it: when it is ready, when the speed changes and when the
+// permission does. A 0.2.0 game in the same room is never sent one.
+void ScenarioSpeedStatus() {
+    ServerGuard server;
+    StartRunningServer(server, "speed-status", 8, {},
+                       "sync_check_seconds=0\nadd_ace builtin.everyone command.speed allow\n");
+
+    std::filesystem::path hostOut;
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", SimHostArgs(40, "host-sim"), hostOut);
+    ExpectServerLog(server, "event=speed-status-sent actor=1 speed=1 may-change=1", 15000);
+
+    std::filesystem::path olderOut;
+    std::vector<std::string> olderArgs = SimJoinerArgs(30, "older-game", "2");
+    olderArgs.insert(olderArgs.end(), {"--features", "0"});
+    prisonmp::test::ChildProcess older = StartLongConnector(server.dir, "older", olderArgs, olderOut);
+    ExpectServerLog(server, "event=session-ready session=2 actor=2", 25000);
+
+    SendConsoleLine(server, "speed 2");
+    ExpectServerLog(server, "event=speed-status-sent actor=1 speed=2 may-change=1", 10000);
+    SendConsoleLine(server, "remove_ace builtin.everyone command.speed");
+    ExpectServerLog(server, "event=speed-status-sent actor=1 speed=2 may-change=0", 5000);
+    // The older game cannot follow a pause or 3x, so nobody gets them.
+    SendConsoleLine(server, "speed 0");
+    ExpectServerLog(server, "event=console-error error=every game here needs PrisonMP 0.2.1 for that; to update: older-game",
+                    5000);
+    SendConsoleLine(server, "speed " + std::to_string(prisonmp::kFastestSpeed));
+    // Lines that change neither send nothing.
+    SendConsoleLine(server, "add_ace builtin.everyone command.say allow");
+    ExpectServerLog(server, "event=ace-changed line=add_ace builtin.everyone command.say allow", 5000);
+
+    ExpectProcessExit(older, "older", olderOut, 60000);
+    ExpectProcessExit(host, "host", hostOut, 60000);
+    StopServer(server);
+
+    Check(prisonmp::test::CountOccurrences(server.output, "event=console-error error=every game here needs") == 2);
+    RequireAbsent(server.output, "event=server-speed speed=0", "server");
+    Check(prisonmp::test::CountOccurrences(server.output, "event=speed-status-sent actor=1 ") == 3);
+    RequireAbsent(server.output, "event=speed-status-sent actor=2", "server");
+    const std::string hostLog = prisonmp::test::ReadTextFile(hostOut);
+    RequireSequence(hostLog, {"event=speed-status speed=1 may-change=1", "event=speed-status speed=2 may-change=1",
+                              "event=speed-status speed=2 may-change=0"},
+                    "host");
+    const std::string olderLog = prisonmp::test::ReadTextFile(olderOut);
+    RequireContains(olderLog, "event=server-speed-control speed=2", "older");
+    RequireAbsent(olderLog, "error=", "older");
+}
+
 // Scenario: admins set the game speed. A player granted command.speed sends
 // /speed 2 before its game is ready and gets 2x once it is; with the grant
 // removed a joiner's /speed is refused to it alone; the console sets 1x.
@@ -1686,7 +1735,7 @@ void ScenarioAdminSpeedCommand() {
     prisonmp::test::ChildProcess joiner = StartLongConnector(server.dir, "joiner", joinerArgs, joinerOut);
     ExpectServerLog(server, "event=player-command actor=2 name=speed result=denied", 15000);
     ExpectServerLog(server, "event=session-ready session=2 actor=2", 25000);
-    SendConsoleLine(server, "speed 3");
+    SendConsoleLine(server, "speed 9");
     SendConsoleLine(server, "speed 1");
     ExpectServerLog(server, "event=server-speed speed=1 by=console", 10000);
     SendConsoleLine(server, "players");
@@ -1699,7 +1748,7 @@ void ScenarioAdminSpeedCommand() {
     const std::string& log = server.output;
     RequireSequence(log, {"event=server-speed speed=2 by=actor:1", "event=server-speed-sent transport=2 speed=2"},
                     "server");
-    RequireContains(log, "event=console-error error=speed needs 1 or 2", "server");
+    RequireContains(log, "event=console-error error=speed needs 0 (paused), 1, 2 or 3", "server");
     RequireContains(log, "event=resource-speed-sent resource= speed=1", "server");
     Check(prisonmp::test::CountOccurrences(log, "event=server-speed ") == 2);
     Check(prisonmp::test::CountOccurrences(log, "event=chat-private to=2 text=You are not allowed to use /speed.") == 1);
@@ -2297,6 +2346,93 @@ void ScenarioSimulatorHandover() {
     }
 }
 
+// Scenario: a paused room stays paused. A player joins it, the server takes a
+// checkpoint, the simulator leaves and the world is handed over, a 0.2.0 game
+// is turned away with the reason, and the server restarts: the speed is 0 for
+// every game throughout, until the console resumes it.
+void ScenarioPausedRoom() {
+    const std::filesystem::path worldDir = prisonmp::test::MakeTestDir("paused-source");
+    const std::filesystem::path worldPath = worldDir / "paused.prison";
+    {
+        std::ofstream out(worldPath, std::ios::binary | std::ios::trunc);
+        out << ServedWorldText(3000);
+        Check(out.good());
+    }
+    WriteSimulatorBlock(worldDir / "a.block", 4500);
+    WriteSimulatorBlock(worldDir / "b.block", 4600);
+    WriteSimulatorBlock(worldDir / "c.block", 4700);
+    const std::string config = "sync_check_seconds=0\nworld=" + worldPath.string() +
+                               "\ncheckpoint_seconds=0\ncheckpoint_path=" + (worldDir / "paused.checkpoint").string() + "\n";
+    ServerGuard server;
+    StartRunningServer(server, "paused-room", 8, {}, config);
+
+    std::filesystem::path aOut;
+    prisonmp::test::ChildProcess a =
+        StartLongConnector(server.dir, "a", SimulatorArgs(35, "a", "1", worldDir / "a.block"), aOut);
+    ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 30000);
+    std::filesystem::path bOut;
+    std::vector<std::string> bArgs = SimulatorArgs(80, "b", "2", worldDir / "b.block");
+    bArgs.push_back("--handover-rejoin");
+    prisonmp::test::ChildProcess b = StartLongConnector(server.dir, "b", bArgs, bOut);
+    ExpectServerLog(server, "event=session-ready session=2 actor=2", 20000);
+
+    SendConsoleLine(server, "speed 0");
+    ExpectServerLog(server, "event=server-speed speed=0 by=console", 5000);
+    SendConsoleLine(server, "status");
+    ExpectServerLog(server, "speed=0 paused since 20", 5000);
+
+    std::filesystem::path cOut;
+    std::vector<std::string> cArgs = SimulatorArgs(80, "c", "3", worldDir / "c.block");
+    cArgs.push_back("--handover-rejoin");
+    prisonmp::test::ChildProcess c = StartLongConnector(server.dir, "c", cArgs, cOut);
+    ExpectServerLog(server, "event=session-ready session=3 actor=3", 20000);
+    std::filesystem::path olderOut;
+    std::vector<std::string> olderArgs = SimJoinerArgs(10, "older", "4");
+    olderArgs.insert(olderArgs.end(), {"--features", "0", "--expect-reject"});
+    prisonmp::test::ChildProcess older = StartLongConnector(server.dir, "older", olderArgs, olderOut);
+    ExpectProcessExit(older, "older", olderOut, 20000);
+    RequireContains(prisonmp::test::ReadTextFile(olderOut), "reason=1", "older");
+    SendConsoleLine(server, "checkpoint");
+    ExpectServerLog(server, "event=checkpoint-saved transfer=", 20000);
+    ExpectProcessExit(a, "a", aOut, 50000);
+    ExpectServerLog(server, "event=handover-begin players=2 world=checkpoint", 15000);
+    ExpectServerLog(server, "event=session-ready session=5", 40000);
+    SendConsoleLine(server, "quit");
+    ExpectServerLog(server, "event=server-stopped", 30000);
+    uint32_t exitCode = 0;
+    Check(b.WaitExit(20000, exitCode) && c.WaitExit(20000, exitCode));
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireContains(log, "event=older-game-refused transport=", "server");
+    RequireContains(log, "The game on this server is paused, which your PrisonMP cannot follow.", "server");
+    RequireContains(log, "text=The game is paused. An admin can resume it.", "server");
+    const size_t pausedAt = log.find("event=server-speed speed=0 by=console");
+    RequireAbsent(log.substr(pausedAt), "prev-speed=1", "server");
+    RequireSequence(log, {"event=handover-begin players=2", "event=server-speed-sent transport=", "event=console-quit"},
+                    "server");
+    RequireAbsent(log.substr(log.find("event=handover-begin")), " speed=1", "server");
+    for (const auto& [tag, out] : {std::pair<std::string, std::filesystem::path>{"b", bOut}, {"c", cOut}}) {
+        const std::string text = prisonmp::test::ReadTextFile(out);
+        RequireSequence(text, {"event=speed-status speed=0", "event=handover-rejoin", "event=snapshot-resume",
+                               "event=speed-status speed=0"},
+                        tag);
+        RequireAbsent(text, "error=", tag);
+    }
+
+    ServerGuard reboot;
+    StartRunningServer(reboot, "paused-reboot", 8, {}, config);
+    RequireContains(prisonmp::test::ReadTextFile(reboot.logPath), " speed=0 ", "reboot");
+    SendConsoleLine(reboot, "status");
+    ExpectServerLog(reboot, "speed=0 paused since 20", 5000);
+    SendConsoleLine(reboot, "speed 2");
+    ExpectServerLog(reboot, "event=server-speed speed=2 by=console", 5000);
+    SendConsoleLine(reboot, "quit");
+    ExpectServerLog(reboot, "event=server-stopped", 10000);
+    StopServer(reboot);
+    RequireContains(reboot.output, "Game resumed at 2x.", "reboot");
+}
+
 // Waits until the server log holds at least count lines with needle.
 void ExpectServerLogCount(const ServerGuard& server, const std::string& needle, size_t count,
                           uint32_t timeoutMs) {
@@ -2686,6 +2822,8 @@ const NamedScenario kSnapshotScenarios[] = {
     {"sync-probes-flag-divergence", ScenarioSyncProbesFlagDivergence},
     {"game-speed-is-server-only", ScenarioGameSpeedIsServerOnly},
     {"admin-speed-command", ScenarioAdminSpeedCommand},
+    {"speed-status", ScenarioSpeedStatus},
+    {"paused-room", ScenarioPausedRoom},
     {"full-room-handover", ScenarioFullRoomHandover},
     {"simulator-candidate-load-fails", ScenarioSimulatorCandidateLoadFails},
     {"simulator-candidate-stalls", ScenarioSimulatorCandidateStalls},

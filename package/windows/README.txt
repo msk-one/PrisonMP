@@ -77,10 +77,11 @@ In game
   and leave notices show at the left edge of the game window.
 - Your name is your Steam name. The server shows "Name (2)" when two
   players share one, and Player N when there is none.
-- Game speed is the same for everyone. The clock has no speed or pause
-  buttons and the speed and pause keys do nothing; the host sets it with
-  "speed 2" (fast) or "speed 1" (normal) in the server window or the admin
-  panel, and admins can type /speed 2 in the chat.
+- Game speed is the same for everyone, and the speed and pause keys do
+  nothing. The host sets it with "speed 0" (paused), "speed 1" (normal),
+  "speed 2" (fast) or "speed 3" (fastest) in the server window or the admin
+  panel. Admins have the speed buttons under the clock, or type /speed 2 in
+  the chat. Everyone else sees the speed and the number of players there.
 - Host: type "players", "say TEXT", "speed 2" or "checkpoint" (save the
   prison now) in the server window.
 

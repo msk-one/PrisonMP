@@ -34,7 +34,8 @@ button:hover { border-color: var(--accent); }
 button.bad { border-color: #6e2b28; }
 button.bad:hover { background: #3d1f1d; border-color: var(--bad); }
 button.on { border-color: var(--accent); color: var(--accent); }
-header .speed { margin-left: auto; color: var(--dim); }
+header .speed { margin-left: auto; color: var(--dim); display: flex; gap: 6px; align-items: center; }
+header .paused { color: #e0a030; }
 .state-running { color: var(--good); }
 .state-failed { color: var(--bad); }
 .empty { color: var(--dim); padding: 6px 0; }
@@ -122,10 +123,11 @@ input:focus { outline: none; border-color: var(--accent); }
       server.port + ', up ' + Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm, world ' + server.world +
       ', checkpoints ' + server.checkpoints + ', PrisonMP ' + server.version + ' (protocol ' + server.protocol + ')';
     var speedButton = function (s) {
-      return el('button', { 'class': server.speed === s ? 'on' : '', text: s + 'x', onclick: function () { run('speed ' + s); } });
+      return el('button', { 'class': server.speed === s ? 'on' : '', text: s === 0 ? 'Pause' : s + 'x', onclick: function () { run('speed ' + s); } });
     };
-    document.getElementById('speed').replaceChildren(document.createTextNode('Game speed '), speedButton(1),
-      document.createTextNode(' '), speedButton(2));
+    document.getElementById('speed').replaceChildren(
+      el('span', { 'class': 'paused', text: server.paused ? server.paused + ' ' : '' }),
+      document.createTextNode('Game speed '), ...server.speeds.map(speedButton));
     var players = state.players.map(function (p) {
       return el('tr', {}, [
         el('td', { text: String(p.actor) }),

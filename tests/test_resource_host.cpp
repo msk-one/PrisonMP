@@ -203,6 +203,30 @@ PRISONMP_TEST(resource_manager_world_rules_lifecycle) {
     Check(manager.State("nope") == ResourceRunState::Unknown);
 }
 
+// The sample sets its speed for every player who joins; a pause is not its to
+// lift.
+PRISONMP_TEST(resource_manager_world_rules_leaves_a_pause_alone) {
+    Recorder recorder;
+    int64_t roomSpeed = 0;
+    ResourceHostActions actions = ActionsFor(recorder);
+    actions.query = [&roomSpeed](const std::string& kind, const ScriptValue&, ScriptValue& out) {
+        out = Int(roomSpeed);
+        return kind == "gameSpeed";
+    };
+    std::vector<ResourcePackage> packages;
+    packages.push_back(WorldRules(2));
+    ResourceManager manager(std::move(packages));
+    manager.Attach(std::move(actions));
+    manager.StartAll();
+    recorder.ready = {1};
+    manager.OnPlayerReady(1);
+    Check(recorder.speeds.empty());
+    Check(AnyLogContains(recorder.logs, "the game is paused"));
+    roomSpeed = 1;
+    manager.OnPlayerReady(1);
+    Check(recorder.speeds == (std::vector<std::pair<std::string, int32_t>>{{"world_rules", 2}}));
+}
+
 PRISONMP_TEST(resource_manager_denies_unsafe_speed_requests) {
     const std::string request = "prisonmp.on('player_ready', function() prisonmp.setGameSpeed(%) end)";
     auto withSpeed = [&](const std::string& value) {
@@ -214,18 +238,18 @@ PRISONMP_TEST(resource_manager_denies_unsafe_speed_requests) {
     recorder.ready = {1};
     std::vector<ResourcePackage> packages;
     packages.push_back(ServerOnly("rogue_speed", withSpeed("2")));
-    packages.push_back(ServerOnly("pause_speed", withSpeed("0"), {"game.speed"}));
-    packages.push_back(ServerOnly("invalid_speed", withSpeed("3"), {"game.speed"}));
+    packages.push_back(ServerOnly("negative_speed", withSpeed("-1"), {"game.speed"}));
+    packages.push_back(ServerOnly("invalid_speed", withSpeed("9"), {"game.speed"}));
     ResourceManager manager(std::move(packages));
     manager.Attach(ActionsFor(recorder));
     manager.StartAll();
     Check(manager.State("rogue_speed") == ResourceRunState::Failed);
-    Check(manager.State("pause_speed") == ResourceRunState::Failed);
+    Check(manager.State("negative_speed") == ResourceRunState::Failed);
     Check(manager.State("invalid_speed") == ResourceRunState::Failed);
     Check(recorder.speeds.empty());
     Check(AnyLogContains(recorder.logs, "event=resource-failed resource=rogue_speed"));
     Check(AnyLogContains(recorder.logs, "permission denied"));
-    Check(AnyLogContains(recorder.logs, "speed must be 1 or 2"));
+    Check(AnyLogContains(recorder.logs, "speed must be 0 (paused), 1, 2 or "));
     Check(recorder.sent.empty());
 
     std::string error;
@@ -405,7 +429,7 @@ PRISONMP_TEST(client_resource_host_runs_client_entries) {
     ResourceEvent unknown = start;
     unknown.resource = "nope";
     Check(!host.OnEvent(unknown, error));
-    for (const int64_t value : {0, 3, -1}) {
+    for (const int64_t value : {9, 10, -1}) {
         ResourceEvent bad = speed;
         bad.value = Int(value);
         Check(!host.OnEvent(bad, error));
@@ -419,8 +443,8 @@ PRISONMP_TEST(client_resource_host_runs_client_entries) {
     Check(!host.OnEvent(foreign, error));
     Check(applied == std::vector<int32_t>{2});
 
-    // The server's own speed carries no resource; only 1 or 2 apply, and
-    // other events without a resource stay rejected.
+    // The server's own speed carries no resource; only a room's speeds apply,
+    // 0 as the pause, and other events without a resource stay rejected.
     ResourceEvent serverSpeed = speed;
     serverSpeed.resource.clear();
     serverSpeed.value = Int(1);
@@ -428,12 +452,15 @@ PRISONMP_TEST(client_resource_host_runs_client_entries) {
     Check((applied == std::vector<int32_t>{2, 1}));
     Check(AnyLogContains(logs, "event=server-speed-control speed=1"));
     serverSpeed.value = Int(0);
+    Check(host.OnEvent(serverSpeed, error));
+    Check((applied == std::vector<int32_t>{2, 1, 0}));
+    serverSpeed.value = Int(9);
     Check(!host.OnEvent(serverSpeed, error));
     ResourceEvent serverOther = serverSpeed;
     serverOther.name = "world_rules:speed";
     serverOther.value = Int(1);
     Check(!host.OnEvent(serverOther, error));
-    Check((applied == std::vector<int32_t>{2, 1}));
+    Check((applied == std::vector<int32_t>{2, 1, 0}));
 
     Check(host.OnEvent(start, error));
     host.StopAll();

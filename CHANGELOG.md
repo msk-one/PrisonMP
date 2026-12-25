@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- The space under the clock is back in use in a session: it shows the game speed, or that the game is paused, and how many players are in the room.
+- In your own prison, after you leave a server, the clock has its speed and pause buttons again.
+
+Server owners:
+- Admins have speed buttons in the game. Players allowed `command.speed` get the game's own buttons under the clock, and pressing one sets the speed for everyone, like `/speed`. [How to allow it](docs/server-admin.md#game-speed).
+- Two new speeds for the whole room: paused and 3x, from the buttons, the console (`speed 0` to `speed 3`), the web panel, `/speed` and resources.
+- A pause holds until someone sets another speed, also after the admin left and after a restart. `status` and the panel say since when and by whom. The other speeds are kept over a restart too.
+- Resources can read the speed with `prisonmp.getGameSpeed()`. The `world_rules` sample leaves a paused game paused; update your copy if you use it.
+- Games and servers from 0.2.0 still play together with this release at normal and fast speed. A 0.2.0 game cannot follow a pause or 3x: with one in the room they are refused, and a room that is paused or at 3x turns it away with the reason. The buttons need this release on both sides.
+
 ## 0.2.0
 
 **Everyone has to update.** Games and servers from 0.1.x and 0.2.0 cannot play together, because this release changes the messages between them. Run the new installer over the old version; settings, player identity and a server's prison stay.

@@ -37,6 +37,9 @@ using prisonmp::Sha256Digest;
 struct FuzzTarget {
     const char* name;
     bool grows = false;
+    // The message as an older release of this protocol sends it, without the
+    // fields added since: the one truncation that is a message of its own.
+    size_t olderSize = 0;
     std::vector<uint8_t> seed;
     // Decodes and re-encodes; returns false when the decoder rejects.
     std::function<bool(const std::vector<uint8_t>&, std::vector<uint8_t>&)> roundtrip;
@@ -87,6 +90,7 @@ std::vector<FuzzTarget> AllTargets() {
     hello.launcherRelease = "0.2.0";
     hello.package = prisonmp::PackageKind::Zip;
     targets.push_back(MakeTarget("Hello", hello, prisonmp::EncodeHello, prisonmp::DecodeHello, true));
+    targets.back().olderSize = targets.back().seed.size() - 4;
 
     prisonmp::HelloAccepted accepted;
     accepted.clientId = 3;
@@ -95,6 +99,7 @@ std::vector<FuzzTarget> AllTargets() {
     accepted.joinChallenge = Digest(9);
     targets.push_back(MakeTarget("HelloAccepted", accepted, prisonmp::EncodeHelloAccepted,
                                  prisonmp::DecodeHelloAccepted, true));
+    targets.back().olderSize = targets.back().seed.size() - 4;
 
     prisonmp::Heartbeat heartbeat{3, 9, 1000};
     targets.push_back(MakeTarget("Heartbeat", heartbeat, prisonmp::EncodeHeartbeat,
@@ -306,6 +311,9 @@ std::vector<FuzzTarget> AllTargets() {
     targets.push_back(MakeTarget("ModsInstalled", modsInstalled, prisonmp::EncodeModsInstalled,
                                  prisonmp::DecodeModsInstalled));
 
+    targets.push_back(MakeTarget("SpeedStatus", prisonmp::SpeedStatus{2, true}, prisonmp::EncodeSpeedStatus,
+                                 prisonmp::DecodeSpeedStatus));
+
     return targets;
 }
 
@@ -382,7 +390,7 @@ PRISONMP_TEST(protocol_docs_match_the_code) {
             inCode[std::atoi(line.c_str() + equals + 3)] = names(line.substr(0, equals)).at(0);
         }
     }
-    Check(inCode.size() == 30 && inCode.count(8) == 0);
+    Check(inCode.size() == 31 && inCode.count(8) == 0);
 
     const std::string docs = read("docs/protocol.md");
     std::map<int, std::string> inDocs;
@@ -467,8 +475,9 @@ PRISONMP_TEST(protocol_fuzz_seeds_roundtrip_and_reject_truncation) {
         for (size_t size = 0; size < target.seed.size(); ++size) {
             const std::vector<uint8_t> truncated(target.seed.begin(),
                                                  target.seed.begin() + static_cast<ptrdiff_t>(size));
-            if (target.roundtrip(truncated, again)) {
-                Fail(std::string(target.name) + ": accepted truncation to " + std::to_string(size));
+            const bool older = target.olderSize != 0 && size == target.olderSize;
+            if (target.roundtrip(truncated, again) != older || (older && again != truncated)) {
+                Fail(std::string(target.name) + ": wrong answer to truncation to " + std::to_string(size));
             }
         }
         std::vector<uint8_t> trailing = target.seed;
