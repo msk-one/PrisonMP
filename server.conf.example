@@ -59,6 +59,18 @@ world=worlds/default.prison
 # save says: a riot, deaths or bankruptcy cannot end it, and a prison that had
 # already failed starts playable again. 1 keeps the save's own setting.
 # failure_conditions=0
+# What the game asks before it creates a prison, 0 or 1 each. A line you leave
+# out keeps what the prison says; the default prison has all of them off. They
+# apply at every start, also to the live prison the server saved, and the log
+# lists what the prison has (event=world-options).
+# gangs=0
+# staff_needs=0
+# escape_plans=0
+# events=0
+# continuous_intake=0
+# fog_of_war=0
+# weather=0
+# unlimited_funds=0
 # Checkpoints: every checkpoint_seconds the server pulls the simulator's live
 # world (only the simulator pauses, for about a second) and writes it to
 # checkpoint_path, keeping the previous one as checkpoint_path.prev. It also

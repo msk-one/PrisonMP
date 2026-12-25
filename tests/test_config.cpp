@@ -376,6 +376,24 @@ PRISONMP_TEST(config_failure_conditions_default_off) {
     Check(FailsWith("config_version=1\nfailure_conditions=on\n", "failure_conditions must be 0 or 1"));
 }
 
+PRISONMP_TEST(config_world_options_keep_the_world_unless_set) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error));
+    Check(!config.worldOptions.gangs && !config.worldOptions.staffNeeds && !config.worldOptions.escapePlans &&
+          !config.worldOptions.events && !config.worldOptions.continuousIntake && !config.worldOptions.fogOfWar &&
+          !config.worldOptions.weather && !config.worldOptions.unlimitedFunds);
+    Check(ParseServerConfig("config_version=1\ngangs=1\nstaff_needs=0\nescape_plans=1\nevents=0\n"
+                            "continuous_intake=1\nfog_of_war=0\nweather=1\nunlimited_funds=0\n",
+                            config, error));
+    Check(config.worldOptions.gangs == true && config.worldOptions.staffNeeds == false);
+    Check(config.worldOptions.escapePlans == true && config.worldOptions.events == false);
+    Check(config.worldOptions.continuousIntake == true && config.worldOptions.fogOfWar == false);
+    Check(config.worldOptions.weather == true && config.worldOptions.unlimitedFunds == false);
+    Check(FailsWith("config_version=1\ngangs=on\n", "gangs must be 0 or 1"));
+    Check(FailsWith("config_version=1\nweather=\n", "weather must be 0 or 1"));
+}
+
 PRISONMP_TEST(config_rejects_bad_join_secrets) {
     Check(FailsWith("config_version=1\njoin_password=has space\n", "join_password must be 1-64"));
     Check(FailsWith("config_version=1\njoin_password=\n", "join_password must be 1-64"));
