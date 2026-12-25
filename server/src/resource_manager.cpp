@@ -335,17 +335,18 @@ bool ResourceManager::Reload(const std::string& name, const ServerConfig& config
     }
     const bool wasRunning = instance->state == ResourceRunState::Running;
     const auto dependents = RunningDependents(index);
-    if (wasRunning) {
-        if (!Stop(name, error)) {
-            return false;
-        }
-    } else {
+    const auto stopGroup = [&] {
         for (auto it = dependents.rbegin(); it != dependents.rend(); ++it) {
-            if (!Stop(packages_[*it].name, error)) {
-                return false;
+            if (instances_[*it].state == ResourceRunState::Running) {
+                std::string ignored;
+                Stop(packages_[*it].name, ignored);
             }
         }
-    }
+        if (instance->state == ResourceRunState::Running) {
+            std::string ignored;
+            Stop(name, ignored);
+        }
+    };
     const auto startGroup = [&](std::string& reason) {
         if (!Start(name, reason)) {
             return false;
@@ -355,8 +356,16 @@ bool ResourceManager::Reload(const std::string& name, const ServerConfig& config
                 return false;
             }
         }
+        if (instance->state != ResourceRunState::Running ||
+            std::any_of(dependents.begin(), dependents.end(), [&](size_t i) {
+                return instances_[i].state != ResourceRunState::Running;
+            })) {
+            reason = "a resource failed while starting dependents; see the server log";
+            return false;
+        }
         return true;
     };
+    stopGroup();
     instance->runtime.SwapServerSource(source);
     if (startGroup(error)) {
         Log("event=resource-reloaded resource=" + name + " note=replayed player_ready; counters may advance");
@@ -366,9 +375,7 @@ bool ResourceManager::Reload(const std::string& name, const ServerConfig& config
         return true;
     }
     std::string recovery;
-    if (instance->state == ResourceRunState::Running) {
-        Stop(name, recovery);
-    }
+    stopGroup();
     instance->runtime.SwapServerSource(source);
     if (!wasRunning && dependents.empty()) {
         error += ". Previous code retained, resource not running.";
