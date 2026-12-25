@@ -42,7 +42,8 @@ mods=MyTiles,1234567890
    quits), their own folders and mod list come back. If the game was
    killed or crashed first, they come back the next time the game starts
    with PrisonMP installed, or when PrisonMP is uninstalled
-   (`uninstall.bat` or the launcher's `--uninstall`).
+   (in the Windows settings, with `uninstall.bat` or with the launcher's
+   `--uninstall`).
 
 If a player's game is already running with a different set, the game
 reloads its data with the server's set before the world loads; when that is

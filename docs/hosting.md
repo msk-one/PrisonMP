@@ -6,23 +6,33 @@ relays the game, runs resources and enforces the rules. The server itself
 runs no game, so it can run on any Windows PC (a Linux build is available
 from source).
 
-## Quick start (Windows package)
+## Quick start (Windows)
 
-1. Unpack the release somewhere it can stay.
-2. Run `install.bat` and choose **h**. It asks whether players need a
-   password (the default, it makes one up) or anyone can join, and writes
-   `server.conf`.
-3. Run `start-server.bat` and keep the window open. It prints the join
-   password if there is one.
+1. Run the installer and choose **Play and host a server**. Or unpack the
+   zip somewhere it can stay.
+2. Open **Set up and start my server** in the Start menu under PrisonMP, or
+   run `start-server.bat` from the zip. The first time it asks whether
+   players need a password (the default, it makes one up) or anyone can
+   join, and writes `server.conf`.
+3. Keep the window open. It prints the join password if there is one.
 4. Forward UDP port 27150 on your router to this PC, or play over a LAN or
    VPN.
 5. To appear on the server list at hub.prison.mp, set `public_listing=1`
    and restart the server.
-6. Launch Prison Architect. Your own game joins the server like everyone
-   else's.
+6. Join your own server like everyone else: open **Join my server** in the
+   Start menu. With the zip, run `PrisonMP Launcher.exe` once, then press
+   Windows+R and enter `prisonmp://127.0.0.1:27150`.
 
-The window is the server console (commands below). `admin-panel.bat`
-opens the web admin panel ([server-admin.md](server-admin.md)).
+The window is the server console (commands below). **My server's admin
+panel** in the Start menu, or `admin-panel.bat`, opens the web admin panel
+([server-admin.md](server-admin.md)).
+
+**My server's folder** in the Start menu opens the folder with
+`server.conf`, the `worlds` and the `resources`:
+`%LOCALAPPDATA%\Programs\PrisonMP`. A newer installer keeps your
+`server.conf`, saves, bans and your own resources and worlds, and replaces
+the samples, so change a copy of a sample under another name. Uninstalling
+leaves your server's own files there.
 
 ## Password or open
 
@@ -85,7 +95,7 @@ the `command.speed` permission.
 - `resources=a,b` turns on resources from `resource_root` (the package's
   `resources` folder). The package includes samples: `hello`,
   `quiet_shift` (co-op), `warden_duel` (two teams), `warden_tablet` (an
-  HTML tablet; players need the NUI download) and `world_rules`.
+  HTML tablet; players who use the zip need the NUI download) and `world_rules`.
   Writing your own: [resource-guide.md](resource-guide.md).
 - `mods=` lists game mods every player runs, by folder name or Steam
   Workshop id. Players download what they are missing when they join. See

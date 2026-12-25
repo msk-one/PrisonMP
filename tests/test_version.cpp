@@ -20,6 +20,7 @@ PRISONMP_TEST(version_has_a_changelog_section_release_notes_and_the_readme_statu
     Check(ReadSource("CHANGELOG.md").find("\n## " + version) != std::string::npos);
     Check(ReadSource("README.md").find("Status: " + version + ",") != std::string::npos);
     const std::string notes = ReadSource("docs/releases/v" + version + ".md");
+    Check(notes.find("PrisonMP-Setup-v" + version + ".exe") != std::string::npos);
     Check(notes.find("PrisonMP-v" + version + "-windows-x64.zip") != std::string::npos);
     Check(notes.find("PrisonMP-v" + version + "-windows-x64-nui.zip") != std::string::npos);
     Check(notes.find("/blob/v" + version + "/docs/hosting.md") != std::string::npos);

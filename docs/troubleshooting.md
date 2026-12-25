@@ -3,17 +3,20 @@
 What first-time players and hosts run into, and what to do. If yours is not
 here or the steps do not help, [tell us](#tell-us).
 
-## Windows warns when I start the launcher or a .bat file
+These steps are for the installer, `PrisonMP-Setup-<version>.exe`. Where the zip
+differs, it says so.
+
+## Windows warns when I start the installer or the launcher
 
 The programs are not code signed yet, so SmartScreen may say "Windows
 protected your PC". Choose **More info**, then **Run anyway**. Only do that
-with a zip from the
+with a file from the
 [releases page](https://github.com/msk-one/PrisonMP/releases). To check
 yours against `SHA256SUMS` from the same release, run this in PowerShell in
-the folder with the files. It prints a line for every zip that matches:
+the folder with the files. It prints a line for every file that matches:
 
 ```powershell
-Get-FileHash PrisonMP-*.zip | ForEach-Object { Select-String $_.Hash SHA256SUMS }
+Get-FileHash PrisonMP-* | ForEach-Object { Select-String $_.Hash SHA256SUMS }
 ```
 
 ## My antivirus blocks or deletes pops_api.dll
@@ -21,14 +24,16 @@ Get-FileHash PrisonMP-*.zip | ForEach-Object { Select-String $_.Hash SHA256SUMS 
 PrisonMP runs as a DLL inside the game, and some antivirus programs distrust
 that.
 
-1. Check the zip as above.
+1. Check your download as above.
 2. Restore the file from the antivirus's quarantine and allow it, in the
-   PrisonMP folder (`proxy\pops_api.dll`) and in the game folder.
-3. If the file is gone from the PrisonMP folder, unpack the zip again.
-4. Press Join again, or run `install.bat` again.
+   PrisonMP folder (`%LOCALAPPDATA%\Programs\PrisonMP\proxy\pops_api.dll`, or
+   `proxy\pops_api.dll` where you unpacked the zip) and in the game folder.
+3. If the file is gone from the PrisonMP folder, run the installer again, or
+   unpack the zip again.
+4. Press Join again.
 
-If the game itself no longer starts, run `uninstall.bat`, or let Steam
-verify the game files (Properties, Installed Files).
+If the game itself no longer starts, [uninstall PrisonMP](#how-do-i-uninstall-it),
+or let Steam verify the game files (Properties, Installed Files).
 
 ## "This Prison Architect build is not the one PrisonMP supports"
 
@@ -47,16 +52,21 @@ After a Steam update PrisonMP stays off and the game plays stock.
 
 ## I press Join and nothing happens
 
-1. Run `PrisonMP Launcher.exe` once, then press Join again. That sets up
-   the links. Do it again whenever you move the PrisonMP folder.
+1. Run the installer again, then press Join again. That sets up the links.
+   With the zip, run `PrisonMP Launcher.exe` once instead, and again whenever
+   you move the folder.
 2. When the browser asks whether to open PrisonMP, allow it.
 3. Close Prison Architect if it is running, and start Steam.
 4. Look for a PrisonMP window behind the browser, such as the password
    prompt.
 
-Without the browser: run `install.bat`, choose **j**, enter the address and
-password (just press Enter if the server has none), then start the game from Steam. From then on the game joins that
-server every time it starts, until you run `uninstall.bat`.
+Without the browser: press Windows+R and enter `prisonmp://` and the server's
+address, for example `prisonmp://203.0.113.7:27150`.
+
+The zip also has `install.bat`: choose **j**, enter the address and password
+(just press Enter if the server has none), then start the game from Steam. From
+then on the game joins that server every time it starts, until you run
+`uninstall.bat`.
 
 ## The game starts but does not join
 
@@ -82,16 +92,18 @@ The server is off, or something between you and it blocks UDP.
 
 Work from the inside out:
 
-1. **The server runs.** Keep the `start-server.bat` window open. If it
+1. **The server runs.** Keep the server's window open. If it
    closes or shows an error, the last lines say why. "public listen_host
    requires join_password" means `server.conf` has neither a password nor
    `open_server=1` ([password or open](hosting.md#password-or-open)).
-2. **You can join** from the same PC. `install.bat` with **h** sets that up.
+2. **You can join** from the same PC, with **Join my server** in the Start
+   menu. With the zip, press Windows+R and enter
+   `prisonmp://127.0.0.1:27150`.
 3. **Windows Firewall lets it through.** Allow `prisonmp_server.exe` when
    Windows asks. If you once said no, allow it under "Allow an app through
    Windows Firewall".
 4. **Someone in your home network can join** with your PC's local address.
-   `start-server.bat` prints it.
+   The server's window prints it.
 5. **The router forwards the port.** Forward **UDP** 27150, not TCP, to that
    local address. If your PC gets a new local address later, the forward
    points nowhere: give the PC a fixed one in the router.
@@ -110,18 +122,22 @@ running a server is in [hosting.md](hosting.md).
 
 ## How do I uninstall it?
 
-Close the game and run `uninstall.bat`. It puts the original game files
-back, removes the `prisonmp://` links and returns any of your own mods that
-were set aside for a server. Then delete the PrisonMP folder. Your logs,
-downloaded mods and player identity stay in `%LOCALAPPDATA%\PrisonMP` until
-you delete that too.
+Close the game and uninstall PrisonMP in the Windows settings, under Apps. That
+puts the original game files back, removes the `prisonmp://` links and returns
+any of your own mods that were set aside for a server. Your logs and player
+identity stay in `%LOCALAPPDATA%\PrisonMP` until you delete that folder. If you
+hosted, your server's settings and saves stay in
+`%LOCALAPPDATA%\Programs\PrisonMP`.
+
+With the zip, close the game, run `uninstall.bat` and delete the folder.
 
 If you no longer have the PrisonMP folder, delete `prisonmp.ini` from the
 game folder and let Steam verify the game files.
 
 ## Tell us
 
-1. Run `collect-logs.bat` in your PrisonMP folder, soon after the problem.
+1. Open **Collect logs for a report** in the Start menu under PrisonMP, soon
+   after the problem. With the zip, run `collect-logs.bat` in its folder.
    It puts one zip on your Desktop and sends nothing.
 2. [Open a report](https://github.com/msk-one/PrisonMP/issues/new/choose),
    say what happened, and drag the zip in.

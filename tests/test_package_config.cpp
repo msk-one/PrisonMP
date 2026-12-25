@@ -30,8 +30,8 @@ std::string Read(const fs::path& path) {
 struct Package {
     fs::path root;
 
-    explicit Package(const std::string& name)
-        : root(fs::temp_directory_path() / ("prisonmp-package-" + name + "-" + std::to_string(_getpid()))) {
+    explicit Package(const std::wstring& name)
+        : root(fs::temp_directory_path() / (L"prisonmp-package-" + name + L"-" + std::to_wstring(_getpid()))) {
         std::error_code error;
         fs::remove_all(root, error);
         fs::create_directories(root / "scripts");
@@ -67,7 +67,7 @@ prisonmp::StandaloneOptions ReadIni(const std::string& ini) {
 } // namespace
 
 PRISONMP_TEST(package_server_conf_has_a_password_by_default) {
-    const Package package("password");
+    const Package package(L"password");
     const std::string text = package.Run(L"Initialize-ServerConfig; Get-JoinPasswordText");
     prisonmp::ServerConfig config;
     std::string error;
@@ -83,8 +83,22 @@ PRISONMP_TEST(package_server_conf_has_a_password_by_default) {
           config.joinPassword);
 }
 
+// The server reads a file name from server.conf in the PC's code page, so a full
+// path through a folder named after its user may not reach it.
+PRISONMP_TEST(package_server_conf_works_in_a_folder_with_any_name) {
+    const Package package(L"Zo\u00eb \u65e5\u672c");
+    package.Run(L"Initialize-ServerConfig");
+    prisonmp::ServerConfig config;
+    std::string error;
+    Check(prisonmp::LoadServerConfig(package.root / "server.conf", config, error));
+    Check(config.worldPath == "worlds\\default.prison" && config.resourceRoot == "resources");
+    Check(config.logPath == "logs\\server.log" && config.identityPath == "server.identity");
+    Check(config.bansPath == "bans.txt" && config.adminTokenPath == "admin.token");
+    Check(fs::is_directory(package.root / "logs"));
+}
+
 PRISONMP_TEST(package_server_conf_can_be_open) {
-    const Package package("open");
+    const Package package(L"open");
     const std::string text = package.Run(L"Initialize-ServerConfig -Open; Get-JoinPasswordText");
     prisonmp::ServerConfig config;
     std::string error;

@@ -1,14 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 Players:
+- An installer, `PrisonMP-Setup-v0.1.2.exe`: one download that sets up join links and HTML pages, with no second download and no administrator rights. It shows up in the Windows settings and uninstalls there, which puts the game's own files and your own mods back. A newer one installs over it and keeps your player identity and settings.
+- It adds the server list, troubleshooting and the log collector to the Start menu. The zips are still there for servers and for anyone who wants no installer.
+- The launcher's `--uninstall` also removes `prisonmp.ini`, as `uninstall.bat` does.
 - Join a server that has no password with one click: nothing is asked, also with 0.1.0 and 0.1.1.
 - `install.bat` accepts an empty password for a server that has none.
 
 Server owners:
 - A public server can run without a password: set `open_server=1` and remove `join_password`. A server with neither, or with a blank password, still refuses to start. [What an open server gives up](docs/security.md#open-servers) and what still protects it.
-- `install.bat` asks whether players need a password or anyone can join. Password is the default.
+- The first start of the server asks whether players need a password or anyone can join, and so does `install.bat`. Password is the default.
+- The installer can set up a server too, with its scripts, sample resources and the default prison. That is off unless you choose it.
+- Hosting works from a folder with any name. `start-server.bat` could not find its prison and resources when the folder or the Windows user name had letters such as ł or é. An existing `server.conf` keeps working. If yours has a `?` in its paths, delete it and start the server again.
+- The server keeps `ip.key` in its own folder, wherever you start `start-server.bat` from.
 - `--listen-host` on the command line follows the same rules as `listen_host`: a public address needs a password or `open_server=1`.
 
 ## 0.1.1
