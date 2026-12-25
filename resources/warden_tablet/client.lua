@@ -22,7 +22,7 @@ local function toggle()
   if open then refresh() end
 end
 
-prisonmp.registerCommand('tablet', toggle)
+prisonmp.registerCommand('tablet', toggle, false, 'open or close the tablet (F6)')
 prisonmp.bindKey('F6', 'tablet')
 
 prisonmp.registerNuiCallback('close', function(_, cb)

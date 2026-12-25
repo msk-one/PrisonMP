@@ -1,5 +1,7 @@
 #include "server.h"
 
+#include "command_help.h"
+
 #include "prisonmp/chat.h"
 #include "prisonmp/crypto.h"
 #include "prisonmp/log_time.h"
@@ -4246,10 +4248,15 @@ bool Server::SetServerSpeed(int32_t speed, const std::string& by, const std::str
 }
 
 bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
-    static const char* const kVerbs[] = {"speed", "say", "kick", "ban", "unban", "checkpoint", "start", "stop", "restart"};
     const std::string verb = line.substr(0, line.find(' '));
-    if (std::find(std::begin(kVerbs), std::end(kVerbs), verb) == std::end(kVerbs)) {
+    const bool help = verb == "help";
+    if (!help && FindBuiltInCommand(verb) == nullptr) {
         return false;
+    }
+    const std::vector<CommandInfo> resourceCommands = help ? resources_.Commands() : std::vector<CommandInfo>();
+    if (std::any_of(resourceCommands.begin(), resourceCommands.end(),
+                    [](const CommandInfo& command) { return command.name == "help"; })) {
+        return false; // The server's own resource answers it.
     }
     std::string name;
     std::vector<std::string> identifiers;
@@ -4259,6 +4266,24 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
             name = client.displayName;
             identifiers = client.identifiers;
         }
+    }
+    if (help) {
+        std::vector<std::string> entries;
+        for (const CommandInfo& command : resourceCommands) {
+            if (FindBuiltInCommand(command.name) == nullptr &&
+                (!command.restricted || access_.IsAllowed(identifiers, "command." + command.name))) {
+                entries.push_back(HelpEntry(command.name, "", command.description));
+            }
+        }
+        for (const BuiltInCommand& command : BuiltInCommands()) {
+            if (access_.IsAllowed(identifiers, std::string("command.") + command.verb)) {
+                entries.push_back(HelpEntry(command.verb, command.arguments, command.description));
+            }
+        }
+        for (const std::string& text : HelpLines(entries, HelpPage(line))) {
+            SendChatTo(actor, text);
+        }
+        return true;
     }
     if (!access_.IsAllowed(identifiers, "command." + verb)) {
         Logf("event=player-command actor=%u name=%s result=denied", actor, verb.c_str());

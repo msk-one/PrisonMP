@@ -1663,6 +1663,26 @@ void SendConsoleLine(ServerGuard& server, const std::string& line) {
     Check(written == bytes.size());
 }
 
+// Scenario: /help answers the player who typed it with the commands that
+// player may use, and leaves the others out.
+void ScenarioHelpCommand() {
+    ServerGuard server;
+    StartRunningServer(server, "help-command", 8, {},
+                       "sync_check_seconds=0
+add_ace builtin.everyone command.speed allow
+");
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = SimHostArgs(12, "host-sim");
+    hostArgs.insert(hostArgs.end(), {"--chat", "/help"});
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=command actor=1 name=help handled=1", 15000);
+    ExpectProcessExit(host, "host", hostOut, 45000);
+    StopServer(server);
+    RequireContains(server.output, "event=chat-private to=1 text=/speed 1|2: ", "server");
+    Check(prisonmp::test::CountOccurrences(server.output, "event=chat-private to=1 ") == 1);
+    RequireContains(prisonmp::test::ReadTextFile(hostOut), "event=chat-received actor=0 text=/speed 1|2: ", "host");
+}
+
 // Scenario: admins set the game speed. A player granted command.speed sends
 // /speed 2 before its game is ready and gets 2x once it is; with the grant
 // removed a joiner's /speed is refused to it alone; the console sets 1x.
@@ -2686,6 +2706,7 @@ const NamedScenario kSnapshotScenarios[] = {
     {"sync-probes-flag-divergence", ScenarioSyncProbesFlagDivergence},
     {"game-speed-is-server-only", ScenarioGameSpeedIsServerOnly},
     {"admin-speed-command", ScenarioAdminSpeedCommand},
+    {"help-command", ScenarioHelpCommand},
     {"full-room-handover", ScenarioFullRoomHandover},
     {"simulator-candidate-load-fails", ScenarioSimulatorCandidateLoadFails},
     {"simulator-candidate-stalls", ScenarioSimulatorCandidateStalls},

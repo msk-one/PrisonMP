@@ -104,7 +104,7 @@ Rules live in server.conf; see [server-admin.md](server-admin.md).
 | `prisonmp.clearTimer(id)` | |
 | `prisonmp.thread(fn)`, `prisonmp.wait(ms)` | a coroutine; `wait` only inside one |
 | `prisonmp.now()` | milliseconds |
-| `prisonmp.registerCommand(name, handler, restricted)` | `handler(source, args, raw)`; source 0 is the console; 32 commands. A restricted command only runs for players allowed `command.<name>` |
+| `prisonmp.registerCommand(name, handler, restricted, description)` | `handler(source, args, raw)`; source 0 is the console; 32 commands. A restricted command only runs for players allowed `command.<name>`. `description` is one line of up to 120 bytes for `/help`. The last two may be left out |
 
 ### World natives
 
@@ -206,7 +206,7 @@ most about half a second earlier. Any position the game no longer has is
 | `prisonmp.getLocalActor()` | this game's actor |
 | `prisonmp.gameEval(source, answer)` | run read-only Lua in the game's own scripting; an *answer* |
 | `prisonmp.setTimeout`, `prisonmp.setInterval`, `prisonmp.clearTimer`, `prisonmp.thread`, `prisonmp.wait`, `prisonmp.now` | as on the server |
-| `prisonmp.registerCommand(name, handler)` | `handler(args, raw)`; a `/name` chat line runs it here |
+| `prisonmp.registerCommand(name, handler, false, description)` | `handler(args, raw)`; a `/name` chat line runs it here. The last two may be left out |
 | `prisonmp.getCamera()`, `prisonmp.getCursor()` | `{x, y, zoom}` and `{x, y}` in cells, nil without a world |
 | `prisonmp.setCamera(x, y)` | |
 | `prisonmp.bindKey(key, command)` | F1-F12, A-Z, 0-9; 16 per resource |

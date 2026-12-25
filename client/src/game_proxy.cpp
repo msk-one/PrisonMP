@@ -2508,6 +2508,8 @@ void PollKeyBindings() {
     }
 }
 
+void ShowChatNotice(const char* text);
+
 void SendQueuedChat(ENetPeer* server) {
     std::vector<std::string> lines;
     {
@@ -2518,6 +2520,12 @@ void SendQueuedChat(ENetPeer* server) {
         if (text.size() > 1 && text[0] == '/' && g_resourceHost.RunCommand(text.substr(1))) {
             Postf("event=command-local name=%s", text.substr(1, text.find(' ') - 1).c_str());
             continue;
+        }
+        if (text == "/help") {
+            // This game's own commands; the server's answer follows them.
+            for (const prisonmp::CommandInfo& command : g_resourceHost.Commands()) {
+                ShowChatNotice(("/" + command.name + (command.description.empty() ? "" : ": " + command.description)).c_str());
+            }
         }
         prisonmp::Chat chat;
         chat.text = text;
