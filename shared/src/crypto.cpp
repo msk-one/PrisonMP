@@ -139,6 +139,33 @@ bool Sha256(const uint8_t* data, size_t size, Sha256Digest& digest) noexcept {
     return true;
 }
 
+Sha256Digest HmacSha256(const uint8_t* key, size_t keySize, const uint8_t* data, size_t size) noexcept {
+    uint8_t block[64] = {};
+    if (keySize > sizeof(block)) {
+        Sha256Digest hashed{};
+        Sha256(key, keySize, hashed);
+        std::memcpy(block, hashed.data(), hashed.size());
+    } else if (keySize != 0) {
+        std::memcpy(block, key, keySize);
+    }
+    uint8_t inner[64];
+    uint8_t outer[64];
+    for (size_t i = 0; i < sizeof(block); ++i) {
+        inner[i] = static_cast<uint8_t>(block[i] ^ 0x36);
+        outer[i] = static_cast<uint8_t>(block[i] ^ 0x5c);
+    }
+    Sha256Stream first;
+    first.Update(inner, sizeof(inner));
+    if (size != 0) {
+        first.Update(data, size);
+    }
+    const Sha256Digest message = first.Final();
+    Sha256Stream second;
+    second.Update(outer, sizeof(outer));
+    second.Update(message.data(), message.size());
+    return second.Final();
+}
+
 bool SecureRandomBytes(void* out, size_t size) noexcept {
 #ifdef _WIN32
     return BCRYPT_SUCCESS(BCryptGenRandom(nullptr, static_cast<PUCHAR>(out), static_cast<ULONG>(size),

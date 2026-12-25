@@ -133,6 +133,9 @@ public:
         Dialog("--info", message);
     }
 
+    // The link is in the message.
+    void OfferDownload(const std::string& message, const std::string&) override { ShowInfo(message); }
+
     bool PromptPassword(const std::string& serverName, std::string& password) override {
         std::string output;
         int status = -1;

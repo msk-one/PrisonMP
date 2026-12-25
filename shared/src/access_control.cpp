@@ -16,6 +16,7 @@ namespace {
 constexpr char kProofLabel[] = "prisonmp-identity-v1";
 constexpr char kLicenseLabel[] = "prisonmp-license-v1";
 constexpr char kIpLabel[] = "prisonmp-ip-v1";
+constexpr char kJoinLabel[] = "prisonmp-join-v1";
 
 // The first line of a secret file, false when there is no file. A file that
 // another process is creating right now is empty for a moment, so an empty one
@@ -108,6 +109,25 @@ bool IsZeroDigest(const Sha256Digest& digest) {
 
 Sha256Digest IdentityProof(const IdentityKey& key, const Sha256Digest& serverId) {
     return HashParts(kProofLabel, key.data(), key.size(), serverId.data(), serverId.size());
+}
+
+Sha256Digest JoinProof(std::string_view password, const Sha256Digest& serverId, const Sha256Digest& challenge) {
+    if (password.empty()) {
+        return {};
+    }
+    std::vector<uint8_t> message(std::begin(kJoinLabel), std::end(kJoinLabel));
+    message.insert(message.end(), serverId.begin(), serverId.end());
+    message.insert(message.end(), challenge.begin(), challenge.end());
+    return HmacSha256(reinterpret_cast<const uint8_t*>(password.data()), password.size(), message.data(),
+                      message.size());
+}
+
+bool SameDigest(const Sha256Digest& a, const Sha256Digest& b) {
+    uint8_t difference = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        difference = static_cast<uint8_t>(difference | (a[i] ^ b[i]));
+    }
+    return difference == 0;
 }
 
 std::string LicenseIdentifier(const Sha256Digest& proof) {

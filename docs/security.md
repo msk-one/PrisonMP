@@ -26,7 +26,7 @@ takes no game as the host.
 |---|---|
 | Malformed or oversized packets | 64 KiB packet cap, per-type channel checks, nothing accepted before Hello, server-only messages refused from clients, one canonical encoding per message checked by seeded fuzzing. |
 | Connecting | Per address: at most 16 connections without a session, 120 connection attempts a minute and 8 joins a minute (40 at once). A connection without a session is dropped after 120 s, an unfinished handshake after about 5 s. Players in a session never count, and the rejoins a handover asks for are free. Defaults, see [hosting.md](hosting.md#connection-limits). |
-| Joining | Join password compared in constant time and never logged. Bans checked before any resource is sent, `ip:` bans as soon as a connection is made. |
+| Joining | The join password never goes over the network: a game answers a random challenge, new for every connection, with a keyed hash ([protocol.md](protocol.md#join-password)). Compared in constant time and never logged. Bans checked before any resource is sent, `ip:` bans as soon as a connection is made. |
 | Identity | `license:` ids from a per-PC key the game proves without sending, different on every server. `steam:` ids are claimed, so never grant rights to them. |
 | Game messages | Unregistered message ids are rejected. Per-message size bounds and role rules (what a non-simulating game may send) are enforced by default. |
 | Floods | Token buckets per player for game messages (simulator 1000/s and 2 MiB/s, others 300/s and 256 KiB/s), chat and script events; queued data capped. |
@@ -79,8 +79,11 @@ afford to lose, and look in from time to time.
   others load, as in stock multiplayer. A modified game could send a
   crafted world.
 - **Traffic is not encrypted**, as in the stock game. Someone who can read
-  the traffic between a player and the server could copy that player's
-  proof for that server or read the join password. Use a VPN when that
+  the traffic between a player and the server sees the game and the chat, and
+  could copy that player's identity proof for that server. The join password
+  is not in it, but a recorded join lets them try passwords on their own PC as
+  fast as it can, so a short or common one can be found. The passwords
+  `start-server.bat` makes up are long enough. Use a VPN when that
   matters.
 - **Crash dumps** the game writes can contain proxy memory, including a
   reconnect token (useful for 30 s) and the server address. Do not post
@@ -105,7 +108,13 @@ world over and over (see Connecting above). What is left:
   resources are moving, so a client that takes them very slowly keeps its connection. It
   still counts toward its address's 16.
 - **Query floods.** The server answers 50 info queries a second for
-  everyone together. One sender can use that up, and the server then looks
-  offline to the launcher and the server list while players in it play on.
+  everyone together. One sender can use that up, and the launcher then says
+  the server did not answer. Players in it play on, and it stays on the
+  server list, whose check does not count.
+- **Raw floods.** Someone who sends enough packets fills the server's line or
+  that of the server list, whatever the packets say. While the list gets more
+  than 1000 heartbeats a second from unknown addresses, a new server may wait
+  minutes for its turn. Servers that are already listed stay, as long as the
+  line holds.
 - **Payload contents.** Game messages within their size and role bounds
   still reach the game's own parsers unvalidated.

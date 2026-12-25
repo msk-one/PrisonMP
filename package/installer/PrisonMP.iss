@@ -1,6 +1,6 @@
 ; The Windows installer. tools/package.ps1 builds it from the same folders as the
 ; zips, with ISCC (Inno Setup 6.3 or later) and these defines:
-;   Version   0.1.2
+;   Version   0.2.0
 ;   Package   the folder that goes into the main zip
 ;   Nui       the prisonmp_nui folder that goes into the -nui.zip
 

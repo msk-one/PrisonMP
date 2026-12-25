@@ -1,3 +1,6 @@
+// PrisonMP's network interface for the game, which runs on Windows only.
+#ifdef _WIN32
+
 #include "game_interface.h"
 
 #include <windows.h>
@@ -422,3 +425,5 @@ PRISONMP_TEST(game_interface_keeps_callbacks_without_calling_them) {
     Check(watch.expired());
     Check(calls == 0);
 }
+
+#endif

@@ -20,6 +20,8 @@ enum class ServerQueryKind : uint8_t {
     Reply = 2,     // game server -> asker
     Heartbeat = 3, // game server -> master (listed servers only)
     Bye = 4,       // game server -> master at shutdown
+    StatusQuery = 5, // launcher or master -> game server
+    Status = 6,      // game server -> asker
 };
 
 constexpr uint8_t kServerInfoPassword = 1;
@@ -28,13 +30,18 @@ constexpr uint8_t kServerInfoPassword = 1;
 constexpr uint8_t kServerInfoServerSpeed = 2;
 
 struct ServerInfo {
-    uint32_t challenge = 0;
+    // Only 32 bits of it in the first query format.
+    uint64_t challenge = 0;
+    // The listing token the query named, 0 for everyone but the master.
+    uint64_t token = 0;
     uint16_t protocolVersion = 0;
     uint32_t buildId = 0;
     uint8_t players = 0;
     uint8_t maxPlayers = 0;
     uint8_t flags = 0;
     std::string name;
+    // The server's PrisonMP release; empty in a Reply, which cannot carry it.
+    std::string release;
 };
 
 // True when the datagram starts with the query magic, so the server's ENet
@@ -42,10 +49,21 @@ struct ServerInfo {
 bool IsServerQueryDatagram(const uint8_t* data, size_t size);
 ServerQueryKind ServerQueryKindOf(const uint8_t* data, size_t size);
 
+// Query and Reply are the first format. They never change, because launchers
+// up to 0.1.2 only know these: that is how they learn that a server runs
+// another version.
 std::vector<uint8_t> EncodeServerQuery(uint32_t challenge);
 bool DecodeServerQuery(const uint8_t* data, size_t size, uint32_t& challenge);
 std::vector<uint8_t> EncodeServerInfo(const ServerInfo& info);
 bool DecodeServerInfo(const uint8_t* data, size_t size, ServerInfo& info);
+// StatusQuery and Status are the second format. A server answers a nonzero
+// token only when it is its own from this run, so the master, which copies it
+// from a heartbeat, gets no answer when somebody else sent that heartbeat.
+// Readers skip what follows the release, so a Status can grow.
+std::vector<uint8_t> EncodeServerStatusQuery(uint64_t challenge, uint64_t token);
+bool DecodeServerStatusQuery(const uint8_t* data, size_t size, uint64_t& challenge, uint64_t& token);
+std::vector<uint8_t> EncodeServerStatus(const ServerInfo& info);
+bool DecodeServerStatus(const uint8_t* data, size_t size, ServerInfo& info);
 // The heartbeat carries the server's protocol, build and a random token for
 // this run; a Bye must repeat the token, so nobody off-path can delist it.
 std::vector<uint8_t> EncodeServerHeartbeat(uint16_t protocolVersion, uint32_t buildId, uint64_t token);

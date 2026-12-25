@@ -19,7 +19,7 @@ server you host yourself.
 - **Server list.** Public servers appear at [hub.prison.mp](https://hub.prison.mp);
   `prisonmp://` links join straight from the browser.
 
-Status: 0.1.2, an early release. See [CHANGELOG.md](CHANGELOG.md).
+Status: 0.2.0, an early release. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 
@@ -49,6 +49,10 @@ launcher.
 PrisonMP finds the game, checks it is the supported build, installs itself
 into it and starts the game straight into the session. Uninstalling it in the
 Windows settings restores the stock files and your own mods.
+
+Players and server need releases that play together. When they do not,
+PrisonMP names both and offers the download page. To update, run the new
+installer over the old version.
 
 With the zip: unpack it somewhere it can stay and run `PrisonMP Launcher.exe`
 once, which registers the join links. `uninstall.bat` takes it all out again.

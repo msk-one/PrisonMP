@@ -115,6 +115,10 @@ bool Reader::Finish() const {
     return offset_ == size_;
 }
 
+bool Reader::FinishSkippingAdded() const {
+    return size_ - offset_ <= kMaxAddedFieldBytes;
+}
+
 uint64_t CurrentTimeMs() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -129,12 +133,78 @@ uint64_t HashBytes(const uint8_t* data, size_t size) {
     return hash;
 }
 
+bool IsReleaseText(std::string_view text) {
+    return !text.empty() && text.size() <= kMaxReleaseBytes && std::all_of(text.begin(), text.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' ||
+               c == '+';
+    });
+}
+
+const char* PackageKindName(PackageKind kind) {
+    switch (kind) {
+    case PackageKind::Installer:
+        return "installer";
+    case PackageKind::Zip:
+        return "zip";
+    default:
+        return "unknown";
+    }
+}
+
+const char* ClientPlatformName(ClientPlatform platform) {
+    switch (platform) {
+    case ClientPlatform::Windows:
+        return "windows";
+    case ClientPlatform::Wine:
+        return "wine";
+    default:
+        return "unknown";
+    }
+}
+
+namespace {
+
+// The first protocol whose Hello names the release.
+constexpr uint16_t kReleaseInHelloProtocol = 14;
+
+bool ReadHelloVersion(Reader& reader, HelloVersion& version) {
+    uint8_t type = 0;
+    uint32_t magic = 0;
+    HelloVersion decoded;
+    if (!reader.U8(type) || type != static_cast<uint8_t>(MessageType::Hello) || !reader.U32(magic) || magic != kMagic ||
+        !reader.U16(decoded.protocolVersion) || !reader.U32(decoded.buildId)) {
+        return false;
+    }
+    if (decoded.protocolVersion >= kReleaseInHelloProtocol &&
+        (!reader.String(decoded.release, kMaxReleaseBytes) || !IsReleaseText(decoded.release))) {
+        return false;
+    }
+    version = std::move(decoded);
+    return true;
+}
+
+}
+
+bool DecodeHelloVersion(const uint8_t* data, size_t size, HelloVersion& version) {
+    Reader reader(data, size);
+    return ReadHelloVersion(reader, version);
+}
+
 std::vector<uint8_t> EncodeHello(const Hello& message) {
+    if (!IsReleaseText(message.release) ||
+        (!message.launcherRelease.empty() && !IsReleaseText(message.launcherRelease)) ||
+        message.gameSha256.size() > 64 || message.clientName.size() > kMaxClientNameBytes) {
+        return {};
+    }
     Writer writer;
     writer.U8(static_cast<uint8_t>(MessageType::Hello));
     writer.U32(kMagic);
     writer.U16(message.protocolVersion);
     writer.U32(message.buildId);
+    writer.String(message.release);
+    writer.String(message.launcherRelease);
+    writer.U8(static_cast<uint8_t>(message.package));
+    writer.U8(static_cast<uint8_t>(message.platform));
     writer.String(message.gameSha256);
     writer.String(message.clientName);
     writer.U32(message.nonce);
@@ -143,24 +213,41 @@ std::vector<uint8_t> EncodeHello(const Hello& message) {
 
 bool DecodeHello(const uint8_t* data, size_t size, Hello& message) {
     Reader reader(data, size);
-    uint8_t type = 0;
-    uint32_t magic = 0;
-    return reader.U8(type) && type == static_cast<uint8_t>(MessageType::Hello) &&
-        reader.U32(magic) && magic == kMagic && reader.U16(message.protocolVersion) &&
-        reader.U32(message.buildId) && reader.String(message.gameSha256, 64) &&
-        reader.String(message.clientName, kMaxClientNameBytes) && reader.U32(message.nonce) && reader.Finish();
+    HelloVersion version;
+    uint8_t package = 0;
+    uint8_t platform = 0;
+    Hello decoded;
+    if (!ReadHelloVersion(reader, version) || version.release.empty() ||
+        !reader.String(decoded.launcherRelease, kMaxReleaseBytes) ||
+        (!decoded.launcherRelease.empty() && !IsReleaseText(decoded.launcherRelease)) || !reader.U8(package) ||
+        !reader.U8(platform) || !reader.String(decoded.gameSha256, 64) ||
+        !reader.String(decoded.clientName, kMaxClientNameBytes) || !reader.U32(decoded.nonce) ||
+        !reader.FinishSkippingAdded()) {
+        return false;
+    }
+    decoded.protocolVersion = version.protocolVersion;
+    decoded.buildId = version.buildId;
+    decoded.release = std::move(version.release);
+    decoded.package = static_cast<PackageKind>(package);
+    decoded.platform = static_cast<ClientPlatform>(platform);
+    message = std::move(decoded);
+    return true;
 }
 
 std::vector<uint8_t> EncodeHelloAccepted(const HelloAccepted& message) {
+    if (!IsReleaseText(message.release) || message.serverName.size() > kMaxServerNameBytes) {
+        return {};
+    }
     Writer writer;
     writer.U8(static_cast<uint8_t>(MessageType::HelloAccepted));
     writer.U16(message.protocolVersion);
     writer.U32(message.buildId);
+    writer.String(message.release);
     writer.U16(message.clientId);
     writer.U64(message.serverTimeMs);
-    writer.U32(message.flags);
     writer.String(message.serverName);
     writer.Bytes(message.serverId.data(), message.serverId.size());
+    writer.Bytes(message.joinChallenge.data(), message.joinChallenge.size());
     return writer.Finish();
 }
 
@@ -168,14 +255,20 @@ bool DecodeHelloAccepted(const uint8_t* data, size_t size, HelloAccepted& messag
     Reader reader(data, size);
     uint8_t type = 0;
     std::vector<uint8_t> serverId;
-    if (!(reader.U8(type) && type == static_cast<uint8_t>(MessageType::HelloAccepted) &&
-          reader.U16(message.protocolVersion) && reader.U32(message.buildId) && reader.U16(message.clientId) &&
-          reader.U64(message.serverTimeMs) && reader.U32(message.flags) &&
-          reader.String(message.serverName, kMaxServerNameBytes) &&
-          reader.Bytes(serverId, message.serverId.size()) && reader.Finish())) {
+    std::vector<uint8_t> joinChallenge;
+    HelloAccepted decoded;
+    if (!reader.U8(type) || type != static_cast<uint8_t>(MessageType::HelloAccepted) ||
+        !reader.U16(decoded.protocolVersion) || !reader.U32(decoded.buildId) ||
+        !reader.String(decoded.release, kMaxReleaseBytes) || !IsReleaseText(decoded.release) ||
+        !reader.U16(decoded.clientId) || !reader.U64(decoded.serverTimeMs) ||
+        !reader.String(decoded.serverName, kMaxServerNameBytes) ||
+        !reader.Bytes(serverId, decoded.serverId.size()) ||
+        !reader.Bytes(joinChallenge, decoded.joinChallenge.size()) || !reader.FinishSkippingAdded()) {
         return false;
     }
-    std::copy(serverId.begin(), serverId.end(), message.serverId.begin());
+    std::copy(serverId.begin(), serverId.end(), decoded.serverId.begin());
+    std::copy(joinChallenge.begin(), joinChallenge.end(), decoded.joinChallenge.begin());
+    message = std::move(decoded);
     return true;
 }
 
@@ -258,26 +351,6 @@ bool DecodeDisconnect(const uint8_t* data, size_t size, Disconnect& message) {
 }
 
 namespace prisonmp {
-
-std::vector<uint8_t> EncodeStockHello(const StockHello& message) {
-    Writer writer;
-    writer.U8(static_cast<uint8_t>(MessageType::StockHello));
-    writer.U16(message.actorId);
-    writer.U8(static_cast<uint8_t>(message.role));
-    return writer.Finish();
-}
-
-bool DecodeStockHello(const uint8_t* data, size_t size, StockHello& message) {
-    Reader reader(data, size);
-    uint8_t type = 0;
-    uint8_t role = 0;
-    if (!reader.U8(type) || type != static_cast<uint8_t>(MessageType::StockHello) ||
-        !reader.U16(message.actorId) || !reader.U8(role) || !reader.Finish()) {
-        return false;
-    }
-    message.role = static_cast<StockRole>(role);
-    return message.actorId != 0 && role <= static_cast<uint8_t>(StockRole::Client);
-}
 
 std::vector<uint8_t> EncodeStockEvent(const StockEvent& message) {
     if (message.rpcId > 143 || message.targetCount > message.targetActors.size() ||
@@ -364,8 +437,7 @@ bool ReadDigest(Reader& reader, Sha256Digest& digest) {
 
 std::vector<uint8_t> EncodeSessionRequest(const SessionRequest& message) {
     const uint8_t role = static_cast<uint8_t>(message.role);
-    if (role > static_cast<uint8_t>(StockRole::Client) || message.joinPassword.size() > kMaxJoinSecretBytes ||
-        message.hostKey.size() > kMaxJoinSecretBytes) {
+    if (role > static_cast<uint8_t>(StockRole::Client)) {
         return {};
     }
     Writer writer;
@@ -375,8 +447,7 @@ std::vector<uint8_t> EncodeSessionRequest(const SessionRequest& message) {
     writer.U16(message.resourceProtocol);
     WriteDigest(writer, message.expectedResourceSet);
     writer.U64(message.reconnectToken);
-    writer.String(message.joinPassword);
-    writer.String(message.hostKey);
+    WriteDigest(writer, message.joinProof);
     WriteDigest(writer, message.identityProof);
     writer.U64(message.steamId);
     return writer.Finish();
@@ -390,16 +461,15 @@ bool DecodeSessionRequest(const uint8_t* data, size_t size, SessionRequest& mess
     uint16_t resourceProtocol = 0;
     Sha256Digest expectedResourceSet{};
     uint64_t reconnectToken = 0;
-    std::string joinPassword;
-    std::string hostKey;
+    Sha256Digest joinProof{};
     Sha256Digest identityProof{};
     uint64_t steamId = 0;
     if (!reader.U8(type) || type != static_cast<uint8_t>(MessageType::SessionRequest) ||
         !reader.U8(role) || role > static_cast<uint8_t>(StockRole::Client) ||
         !reader.U32(requestNonce) || !reader.U16(resourceProtocol) ||
         !ReadDigest(reader, expectedResourceSet) || !reader.U64(reconnectToken) ||
-        !reader.String(joinPassword, kMaxJoinSecretBytes) || !reader.String(hostKey, kMaxJoinSecretBytes) ||
-        !ReadDigest(reader, identityProof) || !reader.U64(steamId) || !reader.Finish()) {
+        !ReadDigest(reader, joinProof) || !ReadDigest(reader, identityProof) || !reader.U64(steamId) ||
+        !reader.FinishSkippingAdded()) {
         return false;
     }
     message.role = static_cast<StockRole>(role);
@@ -407,8 +477,7 @@ bool DecodeSessionRequest(const uint8_t* data, size_t size, SessionRequest& mess
     message.resourceProtocol = resourceProtocol;
     message.expectedResourceSet = expectedResourceSet;
     message.reconnectToken = reconnectToken;
-    message.joinPassword = std::move(joinPassword);
-    message.hostKey = std::move(hostKey);
+    message.joinProof = joinProof;
     message.identityProof = identityProof;
     message.steamId = steamId;
     return true;

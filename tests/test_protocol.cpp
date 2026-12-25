@@ -1,3 +1,4 @@
+#include "prisonmp/mod_sync.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/script_value.h"
 #include "prisonmp/stock_rpc_policy.h"
@@ -44,12 +45,12 @@ void ExpectReject(const std::vector<uint8_t>& bytes, Decode decode) {
 }
 
 template <typename Message, typename Decode>
-void ExpectMalformedFraming(const std::vector<uint8_t>& bytes, Decode decode) {
+void ExpectMalformedFraming(const std::vector<uint8_t>& bytes, Decode decode, bool grows = false) {
     ExpectReject<Message>(std::vector<uint8_t>(), decode);
     ExpectReject<Message>(std::vector<uint8_t>(bytes.begin(), bytes.begin() + 1), decode);
     ExpectReject<Message>(std::vector<uint8_t>(bytes.begin(), bytes.end() - 1), decode);
     std::vector<uint8_t> trailing = bytes;
-    trailing.push_back(0);
+    trailing.resize(bytes.size() + (grows ? prisonmp::kMaxAddedFieldBytes + 1 : 1), 0);
     ExpectReject<Message>(trailing, decode);
     std::vector<uint8_t> wrongType = bytes;
     wrongType[0] = static_cast<uint8_t>(MessageType::Hello);
@@ -64,8 +65,9 @@ std::vector<uint8_t> BuildSessionRequestBytes(uint8_t role) {
     writer.U16(1);
     writer.Bytes(kZeroDigest.data(), kZeroDigest.size());
     writer.U64(99);
-    writer.String("");
-    writer.String("");
+    writer.Bytes(kZeroDigest.data(), kZeroDigest.size());
+    writer.Bytes(kZeroDigest.data(), kZeroDigest.size());
+    writer.U64(0);
     return writer.Finish();
 }
 
@@ -234,7 +236,7 @@ PRISONMP_TEST(protocol_checkpoint_upload_round_trip) {
 }
 
 PRISONMP_TEST(protocol_version7_message_ids) {
-    Check(prisonmp::kProtocolVersion == 13);
+    Check(prisonmp::kProtocolVersion == 14);
     Check(static_cast<uint8_t>(MessageType::ScriptEvent) == 26);
     Check(static_cast<uint8_t>(MessageType::StateBagChange) == 27);
     Check(static_cast<uint8_t>(MessageType::RoleChanged) == 23);
@@ -245,7 +247,6 @@ PRISONMP_TEST(protocol_version7_message_ids) {
     Check(static_cast<uint8_t>(MessageType::Presence) == 21);
     Check(static_cast<uint8_t>(MessageType::Chat) == 22);
     Check(static_cast<uint8_t>(MessageType::Hello) == 1);
-    Check(static_cast<uint8_t>(MessageType::StockHello) == 8);
     Check(static_cast<uint8_t>(MessageType::SessionRequest) == 9);
     Check(static_cast<uint8_t>(MessageType::SessionAccepted) == 10);
     Check(static_cast<uint8_t>(MessageType::SessionEnded) == 11);
@@ -271,6 +272,137 @@ PRISONMP_TEST(protocol_version7_message_ids) {
     Check(static_cast<uint16_t>(DisconnectReason::Banned) == 20);
 }
 
+PRISONMP_TEST(protocol_hello_roundtrip) {
+    prisonmp::Hello input;
+    input.release = "0.2.1-rc2";
+    input.launcherRelease = "0.2.0";
+    input.package = prisonmp::PackageKind::Installer;
+    input.platform = prisonmp::ClientPlatform::Wine;
+    input.clientName = "Warden";
+    input.nonce = 5;
+    const auto bytes = prisonmp::EncodeHello(input);
+    prisonmp::Hello output;
+    Check(prisonmp::DecodeHello(bytes.data(), bytes.size(), output));
+    Check(output.protocolVersion == prisonmp::kProtocolVersion && output.buildId == prisonmp::kBuildId);
+    Check(output.release == "0.2.1-rc2" && output.launcherRelease == "0.2.0");
+    Check(output.package == prisonmp::PackageKind::Installer && output.platform == prisonmp::ClientPlatform::Wine);
+    Check(output.clientName == "Warden" && output.nonce == 5 && output.gameSha256 == prisonmp::kExpectedGameSha256);
+    ExpectReject<prisonmp::Hello>(std::vector<uint8_t>(bytes.begin(), bytes.end() - 1), &prisonmp::DecodeHello);
+
+    // A game started from Steam has no launcher.
+    input.launcherRelease.clear();
+    const auto direct = prisonmp::EncodeHello(input);
+    Check(prisonmp::DecodeHello(direct.data(), direct.size(), output) && output.launcherRelease.empty());
+
+    // A release goes into log lines, so it holds nothing that could split one.
+    for (const char* bad : {"", "0.2.0 name=x", "0.2.0\n", "012345678901234567890123"}) {
+        Check(!prisonmp::IsReleaseText(bad));
+        input.release = bad;
+        Check(prisonmp::EncodeHello(input).empty());
+    }
+    std::vector<uint8_t> forged = bytes;
+    forged[13] = ' ';
+    ExpectReject<prisonmp::Hello>(forged, &prisonmp::DecodeHello);
+    // A package or platform from a later release reads as unknown.
+    Check(std::string(prisonmp::PackageKindName(static_cast<prisonmp::PackageKind>(9))) == "unknown");
+    Check(std::string(prisonmp::ClientPlatformName(static_cast<prisonmp::ClientPlatform>(9))) == "unknown");
+}
+
+// Bytes a 0.1.2 game really sends, and what a game of a later protocol may
+// send: the versions are readable in both.
+PRISONMP_TEST(protocol_hello_version_is_readable_in_every_protocol) {
+    Writer old;
+    old.U8(1);
+    old.U32(0x504D5031);
+    old.U16(13);
+    old.U32(10630057);
+    old.String(prisonmp::kExpectedGameSha256);
+    old.String("Alonso");
+    old.U32(1);
+    const auto oldBytes = old.Finish();
+    prisonmp::HelloVersion version;
+    Check(prisonmp::DecodeHelloVersion(oldBytes.data(), oldBytes.size(), version));
+    Check(version.protocolVersion == 13 && version.buildId == 10630057 && version.release.empty());
+
+    Writer later;
+    later.U8(1);
+    later.U32(0x504D5031);
+    later.U16(99);
+    later.U32(20000000);
+    later.String("1.0.0");
+    later.U8(0xEE);
+    const auto laterBytes = later.Finish();
+    Check(prisonmp::DecodeHelloVersion(laterBytes.data(), laterBytes.size(), version));
+    Check(version.protocolVersion == 99 && version.buildId == 20000000 && version.release == "1.0.0");
+    ExpectReject<prisonmp::HelloVersion>({1, 0x31, 0x50, 0x4D}, &prisonmp::DecodeHelloVersion);
+    ExpectReject<prisonmp::HelloVersion>({}, &prisonmp::DecodeHelloVersion);
+}
+
+// The refusal and the chat line a 0.1.x game can read. These bytes must not
+// change while such games are around, and Disconnect never may.
+PRISONMP_TEST(protocol_messages_older_games_read_keep_their_layout) {
+    prisonmp::Disconnect disconnect;
+    disconnect.clientId = 0x0203;
+    disconnect.reason = DisconnectReason::ProtocolMismatch;
+    disconnect.message = "hi";
+    Check(prisonmp::EncodeDisconnect(disconnect) == std::vector<uint8_t>({6, 3, 2, 1, 0, 2, 0, 'h', 'i'}));
+    Check(prisonmp::EncodePresence(prisonmp::Presence{}) == std::vector<uint8_t>({21, 0, 0, 0, 0, 0, 0}));
+    Check(prisonmp::EncodeChat(prisonmp::Chat{0, "hi"}) == std::vector<uint8_t>({22, 0, 0, 2, 0, 'h', 'i'}));
+    // The mod list that ends a 0.1.x game's wait: it decodes, and is refused
+    // because nothing has an all-zero hash.
+    const auto list = prisonmp::EncodeModManifestChunk(prisonmp::ModManifestChunk{});
+    std::vector<uint8_t> expected(1 + 32 + 4 + 4 + 4, 0);
+    expected[0] = 28;
+    Check(list == expected);
+    prisonmp::ModManifestChunk decoded;
+    Check(prisonmp::DecodeModManifestChunk(list.data(), list.size(), decoded));
+    prisonmp::ModReceiver receiver("");
+    std::string error;
+    Check(!receiver.OnManifestChunk(decoded, error) && error == "mod manifest does not match its hash");
+}
+
+PRISONMP_TEST(protocol_hello_accepted_roundtrip) {
+    prisonmp::HelloAccepted input;
+    input.release = "0.3.0";
+    input.clientId = 4;
+    input.serverTimeMs = 77;
+    input.serverName = "Cell Block";
+    input.serverId.fill(0x11);
+    input.joinChallenge.fill(0x22);
+    const auto bytes = prisonmp::EncodeHelloAccepted(input);
+    prisonmp::HelloAccepted output;
+    Check(prisonmp::DecodeHelloAccepted(bytes.data(), bytes.size(), output));
+    Check(output.release == "0.3.0" && output.clientId == 4 && output.serverTimeMs == 77);
+    Check(output.serverName == "Cell Block" && output.serverId == input.serverId);
+    Check(output.joinChallenge == input.joinChallenge);
+    ExpectMalformedFraming<prisonmp::HelloAccepted>(bytes, &prisonmp::DecodeHelloAccepted, true);
+}
+
+// Fields a later release of the same protocol adds at the end are skipped.
+PRISONMP_TEST(protocol_handshake_messages_skip_added_fields) {
+    const auto grown = [](std::vector<uint8_t> bytes, size_t added) {
+        bytes.resize(bytes.size() + added, 0xC3);
+        return bytes;
+    };
+    for (const size_t added : {size_t{1}, size_t{40}, prisonmp::kMaxAddedFieldBytes}) {
+        prisonmp::Hello hello;
+        hello.clientName = "later";
+        auto bytes = grown(prisonmp::EncodeHello(hello), added);
+        prisonmp::Hello helloOut;
+        Check(prisonmp::DecodeHello(bytes.data(), bytes.size(), helloOut) && helloOut.clientName == "later");
+        prisonmp::HelloAccepted accepted;
+        accepted.clientId = 3;
+        bytes = grown(prisonmp::EncodeHelloAccepted(accepted), added);
+        prisonmp::HelloAccepted acceptedOut;
+        Check(prisonmp::DecodeHelloAccepted(bytes.data(), bytes.size(), acceptedOut) && acceptedOut.clientId == 3);
+        SessionRequest request;
+        request.steamId = 9;
+        bytes = grown(prisonmp::EncodeSessionRequest(request), added);
+        SessionRequest requestOut;
+        Check(prisonmp::DecodeSessionRequest(bytes.data(), bytes.size(), requestOut) && requestOut.steamId == 9);
+    }
+}
+
 PRISONMP_TEST(protocol_session_request_roundtrip) {
     for (uint8_t roleValue = static_cast<uint8_t>(StockRole::Host);
          roleValue <= static_cast<uint8_t>(StockRole::Client); ++roleValue) {
@@ -280,12 +412,11 @@ PRISONMP_TEST(protocol_session_request_roundtrip) {
         input.resourceProtocol = 1;
         input.expectedResourceSet.fill(0xa5);
         input.reconnectToken = 0xffffffffffffffffull;
-        input.joinPassword = "pass";
-        input.hostKey = std::string(64, 'k');
+        input.joinProof.fill(0x7e);
         input.identityProof.fill(0x3c);
         input.steamId = 76561197960287930ull;
         const auto bytes = prisonmp::EncodeSessionRequest(input);
-        Check(bytes.size() == 48 + 2 + 4 + 2 + 64 + 32 + 8);
+        Check(bytes.size() == 48 + 32 + 32 + 8);
         SessionRequest output;
         Check(prisonmp::DecodeSessionRequest(bytes.data(), bytes.size(), output));
         Check(output.role == input.role);
@@ -293,22 +424,17 @@ PRISONMP_TEST(protocol_session_request_roundtrip) {
         Check(output.resourceProtocol == 1);
         Check(output.expectedResourceSet == input.expectedResourceSet);
         Check(output.reconnectToken == input.reconnectToken);
-        Check(output.joinPassword == "pass");
-        Check(output.hostKey == input.hostKey);
+        Check(output.joinProof == input.joinProof);
         Check(output.identityProof == input.identityProof);
         Check(output.steamId == input.steamId);
     }
-    SessionRequest oversized;
-    oversized.role = StockRole::Host;
-    oversized.hostKey = std::string(65, 'k');
-    Check(prisonmp::EncodeSessionRequest(oversized).empty());
 }
 
 PRISONMP_TEST(protocol_session_request_rejects_malformed) {
     SessionRequest input;
     input.role = StockRole::Host;
     const auto bytes = prisonmp::EncodeSessionRequest(input);
-    ExpectMalformedFraming<SessionRequest>(bytes, &prisonmp::DecodeSessionRequest);
+    ExpectMalformedFraming<SessionRequest>(bytes, &prisonmp::DecodeSessionRequest, true);
     ExpectReject<SessionRequest>(BuildSessionRequestBytes(3), &prisonmp::DecodeSessionRequest);
     input.role = static_cast<StockRole>(200);
     Check(prisonmp::EncodeSessionRequest(input).empty());

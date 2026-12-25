@@ -217,6 +217,43 @@ PRISONMP_TEST(game_session_parse_join_secrets) {
     }
 }
 
+PRISONMP_TEST(game_session_parse_launcher_and_package) {
+    StandaloneOptions options;
+    std::string error;
+    Check(Parse({"--prisonmp-connect=10.0.0.2:27150", "--prisonmp-launcher=0.2.0", "--prisonmp-package=installer"},
+                options, error));
+    Check(options.launcherRelease == "0.2.0" && options.package == prisonmp::PackageKind::Installer);
+    Check(Parse({"--prisonmp-connect=10.0.0.2:27150", "--prisonmp-package=zip"}, options, error));
+    Check(options.launcherRelease.empty() && options.package == prisonmp::PackageKind::Zip);
+    // Nothing a player could lose the game over.
+    Check(Parse({"--prisonmp-connect=10.0.0.2:27150", "--prisonmp-launcher=a b", "--prisonmp-package=usb"}, options,
+                error));
+    Check(options.launcherRelease.empty() && options.package == prisonmp::PackageKind::Unknown);
+    Check(!Parse({"--prisonmp-launcher=0.2.0", "--prisonmp-launcher=0.2.0"}, options, error));
+    Check(!Parse({"--prisonmp-package=zip", "--prisonmp-package=zip"}, options, error));
+}
+
+// A server of another version refuses the Hello, before any join began.
+PRISONMP_TEST(game_session_version_refusal_is_shown_once_possible) {
+    using prisonmp::NextRefusalStep;
+    using prisonmp::RefusalStep;
+    using prisonmp::RefusesVersion;
+    for (const auto reason : {prisonmp::DisconnectReason::ProtocolMismatch, prisonmp::DisconnectReason::BuildMismatch,
+                              prisonmp::DisconnectReason::Malformed}) {
+        Check(RefusesVersion(reason, false) && !RefusesVersion(reason, true));
+    }
+    Check(!RefusesVersion(prisonmp::DisconnectReason::ServerFull, false));
+    Check(!RefusesVersion(prisonmp::DisconnectReason::RateLimited, false));
+
+    // While the game starts there is nothing to show it in.
+    Check(NextRefusalStep(prisonmp::SessionPhase::Idle, false, false) == RefusalStep::Wait);
+    Check(NextRefusalStep(prisonmp::SessionPhase::Idle, false, true) == RefusalStep::BeginAndReject);
+    // The server was updated under a player in the room.
+    Check(NextRefusalStep(prisonmp::SessionPhase::Joined, false, true) == RefusalStep::Wait);
+    Check(NextRefusalStep(prisonmp::SessionPhase::Idle, true, true) == RefusalStep::Reject);
+    Check(NextRefusalStep(prisonmp::SessionPhase::AwaitingAccepted, false, true) == RefusalStep::Reject);
+}
+
 // The stock-compat mode ran the game's own online client; it is gone and
 // the flag fails with a clear message instead of an unknown-argument error.
 PRISONMP_TEST(game_session_parse_rejects_stock_compat_mode) {
@@ -2336,6 +2373,26 @@ PRISONMP_TEST(game_session_server_shutdown_rejoins_when_the_server_is_back) {
     fixture.adapter->OnJoinerWorldLoaded();
     Check(!fixture.adapter->Rejoining());
     Check(fixture.calls.resetCalls == 0);
+}
+
+// The server comes back updated while a player waits to rejoin: the game stops
+// trying and says why at once, not after five minutes.
+PRISONMP_TEST(game_session_rejoin_ends_when_the_server_is_another_version) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(fixture.adapter->Rejoining());
+    // A reason that clears on its own does not end it.
+    fixture.adapter->OnSessionRejected(DisconnectReason::ServerFull);
+    Check(fixture.adapter->Rejoining() && fixture.calls.roomResults.size() == 1);
+
+    fixture.adapter->OnSessionRejected(DisconnectReason::ProtocolMismatch);
+    Check(!fixture.adapter->Rejoining());
+    Check(fixture.adapter->Phase() == SessionPhase::Idle);
+    Check(fixture.calls.roomResults.size() == 2);
+    Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(DisconnectReason::ProtocolMismatch));
+    Check(fixture.calls.resetCalls == 1);
+    Check(!fixture.adapter->PollRejoin(60000));
 }
 
 // A game that never had the world of this server is not in the room: its

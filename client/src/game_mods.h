@@ -34,6 +34,9 @@ bool Hooked();
 bool HookedEarly(std::string_view name);
 // The proxy stopped before it could connect: the scan goes on at once.
 void Abandon(const char* reason);
+// The server will never send its mods: a scan that still waits for them goes
+// on with the player's own.
+void StopWaiting(const char* reason);
 // Log lines written before this are kept and flushed here.
 void SetLogger(LogFn log);
 

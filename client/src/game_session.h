@@ -25,11 +25,16 @@ struct StandaloneOptions {
     std::string playerName;
     // The SteamID64 the launcher read (claimed, not proven); 0 when unknown.
     uint64_t steamId = 0;
+    // The launcher that started the game, empty without one, and the package
+    // it came from.
+    std::string launcherRelease;
+    PackageKind package = PackageKind::Unknown;
 };
 
 // Parses --prisonmp-connect=HOST:PORT, --prisonmp-password=VALUE,
 // --prisonmp-name=NAME (cleaned, never an error), --prisonmp-steamid=ID (a
-// value that is not a SteamID64 is ignored) and the test-only
+// value that is not a SteamID64 is ignored), --prisonmp-launcher=RELEASE and
+// --prisonmp-package=installer|zip (ignored when they are not one) and the test-only
 // --prisonmp-reconnect-test (which requires connect mode).
 // Unknown --prisonmp-* flags, the removed --prisonmp-host and
 // --prisonmp-host-key, and duplicate flags fail closed with an error
@@ -201,6 +206,22 @@ enum class SessionPhase : uint8_t {
     AwaitingAccepted,
     Joined,
 };
+
+// True when the server refused this game's Hello because it runs another
+// version. Servers up to 0.1.2 cannot read a newer Hello and call it
+// malformed. Asking again would get the same answer.
+bool RefusesVersion(DisconnectReason reason, bool helloAccepted);
+
+// How the game shows such a refusal in its own failure popup.
+enum class RefusalStep : uint8_t {
+    // Not possible yet: the game is still starting or still leaving the room.
+    Wait,
+    // A join is under way and only has to fail.
+    Reject,
+    // Nothing was asked yet, so a join starts and fails right away.
+    BeginAndReject,
+};
+RefusalStep NextRefusalStep(SessionPhase phase, bool rejoining, bool joinReady);
 
 // Where a stock Leave came from. The stock close-map routine (0x1844D0)
 // calls Leave as housekeeping, including when the main menu rotates its

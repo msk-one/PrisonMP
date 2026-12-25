@@ -35,7 +35,6 @@ std::vector<std::vector<uint8_t>> WireFuzzSeeds() {
     disconnect.reason = DisconnectReason::Timeout;
     disconnect.message = "bye";
     seeds.push_back(EncodeDisconnect(disconnect));
-    seeds.push_back(EncodeStockHello(StockHello{2, StockRole::Client}));
 
     StockEvent stock;
     stock.rpcId = 42;

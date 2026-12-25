@@ -24,6 +24,8 @@ private:
     size_t buffered_ = 0;
     uint64_t total_ = 0;
 };
+// HMAC-SHA256 (RFC 2104).
+Sha256Digest HmacSha256(const uint8_t* key, size_t keySize, const uint8_t* data, size_t size) noexcept;
 std::string Sha256Hex(const uint8_t* data, size_t size);
 std::string DigestHex(const Sha256Digest& digest);
 // Fills out from the operating system's CSPRNG; false on failure.

@@ -1,8 +1,8 @@
 # Builds out/<name>.zip for Windows from a Release build. When build-nui has the
 # NUI host it also builds out/<name>-nui.zip and, with Inno Setup 6 installed,
-# the installer: out/PrisonMP-Setup-v0.1.2.exe for the name below. Run from the
+# the installer: out/PrisonMP-Setup-v0.2.0.exe for the name below. Run from the
 # repository root after cmake --build build --config Release.
-#   tools/package.ps1 [-Name PrisonMP-v0.1.2-windows-x64] [-RequireNui] [-RequireInstaller]
+#   tools/package.ps1 [-Name PrisonMP-v0.2.0-windows-x64] [-RequireNui] [-RequireInstaller]
 # They hold only listed files: tracked repository files and the build outputs
 # named below, never what a run left behind (logs, saved state).
 param([string]$Name, [switch]$RequireNui, [switch]$RequireInstaller)

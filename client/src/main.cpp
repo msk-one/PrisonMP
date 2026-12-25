@@ -172,7 +172,12 @@ struct Options {
     // Connectionless modes: query --host/--port once, or log master
     // heartbeats arriving on this UDP port for --seconds.
     bool query = false;
+    bool queryFirstFormat = false;
     uint16_t listenHeartbeats = 0;
+    // The listener checks a server this long after its heartbeat.
+    uint32_t checkDelayMs = 0;
+    // Sends queries for this many seconds, far more than a server answers.
+    uint32_t queryFloodSeconds = 0;
     std::string syncStockError;
     // Chat: send TEXT N times once the session is accepted (back to back, so
     // the server's burst limit applies), or one malformed chat right after the
@@ -207,9 +212,16 @@ struct Options {
     bool corruptResourceChunk = false;
     std::string resourceFault;
     uint64_t abortAfterChunk = 0;
-    // Test-only: send a StockHello for this actor, which servers refuse,
-    // instead of any session traffic.
-    uint64_t stockHelloActor = 0;
+    // Test-only: send one message of this type, which no message has any more
+    // or yet, instead of any session traffic.
+    uint32_t unknownMessage = 0;
+    // The launcher release the Hello names, as a game the launcher started.
+    std::string launcherRelease;
+    // Test-only: append this many bytes to Hello and SessionRequest, as a
+    // later release with more fields would.
+    uint32_t addedFieldBytes = 0;
+    // Test-only: answer the join challenge of another connection.
+    bool staleJoinProof = false;
     // Writes each verified client entry to DIR/<resource>.client.lua.
     std::string resourceDumpDir;
     // Soak: once ready, send N sequence-numbered rpc-42 broadcasts, one per
@@ -526,6 +538,17 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                 ++i;
             } else if (arg == "--query") {
                 options.query = true;
+            } else if ((arg == "--query-flood" || arg == "--check-delay-ms") && i + 1 < argc) {
+                uint32_t value = 0;
+                if (!ParseUnsigned(std::string_view(argv[i + 1]), value) || value == 0) {
+                    std::cerr << "invalid value for: " << arg << '\n';
+                    return false;
+                }
+                (arg == "--query-flood" ? options.queryFloodSeconds : options.checkDelayMs) = value;
+                ++i;
+            } else if (arg == "--query-first-format") {
+                options.query = true;
+                options.queryFirstFormat = true;
             } else if (arg == "--chat" && i + 1 < argc) {
                 options.chatText = argv[++i];
             } else if ((arg == "--chat-count" || arg == "--expect-chat") && i + 1 < argc) {
@@ -595,13 +618,23 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                 }
             } else if (arg == "--resource-dump-dir" && i + 1 < argc) {
                 options.resourceDumpDir = argv[++i];
-            } else if (arg == "--stock-hello" && i + 1 < argc) {
-                if (!ParseUnsigned(std::string_view(argv[i + 1]), options.stockHelloActor) ||
-                    options.stockHelloActor == 0 || options.stockHelloActor > prisonmp::kMaxActorId) {
+            } else if (arg == "--unknown-message" && i + 1 < argc) {
+                if (!ParseUnsigned(std::string_view(argv[i + 1]), options.unknownMessage) ||
+                    options.unknownMessage == 0 || options.unknownMessage > 255) {
                     std::cerr << "invalid value for: " << arg << '\n';
                     return false;
                 }
                 ++i;
+            } else if (arg == "--launcher-release" && i + 1 < argc) {
+                options.launcherRelease = argv[++i];
+            } else if (arg == "--added-field-bytes" && i + 1 < argc) {
+                if (!ParseUnsigned(std::string_view(argv[i + 1]), options.addedFieldBytes)) {
+                    std::cerr << "invalid value for: " << arg << '\n';
+                    return false;
+                }
+                ++i;
+            } else if (arg == "--stale-join-proof") {
+                options.staleJoinProof = true;
             } else if (arg == "--abort-after-chunk" && i + 1 < argc) {
                 if (!ParseUnsigned(std::string_view(argv[i + 1]),
                                    options.abortAfterChunk)) {
@@ -709,6 +742,34 @@ prisonmp::Channel FuzzChannel(const std::vector<uint8_t>& bytes, std::mt19937& r
         return prisonmp::Channel::Gameplay;
     }
     return prisonmp::Channel::Control;
+}
+
+// The Hello of a game or, below protocol 14, what 0.1.x sends.
+std::vector<uint8_t> HelloBytes(const Options& options, uint32_t nonce) {
+    prisonmp::Hello hello;
+    hello.protocolVersion = options.protocolVersion;
+    hello.buildId = options.buildId;
+    hello.clientName = options.name;
+    hello.nonce = nonce;
+    if (options.protocolVersion < 14) {
+        prisonmp::Writer writer;
+        writer.U8(static_cast<uint8_t>(prisonmp::MessageType::Hello));
+        writer.U32(prisonmp::kMagic);
+        writer.U16(hello.protocolVersion);
+        writer.U32(hello.buildId);
+        writer.String(hello.gameSha256);
+        writer.String(hello.clientName);
+        writer.U32(hello.nonce);
+        return writer.Finish();
+    }
+    if (!options.launcherRelease.empty()) {
+        hello.launcherRelease = options.launcherRelease;
+        hello.package = prisonmp::PackageKind::Installer;
+        hello.platform = prisonmp::ClientPlatform::Windows;
+    }
+    std::vector<uint8_t> bytes = prisonmp::EncodeHello(hello);
+    bytes.resize(bytes.size() + options.addedFieldBytes, 0x5A);
+    return bytes;
 }
 
 // A client-side ENet host, bound to --bind when given.
@@ -873,12 +934,7 @@ private:
         switch (event.type) {
         case ENET_EVENT_TYPE_CONNECT: {
             Logf("event=transport-connect");
-            prisonmp::Hello hello;
-            hello.protocolVersion = options_.protocolVersion;
-            hello.buildId = options_.buildId;
-            hello.clientName = options_.name;
-            hello.nonce = requestNonce_;
-            Send(prisonmp::Channel::Control, prisonmp::EncodeHello(hello), true);
+            Send(prisonmp::Channel::Control, HelloBytes(options_, requestNonce_), true);
             break;
         }
         case ENET_EVENT_TYPE_RECEIVE:
@@ -1910,18 +1966,19 @@ private:
         }
         accepted_ = true;
         serverId_ = accepted.serverId;
+        joinChallenge_ = accepted.joinChallenge;
+        if (options_.staleJoinProof) {
+            joinChallenge_[0] ^= 1;
+        }
         clientId_ = accepted.clientId;
-        Logf("event=hello-accepted client=%u server=%s server-time=%llu", clientId_,
+        Logf("event=hello-accepted client=%u server=%s server-time=%llu release=%s", clientId_,
              accepted.serverName.c_str(),
-             static_cast<unsigned long long>(accepted.serverTimeMs));
+             static_cast<unsigned long long>(accepted.serverTimeMs), accepted.release.c_str());
         if (options_.chatInvalid) {
             SendInvalidChat();
-        } else if (options_.stockHelloActor != 0) {
-            prisonmp::StockHello hello;
-            hello.actorId = static_cast<uint16_t>(options_.stockHelloActor);
-            hello.role = prisonmp::StockRole::Client;
-            Send(prisonmp::Channel::Control, prisonmp::EncodeStockHello(hello), true);
-            Logf("event=stock-hello-sent actor=%u", hello.actorId);
+        } else if (options_.unknownMessage != 0) {
+            Send(prisonmp::Channel::Control, {static_cast<uint8_t>(options_.unknownMessage), 1, 0, 2}, true);
+            Logf("event=unknown-message-sent type=%u", options_.unknownMessage);
         } else if (options_.standaloneHost || options_.standalonePlayer) {
             SendSessionRequest();
         } else {
@@ -1937,7 +1994,7 @@ private:
         request.resourceProtocol = options_.resourceProtocol;
         request.expectedResourceSet = options_.resourceSetHash;
         request.reconnectToken = options_.reconnectToken;
-        request.joinPassword = options_.joinPassword;
+        request.joinProof = prisonmp::JoinProof(options_.joinPassword, serverId_, joinChallenge_);
         request.steamId = options_.steamId;
         if (!options_.identityKeyPath.empty()) {
             prisonmp::IdentityKey key{};
@@ -1949,7 +2006,9 @@ private:
             }
         }
         sessionRequested_ = true;
-        Send(prisonmp::Channel::Control, prisonmp::EncodeSessionRequest(request), true);
+        std::vector<uint8_t> encoded = prisonmp::EncodeSessionRequest(request);
+        encoded.resize(encoded.size() + options_.addedFieldBytes, 0x5A);
+        Send(prisonmp::Channel::Control, encoded, true);
         // The reconnect token is secret and is never logged.
         Logf("event=session-request-sent role=%s resource-protocol=%u reconnect=%u",
              request.role == prisonmp::StockRole::Host ? "host" : "client",
@@ -2497,6 +2556,7 @@ private:
     uint16_t actorId_ = 0;
     bool accepted_ = false;
     prisonmp::Sha256Digest serverId_{};
+    prisonmp::Sha256Digest joinChallenge_{};
     bool sessionRequested_ = false;
     bool sessionAccepted_ = false;
     uint32_t chatReceived_ = 0;
@@ -2737,10 +2797,7 @@ std::string RefusalSummary(const std::map<uint16_t, uint32_t>& refused) {
 }
 
 void SendHello(ENetPeer* peer, const Options& options, uint32_t nonce) {
-    prisonmp::Hello hello;
-    hello.clientName = options.name;
-    hello.nonce = nonce;
-    const auto encoded = prisonmp::EncodeHello(hello);
+    const auto encoded = HelloBytes(options, nonce);
     enet_peer_send(peer, static_cast<enet_uint8>(prisonmp::Channel::Control),
                    enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE));
 }
@@ -2887,6 +2944,8 @@ int RunSlowGame(const Options& options, const ENetAddress& address) {
     prisonmp::GameSessionAdapter adapter(runtime, std::move(deps));
     prisonmp::IdleReconnectBackoff reconnect;
     prisonmp::Sha256Digest modSet{};
+    prisonmp::Sha256Digest serverId{};
+    prisonmp::Sha256Digest joinChallenge{};
     ENetPeer* server = enet_host_connect(host, &address, 3, 0);
     bool accepted = false;
     bool modsReported = false;
@@ -2931,7 +2990,7 @@ int RunSlowGame(const Options& options, const ENetAddress& address) {
         }
         prisonmp::SessionRequest request;
         if (accepted && adapter.PollSessionRequest(request)) {
-            request.joinPassword = options.joinPassword;
+            request.joinProof = prisonmp::JoinProof(options.joinPassword, serverId, joinChallenge);
             send(prisonmp::Channel::Control, prisonmp::EncodeSessionRequest(request));
             std::printf("event=session-request-sent transport=%u\n", adapter.Transport());
         }
@@ -2983,6 +3042,8 @@ int RunSlowGame(const Options& options, const ENetAddress& address) {
             prisonmp::Disconnect disconnect;
             if (prisonmp::DecodeHelloAccepted(data, size, hello)) {
                 clientId = hello.clientId;
+                serverId = hello.serverId;
+                joinChallenge = hello.joinChallenge;
             } else if (prisonmp::DecodeModManifestChunk(data, size, mods)) {
                 modSet = mods.setHash;
                 accepted = true;
@@ -3054,18 +3115,62 @@ int RunServerQuery(const Options& options) {
     prisonmp::ServerInfo info;
     uint32_t rtt = 0;
     std::string error;
-    const bool ok = prisonmp::QueryServerInfo(options.host, options.port, 3000, info, rtt, error);
+    const bool ok = prisonmp::QueryServerInfo(options.host, options.port, 3000, info, rtt, error,
+                                              options.queryFirstFormat ? prisonmp::ServerQueryFormat::FirstOnly
+                                                                       : prisonmp::ServerQueryFormat::Any);
     if (ok) {
-        std::printf("event=server-info name=%s players=%u max=%u password=%u server-speed=%u protocol=%u build=%u rtt-ms=%u\n",
+        std::printf("event=server-info name=%s players=%u max=%u password=%u server-speed=%u protocol=%u build=%u release=%s rtt-ms=%u\n",
                     info.name.c_str(), info.players, info.maxPlayers,
                     (info.flags & prisonmp::kServerInfoPassword) ? 1u : 0u,
-                    (info.flags & prisonmp::kServerInfoServerSpeed) ? 1u : 0u, info.protocolVersion, info.buildId, rtt);
+                    (info.flags & prisonmp::kServerInfoServerSpeed) ? 1u : 0u, info.protocolVersion, info.buildId,
+                    info.release.empty() ? "unknown" : info.release.c_str(), rtt);
     } else {
         std::printf("event=server-query-failed reason=%s\n", error.c_str());
     }
     std::fflush(stdout);
     enet_deinitialize();
     return ok ? 0 : 1;
+}
+
+int RunQueryFlood(const Options& options) {
+    if (enet_initialize() != 0) {
+        return 1;
+    }
+    const ENetSocket socket = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    ENetAddress address{};
+    if (socket == ENET_SOCKET_NULL || enet_address_set_host(&address, options.host.c_str()) != 0) {
+        std::printf("error=query-flood-socket\n");
+        enet_deinitialize();
+        return 1;
+    }
+    address.port = options.port;
+    enet_socket_set_option(socket, ENET_SOCKOPT_NONBLOCK, 1);
+    const auto query = prisonmp::EncodeServerStatusQuery(1, 0);
+    uint32_t sent = 0;
+    uint32_t answered = 0;
+    const uint64_t deadline = prisonmp::CurrentTimeMs() + options.queryFloodSeconds * 1000ull;
+    while (prisonmp::CurrentTimeMs() < deadline) {
+        for (int i = 0; i < 20; ++i) {
+            ENetBuffer out;
+            out.data = const_cast<uint8_t*>(query.data());
+            out.dataLength = query.size();
+            sent += enet_socket_send(socket, &address, &out, 1) > 0 ? 1u : 0u;
+        }
+        uint8_t data[512];
+        ENetBuffer in;
+        in.data = data;
+        in.dataLength = sizeof(data);
+        ENetAddress from{};
+        while (enet_socket_receive(socket, &from, &in, 1) > 0) {
+            ++answered;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::printf("event=query-flood-summary sent=%u answered=%u\n", sent, answered);
+    std::fflush(stdout);
+    enet_socket_destroy(socket);
+    enet_deinitialize();
+    return 0;
 }
 
 int RunHeartbeatListener(const Options& options) {
@@ -3101,6 +3206,22 @@ int RunHeartbeatListener(const Options& options) {
         if (received > 0 && prisonmp::DecodeServerHeartbeat(data, static_cast<size_t>(received), protocol, build, token)) {
             std::printf("event=heartbeat from-port=%u protocol=%u build=%u token-set=%u\n", from.port, protocol, build,
                         token != 0 ? 1u : 0u);
+            std::fflush(stdout);
+            std::this_thread::sleep_for(std::chrono::milliseconds(options.checkDelayMs));
+            // As the master checks it: with the heartbeat's token, and once
+            // with another one, which has to stay unanswered.
+            for (const uint64_t asked : {token ^ 1, token}) {
+                const auto query = prisonmp::EncodeServerStatusQuery(asked == token ? 7 : 8, asked);
+                ENetBuffer out;
+                out.data = const_cast<uint8_t*>(query.data());
+                out.dataLength = query.size();
+                enet_socket_send(socket, &from, &out, 1);
+            }
+        } else if (prisonmp::ServerInfo status;
+                   received > 0 && prisonmp::DecodeServerStatus(data, static_cast<size_t>(received), status)) {
+            std::printf("event=server-status from-port=%u challenge=%llu token-set=%u protocol=%u release=%s\n",
+                        from.port, static_cast<unsigned long long>(status.challenge), status.token != 0 ? 1u : 0u,
+                        status.protocolVersion, status.release.c_str());
         } else if (received > 0 && prisonmp::DecodeServerBye(data, static_cast<size_t>(received), token)) {
             std::printf("event=bye from-port=%u token-set=%u\n", from.port, token != 0 ? 1u : 0u);
         } else if (received > 0) {
@@ -3140,7 +3261,10 @@ int main(int argc, char** argv) {
                      "[--soak-events N] [--soak-interval-ms N] [--fuzz-after-ready N] "
                      "[--fuzz-rounds N] [--fuzz-seed N] [--chat TEXT] [--chat-count N] [--chat-invalid] "
                      "[--expect-chat N] [--bind IP] [--squat N [--half-open]] [--reconnect-rounds N] "
-                     "[--join-rounds N] [--slow-game-load-ms N --slow-game-join-ms N]\n";
+                     "[--join-rounds N] [--slow-game-load-ms N --slow-game-join-ms N] "
+                     "[--query | --query-first-format | --query-flood SECONDS] "
+                     "[--listen-heartbeats PORT [--check-delay-ms N]] [--unknown-message TYPE] "
+                     "[--launcher-release R] [--added-field-bytes N] [--stale-join-proof]\n";
         return 1;
     }
     if (options.fuzzRounds != 0) {
@@ -3151,6 +3275,9 @@ int main(int argc, char** argv) {
     }
     if (options.query) {
         return RunServerQuery(options);
+    }
+    if (options.queryFloodSeconds != 0) {
+        return RunQueryFlood(options);
     }
     if (options.listenHeartbeats != 0) {
         return RunHeartbeatListener(options);

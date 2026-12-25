@@ -2,6 +2,7 @@
 
 #include "prisonmp/crypto.h"
 #include "prisonmp/script_value.h"
+#include "prisonmp/version.h"
 
 #include <array>
 #include <cstddef>
@@ -12,7 +13,7 @@
 
 namespace prisonmp {
 
-constexpr uint16_t kProtocolVersion = 13;
+constexpr uint16_t kProtocolVersion = 14;
 constexpr uint32_t kBuildId = 10630057;
 constexpr uint32_t kMagic = 0x504D5031;
 constexpr size_t kMaxPacketBytes = 64 * 1024;
@@ -22,6 +23,12 @@ constexpr size_t kMaxEventNameBytes = 63;
 constexpr size_t kMaxClientNameBytes = 63;
 constexpr size_t kMaxJoinSecretBytes = 64;
 constexpr size_t kMaxServerNameBytes = 63;
+// A PrisonMP release such as 0.2.0 (IsReleaseText).
+constexpr size_t kMaxReleaseBytes = 23;
+// The handshake messages may end in fields a newer release added, which this
+// one skips (docs/protocol.md, Growing without a bump). At most this many
+// bytes of them.
+constexpr size_t kMaxAddedFieldBytes = 1024;
 constexpr size_t kMaxDisconnectMessageBytes = 255;
 constexpr uint16_t kMaxActorId = 8;
 // The stock actor the server uses when it pulls a checkpoint from the
@@ -70,7 +77,7 @@ enum class MessageType : uint8_t {
     CustomEvent = 5,
     Disconnect = 6,
     StockEvent = 7,
-    StockHello = 8,
+    // 8 was StockHello until protocol 13. Do not use it again.
     SessionRequest = 9,
     SessionAccepted = 10,
     SessionEnded = 11,
@@ -131,9 +138,38 @@ enum class StockRole : uint8_t {
     Client = 2,
 };
 
+// How PrisonMP got onto the player's PC. Values a newer release adds read as
+// unknown.
+enum class PackageKind : uint8_t {
+    Unknown = 0,
+    Installer = 1,
+    Zip = 2,
+};
+
+enum class ClientPlatform : uint8_t {
+    Unknown = 0,
+    Windows = 1,
+    Wine = 2,
+};
+
+// The start of every Hello, whatever its protocol version. It never changes,
+// so a server can always tell a game of another version what is wrong.
+struct HelloVersion {
+    uint16_t protocolVersion = 0;
+    uint32_t buildId = 0;
+    // Empty below protocol 14, which did not send it.
+    std::string release;
+};
+
 struct Hello {
     uint16_t protocolVersion = kProtocolVersion;
     uint32_t buildId = kBuildId;
+    // The game proxy's release, and that of the launcher that started the
+    // game; the latter is empty when the game started from Steam.
+    std::string release = kVersion;
+    std::string launcherRelease;
+    PackageKind package = PackageKind::Unknown;
+    ClientPlatform platform = ClientPlatform::Unknown;
     std::string gameSha256 = kExpectedGameSha256;
     std::string clientName;
     uint32_t nonce = 0;
@@ -142,13 +178,16 @@ struct Hello {
 struct HelloAccepted {
     uint16_t protocolVersion = kProtocolVersion;
     uint32_t buildId = kBuildId;
+    std::string release = kVersion;
     uint16_t clientId = 0;
     uint64_t serverTimeMs = 0;
-    uint32_t flags = 0;
     std::string serverName;
     // The server's stable random id; games prove their identity per server
     // with it (access_control.h).
     Sha256Digest serverId{};
+    // Random for every connection. A game answers it with JoinProof instead
+    // of sending the join password (access_control.h).
+    Sha256Digest joinChallenge{};
 };
 
 struct Heartbeat {
@@ -169,11 +208,6 @@ struct CustomEvent {
     uint16_t sourceClientId = 0;
     std::string name;
     std::vector<uint8_t> payload;
-};
-
-struct StockHello {
-    uint16_t actorId = 0;
-    StockRole role = StockRole::Unknown;
 };
 
 struct StockEvent {
@@ -198,8 +232,9 @@ struct SessionRequest {
     uint16_t resourceProtocol = 1;
     Sha256Digest expectedResourceSet{};
     uint64_t reconnectToken = 0;
-    std::string joinPassword;
-    std::string hostKey;
+    // JoinProof of the join password and this connection's challenge; all zero
+    // when the player gave no password.
+    Sha256Digest joinProof{};
     // IdentityProof of the game's key and the server's id; all zero without
     // one. steamId is the claimed SteamID64, 0 when unknown.
     Sha256Digest identityProof{};
@@ -525,6 +560,8 @@ public:
     bool Bytes(std::vector<uint8_t>& value, size_t size);
     bool String(std::string& value, size_t maxSize);
     bool Finish() const;
+    // Finish for a message that may end in fields a newer release added.
+    bool FinishSkippingAdded() const;
 
 private:
     const uint8_t* data_;
@@ -534,6 +571,13 @@ private:
 
 uint64_t CurrentTimeMs();
 uint64_t HashBytes(const uint8_t* data, size_t size);
+// 1 to kMaxReleaseBytes letters, digits, dots, dashes or plus signs, so a
+// release can go into a log line or a page as it is.
+bool IsReleaseText(std::string_view text);
+const char* PackageKindName(PackageKind kind);
+const char* ClientPlatformName(ClientPlatform platform);
+// Reads the fixed start of a Hello of any protocol version.
+bool DecodeHelloVersion(const uint8_t* data, size_t size, HelloVersion& version);
 std::vector<uint8_t> EncodeHello(const Hello& message);
 bool DecodeHello(const uint8_t* data, size_t size, Hello& message);
 std::vector<uint8_t> EncodeHelloAccepted(const HelloAccepted& message);
@@ -546,8 +590,6 @@ std::vector<uint8_t> EncodeCustomEvent(const CustomEvent& message);
 bool DecodeCustomEvent(const uint8_t* data, size_t size, CustomEvent& message);
 std::vector<uint8_t> EncodeDisconnect(const Disconnect& message);
 bool DecodeDisconnect(const uint8_t* data, size_t size, Disconnect& message);
-std::vector<uint8_t> EncodeStockHello(const StockHello& message);
-bool DecodeStockHello(const uint8_t* data, size_t size, StockHello& message);
 std::vector<uint8_t> EncodeStockEvent(const StockEvent& message);
 bool DecodeStockEvent(const uint8_t* data, size_t size, StockEvent& message);
 std::vector<uint8_t> EncodeSessionRequest(const SessionRequest& message);

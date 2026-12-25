@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0
+
+**Everyone has to update.** Games and servers from 0.1.x and 0.2.0 cannot play together, because this release changes the messages between them. Run the new installer over the old version; settings, player identity and a server's prison stay.
+
+Players:
+- When the versions of a player and a server do not match, PrisonMP says which release each of them runs, who has to update and where to get it: in the launcher, which offers to open the download page, and in the game. A game that is refused no longer tries again without a word.
+- The join password no longer goes over the network. The game proves that it knows it, and a recorded answer does not work a second time.
+- The launcher's `--dry-run` changes nothing any more. It used to install PrisonMP into the game folder and only left out starting the game.
+- The game tells the server which PrisonMP release it is, which release the launcher has, whether it came with the installer or the zip, and whether it runs on Windows or Wine. That helps with problem reports.
+
+Server owners:
+- A game from 0.1.x that tries to join is refused, and its player reads in the chat area which version the server runs and where to get it.
+- The log has a `event=client-info` line for every game with its release, and `event=version-refused` for every one that was turned away.
+- Nobody can put a server on hub.prison.mp or take it off by sending packets in its name. Your server only answers the list when it asked to be on it, and the log says `event=master-check` once the list has reached it.
+- A flood of info queries no longer takes a server off the list.
+- The list shows which PrisonMP release a server runs.
+- `server.conf` did not change.
+
+Protocol 14:
+- Hello, HelloAccepted and SessionRequest can carry new fields without breaking older releases of the same protocol. [What may be added, and what needs a new protocol](docs/protocol.md#growing-without-a-bump).
+- The old stock hello message, the unused flags in HelloAccepted and the host key in SessionRequest are gone.
+
 ## 0.1.2
 
 Players:

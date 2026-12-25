@@ -1,5 +1,7 @@
 #include "launcher_core.h"
 
+#include "prisonmp/version.h"
+
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -160,7 +162,8 @@ ProxyAction PlanProxyInstall(const std::string& installedHash, const std::string
 }
 
 std::vector<std::string> GameArguments(const JoinTarget& target, const std::string& password,
-                                       const std::string& playerName, const std::string& steamId) {
+                                       const std::string& playerName, const std::string& steamId,
+                                       const std::string& package) {
     std::vector<std::string> arguments = {"--launched-from-launcher",
                                           "--prisonmp-connect=" + target.host + ":" + std::to_string(target.port)};
     if (!password.empty()) {
@@ -172,7 +175,19 @@ std::vector<std::string> GameArguments(const JoinTarget& target, const std::stri
     if (!steamId.empty()) {
         arguments.push_back("--prisonmp-steamid=" + steamId);
     }
+    arguments.push_back(std::string("--prisonmp-launcher=") + kVersion);
+    if (!package.empty()) {
+        arguments.push_back("--prisonmp-package=" + package);
+    }
     return arguments;
+}
+
+std::string DetectPackage(const std::filesystem::path& dir) {
+    std::error_code error;
+    if (std::filesystem::exists(dir / "unins000.exe", error)) {
+        return "installer";
+    }
+    return std::filesystem::exists(dir / "version.txt", error) ? "zip" : "";
 }
 
 SteamAccount ParseSteamAccount(std::string_view vdf) {

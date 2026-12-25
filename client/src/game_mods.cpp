@@ -683,6 +683,16 @@ void Abandon(const char* reason) {
     g_shared.changed.notify_all();
 }
 
+void StopWaiting(const char* reason) {
+    std::lock_guard<std::mutex> guard(g_shared.lock);
+    if (g_shared.scanned || g_shared.delivery != Delivery::Waiting) {
+        return;
+    }
+    g_shared.delivery = Delivery::Failed;
+    g_shared.error = reason;
+    g_shared.changed.notify_all();
+}
+
 void SetLaunchMode(bool multiplayer) {
     std::lock_guard<std::mutex> guard(g_shared.lock);
     g_shared.launchKnown = true;

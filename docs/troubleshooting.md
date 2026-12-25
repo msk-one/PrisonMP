@@ -50,6 +50,22 @@ After a Steam update PrisonMP stays off and the game plays stock.
 4. If it is the same number, verify the game files in Steam. A changed game
    EXE counts as another build.
 
+## "This server runs PrisonMP ..., you have PrisonMP ..."
+
+You and the server need releases that play together. Everything from 0.1.x
+plays together, and so does everything from 0.2.x, but not one with the other.
+
+- **"Update to join"**: get the
+  [latest installer](https://github.com/msk-one/PrisonMP/releases/latest) and
+  run it over your version, with the game closed. With the zip, unpack the new
+  one over the old folder and run `PrisonMP Launcher.exe` once. If you joined
+  through `install.bat`, run that again too. Your identity and settings stay.
+- **"Its owner has to update it"**: the server is the older one. Pick another
+  on [hub.prison.mp](https://hub.prison.mp), or tell its owner.
+
+A launcher from 0.1.x words it differently: "This server runs a different
+PrisonMP version (protocol 14)". The answer is the same: update.
+
 ## I press Join and nothing happens
 
 1. Run the installer again, then press Join again. That sets up the links.
@@ -76,7 +92,9 @@ then on the game joins that server every time it starts, until you run
 - If the server has no password and your PrisonMP is 0.1.1 or older,
   `install.bat` needs something typed at the password question. Anything
   will do.
-- Everyone needs the same PrisonMP release as the server.
+- If your PrisonMP is 0.1.2 or older and the server is newer, the game stays in
+  its menu and tries again and again. The reason shows at the lower left.
+  [Update PrisonMP](#this-server-runs-prisonmp--you-have-prisonmp-).
 
 ## "The server did not answer"
 
@@ -117,7 +135,10 @@ forward cannot work. Ask the provider for a public address, or play over a
 VPN that puts you all in one network.
 
 A server that friends can reach but that is missing from hub.prison.mp needs
-`public_listing=1` in `server.conf` and a restart. Everything else about
+`public_listing=1` in `server.conf` and a restart. With that set, the
+server's window shows `event=master-check` once the list has reached it. If
+that line does not come within a minute, the port is not reachable from the
+internet. Everything else about
 running a server is in [hosting.md](hosting.md).
 
 ## How do I uninstall it?
