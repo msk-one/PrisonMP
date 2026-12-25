@@ -80,7 +80,9 @@ if ($iscc -and (Test-Path "$nui\prisonmp_nui.exe")) {
     $setup = $Name -replace '^PrisonMP-(.+?)(-windows-x64)?$', 'PrisonMP-Setup-$1'
     $art = Join-Path $root 'out\installer-art'
     & "$root\package\installer\art.ps1" -Out $art
-    & $iscc /Qp "/DVersion=$version" "/DPackage=$stage" "/DNui=$nuiStage" "/DArt=$art" "/O$(Join-Path $root 'out')" "/F$setup" "$root\package\installer\PrisonMP.iss"
+    $samples = Join-Path $root 'out\installer-samples.txt'
+    & "$root\package\installer\samples.ps1" -Package $stage -Out $samples
+    & $iscc /Qp "/DVersion=$version" "/DPackage=$stage" "/DNui=$nuiStage" "/DArt=$art" "/DSamples=$samples" "/O$(Join-Path $root 'out')" "/F$setup" "$root\package\installer\PrisonMP.iss"
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
     Write-Host (Join-Path $root "out\$setup.exe")
 } elseif ($RequireInstaller) {

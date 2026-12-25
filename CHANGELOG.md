@@ -9,6 +9,7 @@ Players:
 - [Reporting a problem](https://github.com/msk-one/PrisonMP/issues/new/choose) takes one box, what happened, and a place to drop the log zip. Suggestions are one box too.
 
 Server owners:
+- A newer installer no longer replaces a sample resource or the default prison you changed. It leaves them as they are and tells you at the end, and still updates the samples you never touched. Uninstalling leaves your changed ones too. It does not matter which version you come from.
 - Hosting is a checkbox on the installer's first page. When it is done, one button sets up your server, or starts it if you already have one.
 
 ## 0.2.0

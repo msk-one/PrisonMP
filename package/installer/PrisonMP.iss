@@ -4,6 +4,7 @@
 ;   Package   the folder that goes into the main zip
 ;   Nui       the prisonmp_nui folder that goes into the -nui.zip
 ;   Art       the folder art.ps1 drew the pictures into
+;   Samples   the list samples.ps1 wrote
 
 #define Site "https://hub.prison.mp"
 ; The mark tells the list that this PrisonMP takes a player name in a join link.
@@ -93,8 +94,10 @@ Source: "{#Package}\scripts\admin-panel.ps1"; DestDir: "{app}\scripts"; Flags: i
 Source: "join-server.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; Components: server
 Source: "{#Package}\server.conf.example"; DestDir: "{app}"; Flags: ignoreversion; Components: server
 Source: "{#Package}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs; Components: server
-Source: "{#Package}\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs; Components: server
-Source: "{#Package}\worlds\*"; DestDir: "{app}\worlds"; Flags: ignoreversion recursesubdirs; Components: server
+; Never over a sample its owner changed.
+Source: "{#Package}\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs; Components: server; Check: MayReplace
+Source: "{#Package}\worlds\*"; DestDir: "{app}\worlds"; Flags: ignoreversion recursesubdirs; Components: server; Check: MayReplace
+Source: "{#Samples}"; DestName: "samples.txt"; Flags: dontcopy
 ; Where the game looks for the page host. The launcher finds it there and
 ; copies nothing.
 Source: "{#Nui}\*"; DestDir: "{localappdata}\PrisonMP\nui"; Flags: ignoreversion recursesubdirs; Components: game
@@ -126,6 +129,7 @@ Filename: "{app}\start-server.bat"; Description: "Set up my server"; WorkingDir:
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\PrisonMP\mod-cache"
 Type: files; Name: "{localappdata}\PrisonMP\launcher.ini"
+Type: files; Name: "{app}\samples.txt"
 
 [Code]
 const
@@ -143,6 +147,7 @@ var
   MainButton, HostMark: TBitmapButton;
   Bar: TPanel;
   SmallPrint: TNewStaticText;
+  Changed, Aside: TStringList;
 
 { High contrast mode turns the dark style off, and then these colors too. }
 procedure Paint(Control: TNewStaticText; Color: TColor);
@@ -374,7 +379,7 @@ begin
     Titles := ['What is yours stays'];
     Texts := ['Your player identity and settings are kept.'];
     if WizardIsComponentSelected('server') then
-      Texts[0] := 'Your player identity and settings are kept, and so are your server''s settings, saves and bans.';
+      Texts[0] := 'Your player identity and settings are kept, and so are your server''s settings, saves, bans and the samples you changed.';
   end;
   WizardForm.AdjustLabelHeight(Head);
   Body.Top := Head.Top + Head.Height + ScaleY(8);
@@ -462,6 +467,104 @@ begin
   Bar.SetBounds(0, 0, 0, Rail.Height);
 end;
 
+{ samples.txt in the install folder has a line "SHA-256 path" for every version of
+  every sample the installers brought here. The one in this installer knows the older
+  releases, which left no such list. }
+procedure ReadSamples(const FileName: String; Known: TStringList);
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  if LoadStringsFromFile(FileName, Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      if Length(Lines[I]) > 65 then
+        Known.Add(Lines[I]);
+end;
+
+{ A resource counts as a whole, so that old and new files never mix in it. }
+function SampleOf(const Path: String): String;
+var
+  Name: String;
+begin
+  Result := Path;
+  if Pos('resources\', Path) <> 1 then
+    Exit;
+  Name := Copy(Path, 11, Length(Path));
+  if Pos('\', Name) > 0 then
+    Result := 'resources\' + Copy(Name, 1, Pos('\', Name) - 1);
+end;
+
+{ Fills Changed with the samples that are not as an installer left them. }
+procedure FindChanged(Known: TStringList);
+var
+  Path, Hash: String;
+  I: Integer;
+begin
+  Changed := TStringList.Create;
+  Changed.Sorted := True;
+  Changed.Duplicates := dupIgnore;
+  for I := 0 to Known.Count - 1 do begin
+    Path := Copy(Known[I], 66, Length(Known[I]));
+    if not FileExists(ExpandConstant('{app}\') + Path) then
+      Continue;
+    try
+      Hash := GetSHA256OfFile(ExpandConstant('{app}\') + Path);
+    except
+      Hash := '';
+    end;
+    if Known.IndexOf(Hash + ' ' + Path) < 0 then
+      Changed.Add(SampleOf(Path));
+  end;
+  Log('Samples their owner changed: ' + Changed.CommaText);
+end;
+
+function NewKnown(): TStringList;
+begin
+  Result := TStringList.Create;
+  Result.Sorted := True;
+  Result.Duplicates := dupIgnore;
+end;
+
+{ Before the first file. The list is saved right away, so an install that stops
+  half way does not make its own files look like changed ones. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Known: TStringList;
+begin
+  if (CurStep <> ssInstall) or not WizardIsComponentSelected('server') then
+    Exit;
+  Known := NewKnown();
+  ReadSamples(ExpandConstant('{app}\samples.txt'), Known);
+  ExtractTemporaryFile('samples.txt');
+  ReadSamples(ExpandConstant('{tmp}\samples.txt'), Known);
+  FindChanged(Known);
+  ForceDirectories(ExpandConstant('{app}'));
+  Known.SaveToFile(ExpandConstant('{app}\samples.txt'));
+end;
+
+function MayReplace(): Boolean;
+begin
+  Result := (Changed = nil) or
+    (Changed.IndexOf(SampleOf(Copy(ExpandConstant(CurrentFilename), Length(ExpandConstant('{app}\')) + 1, 1000))) < 0);
+end;
+
+{ For the finish page: which samples stayed as they were, or nothing. }
+function ChangedNote(): String;
+var
+  I: Integer;
+begin
+  Result := '';
+  if (Changed = nil) or (Changed.Count = 0) then
+    Exit;
+  for I := 0 to Changed.Count - 1 do begin
+    if I > 0 then
+      Result := Result + ', ';
+    Result := Result + ExtractFileName(Changed[I]);
+  end;
+  Result := 'You changed these samples, so they are still yours: ' + Result +
+    '. To get the new ones as well, give yours a name of their own and run the installer again.' + #13#10#13#10;
+end;
+
 procedure BuildFinished();
 var
   Heading, Text, Main: String;
@@ -479,10 +582,10 @@ begin
     FinishWith(1);
     if FileExists(ExpandConstant('{app}\server.conf')) then begin
       Main := 'Start my server';
-      Text := 'Your server is up to date, with its settings and its prison as you left them.' + #13#10#13#10 + Text;
+      Text := 'Your server is up to date, with its settings and its prison as you left them.' + #13#10#13#10 + ChangedNote() + Text;
     end else begin
       Main := 'Set up my server';
-      Text := 'Your server is one question away. Friends outside your home also need UDP port 27150 opened in your router. Troubleshooting in the Start menu shows how.' + #13#10#13#10 + Text;
+      Text := 'Your server is one question away. Friends outside your home also need UDP port 27150 opened in your router. Troubleshooting in the Start menu shows how.' + #13#10#13#10 + ChangedNote() + Text;
     end;
   end;
   WizardForm.FinishedHeadingLabel.Caption := Heading;
@@ -629,11 +732,56 @@ begin
     end;
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+{ What its owner changed steps out of the uninstaller's way and comes back. }
+procedure PutBack();
+var
+  I: Integer;
 begin
-  if CurUninstallStep = usUninstall then
-    RestoreGame()
-  else if (CurUninstallStep = usPostUninstall) and FileExists(ExpandConstant('{app}\server.conf')) then
-    SuppressibleMsgBox('Your server''s settings, saved prison and logs are still in ' + ExpandConstant('{app}') +
-      '. Delete that folder if you no longer need them.', mbInformation, MB_OK, IDOK);
+  for I := 0 to Aside.Count - 1 do
+    RenameFile(Aside[I], ExpandConstant('{app}\') + Changed[I]);
+  Aside.Clear;
+end;
+
+procedure PutAside();
+var
+  Known: TStringList;
+  Path, Other: String;
+  I: Integer;
+begin
+  Known := NewKnown();
+  Aside := TStringList.Create;
+  ReadSamples(ExpandConstant('{app}\samples.txt'), Known);
+  FindChanged(Known);
+  for I := 0 to Changed.Count - 1 do begin
+    Path := ExpandConstant('{app}\') + Changed[I];
+    Other := GenerateUniqueName(ExtractFileDir(Path), '.yours');
+    while not RenameFile(Path, Other) do
+      if SuppressibleMsgBox('A file in ' + Path + ' is still open. Close it, then try again.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then begin
+        PutBack();
+        Abort;
+      end;
+    Aside.Add(Other);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Restored: Boolean;
+begin
+  if CurUninstallStep = usUninstall then begin
+    PutAside();
+    Restored := False;
+    try
+      RestoreGame();
+      Restored := True;
+    finally
+      if not Restored then
+        PutBack();
+    end;
+  end else if CurUninstallStep = usPostUninstall then begin
+    PutBack();
+    if FileExists(ExpandConstant('{app}\server.conf')) or (Changed.Count > 0) then
+      SuppressibleMsgBox('Your server''s own files are still in ' + ExpandConstant('{app}') +
+        ': its settings, prison, logs and what you changed. Delete that folder if you no longer need them.', mbInformation, MB_OK, IDOK);
+  end;
 end;

@@ -30,9 +30,11 @@ panel** in the Start menu, or `admin-panel.bat`, opens the web admin panel
 **My server's folder** in the Start menu opens the folder with
 `server.conf`, the `worlds` and the `resources`:
 `%LOCALAPPDATA%\Programs\PrisonMP`. A newer installer keeps your
-`server.conf`, saves, bans and your own resources and worlds, and replaces
-the samples, so change a copy of a sample under another name. Uninstalling
-leaves your server's own files there.
+`server.conf`, saves, bans and your own resources and worlds. It updates the
+samples, except those you changed: they stay as they are and miss the update,
+so better change a copy under another name. Unpacking a newer zip over the old
+folder replaces every sample. Uninstalling leaves your server's own files
+there, and the samples you changed.
 
 ## Updating
 
