@@ -436,6 +436,33 @@ PRISONMP_TEST(reload_validates_before_stop_and_restores_previous_code_on_failure
     manager.StopAll();
 }
 
+PRISONMP_TEST(reload_stops_started_dependents_if_an_export_closes_the_candidate) {
+    TempDir dir("export-rollback");
+    dir.File("root/base/resource.conf", Conf("base"));
+    dir.File("root/base/server.lua", "prisonmp.export('read', function() return 1 end)");
+    dir.File("root/first/resource.conf", Conf("first", "dependencies=base\n"));
+    dir.File("root/first/server.lua", "prisonmp.log('first is up')");
+    dir.File("root/second/resource.conf", Conf("second", "dependencies=base\n"));
+    dir.File("root/second/server.lua", "assert(exports.base:read() == 1)");
+    ServerConfig config;
+    config.resourceRoot = (dir.path / "root").string();
+    config.resources = {"base", "first", "second"};
+    std::vector<ResourcePackage> packages;
+    std::string error;
+    Check(prisonmp::LoadResourcePackages(config, packages, error));
+    ResourceManager manager(std::move(packages));
+    Logs logs;
+    manager.Attach(ActionsFor(logs));
+    manager.StartAll();
+    dir.File("root/base/server.lua", "prisonmp.export('read', function() while true do end end)");
+    Check(!manager.Reload("base", config, error));
+    Check(error.find("restored") != std::string::npos);
+    for (const auto& name : config.resources) {
+        Check(manager.State(name) == ResourceRunState::Running);
+    }
+    manager.StopAll();
+}
+
 PRISONMP_TEST(reload_can_recover_a_failed_resource_without_losing_its_dependents) {
     TempDir dir("repair");
     dir.File("root/base/resource.conf", Conf("base"));
