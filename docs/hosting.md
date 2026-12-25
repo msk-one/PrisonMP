@@ -155,6 +155,7 @@ so a typo stops the server instead of being ignored.
 | `world` | none | the `.prison` the server owns; a public server needs it ([the world](#the-world)) |
 | `content_mask` | `0` | DLC content a joiner must enable, a 15-bit mask |
 | `failure_conditions` | `0` | `1` keeps the world's own failure conditions; `0` switches them off and brings a failed prison back |
+| `staff_budget_limit` | `1` | `0` lets players hire staff the daily cashflow does not cover yet; the game itself asks for an accountant first. Players need 0.2.1 or later for it |
 | `checkpoint_seconds` | `300` | 0-86400, 0 keeps only console and shutdown checkpoints |
 | `checkpoint_path` | world path plus `.checkpoint` | where checkpoints go |
 | `log_path` | none | server log file |

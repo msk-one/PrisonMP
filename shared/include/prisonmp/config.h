@@ -57,6 +57,9 @@ struct ServerConfig {
     // (false) switches them off and brings a failed prison back; on keeps
     // the world's own setting.
     bool failureConditions = false;
+    // The game's rule that wages may not push the daily cashflow below zero
+    // before the prison has an accountant. false lifts it for every player.
+    bool staffBudgetLimit = true;
     // Checkpoints of the simulator's live world: seconds between them (0
     // keeps only the console and shutdown checkpoints) and the file they go
     // to (empty: the world path plus ".checkpoint"). A checkpoint file that
