@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- Firemen who put out a fire no longer disconnect other players with a synchronisation error. Neither does gang graffiti.
+
 ## 0.2.0
 
 **Everyone has to update.** Games and servers from 0.1.x and 0.2.0 cannot play together, because this release changes the messages between them. Run the new installer over the old version; settings, player identity and a server's prison stay.

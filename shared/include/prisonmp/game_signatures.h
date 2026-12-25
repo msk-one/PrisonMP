@@ -78,6 +78,16 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // its own) keeps the slot count at +4 (int32) and one used flag byte per
     // slot behind the pointer at +0x10.
     {"WorldAddObject", 0x7BAAF0u, "48 89 5C 24 08 48 89 74 24 18 48 89 54 24 10 57 48 83 EC 20 48 8B DA 48 8B F9 48 81 C1 B0 44 00 00 48 8D 54 24 38 41 8B F0 E8 ? ? ? ? 48 8D 53 38 85 F6 78 07 89 43 3C 89 32"},
+    // FirePutOut(fire): marks a fire object for removal and, half of the
+    // time, adds a debris object (type 0xA3) through WorldAddObject with id
+    // -1. A fireman's client update reaches it (0x5A8A40, hose 0x548F80,
+    // call at 0x5495AE) without an authority check.
+    {"FirePutOut", 0x5A7770u, "40 57 48 83 EC 20 C6 41 6C 01 48 8B F9 48 8B 05 ? ? ? ? 48 8D 0D ? ? ? ? FF 50 10 8B D0 0F 57 C9 8B 05 ? ? ? ? 0F 57 C0 F3 48 0F 2A CA F3 48 0F 2A C0 F3 0F 5E C8 0F 2F 0D ? ? ? ?"},
+    // GangGraffitiUpdate(gang system): adds a graffiti object (type 0x229)
+    // for a sector a gang holds, when the world's gang mode (World+0x4644)
+    // is 2 to 4. The client world update reaches it (0x5B2A40, call at
+    // 0x5B38B9) without an authority check.
+    {"GangGraffitiUpdate", 0x5B3C90u, "48 8B C4 57 41 54 41 55 41 56 41 57 48 83 EC 60 48 C7 40 98 FE FF FF FF 48 89 58 08 48 89 68 18 48 89 70 20 0F 29 70 C8 48 8B E9 48 8B 05 ? ? ? ? 4C 8B 90 98 01 00 00 41 8B 82 44 46 00 00"},
     // Manager authority check (manager vtable slot 0x38): true in single
     // player, otherwise only when the local player number is 1.
     {"ManagerIsAuthority", 0x3C3FC0u, "40 53 48 83 EC 20 48 8B 01 48 8B D9 FF 50 40 84 C0 75 08 B0 01 48 83 C4 20 5B C3 48 8B 4B 10 48 8B 01 FF 50 58 83 F8 01 0F 94 C0 48 83 C4 20 5B C3"},
