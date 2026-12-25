@@ -463,6 +463,56 @@ PRISONMP_TEST(reload_can_recover_a_failed_resource_without_losing_its_dependents
     manager.StopAll();
 }
 
+PRISONMP_TEST(developer_mode_waits_for_a_stable_edit_and_retries_only_on_save) {
+    TempDir dir("watch");
+    dir.File("root/notes/resource.conf", Conf("notes"));
+    dir.File("root/notes/server.lua", "prisonmp.log('first')");
+    ServerConfig config;
+    config.resourceRoot = (dir.path / "root").string();
+    config.resources = {"notes"};
+    std::string error;
+    std::vector<ResourcePackage> packages;
+    Check(prisonmp::LoadResourcePackages(config, packages, error));
+    ResourceManager manager(std::move(packages));
+    Logs logs;
+    auto actions = ActionsFor(logs);
+    std::vector<std::string> errors;
+    actions.scriptError = [&](const std::string&, const std::string& text) {
+        if (!text.empty()) {
+            errors.push_back(text);
+        }
+    };
+    manager.Attach(std::move(actions));
+    manager.StartAll();
+    dir.File("root/notes/server.lua", "do not run");
+    manager.PollEdits(config, 1000);
+    manager.PollEdits(config, 2000);
+    Check(errors.empty() && !logs.Has("resource-reloaded"));
+    config.developerMode = true;
+    manager.PollEdits(config, 3000);
+    dir.File("root/notes/server.lua", "prisonmp.log('second')");
+    manager.PollEdits(config, 4000);
+    Check(!logs.Has("second") && errors.empty());
+    manager.PollEdits(config, 5000);
+    Check(logs.Has("second") && errors.empty());
+    dir.File("root/notes/server.lua", "local broken = )");
+    manager.PollEdits(config, 6000);
+    manager.PollEdits(config, 7000);
+    manager.PollEdits(config, 8000);
+    Check(errors.size() == 1 && errors.front().find("notes/server.lua:1") != std::string::npos);
+    Check(manager.State("notes") == ResourceRunState::Running);
+    dir.File("root/notes/server.lua", "prisonmp.log('third')");
+    manager.PollEdits(config, 9000);
+    manager.PollEdits(config, 10000);
+    Check(logs.Has("third"));
+    Check(manager.Stop("notes", error));
+    dir.File("root/notes/server.lua", "prisonmp.log('fourth')");
+    manager.PollEdits(config, 11000);
+    manager.PollEdits(config, 12000);
+    Check(!logs.Has("fourth"));
+    manager.StopAll();
+}
+
 PRISONMP_TEST(resource_starter_refuses_bad_names_and_existing_directories) {
     TempDir dir("new");
     std::string error;

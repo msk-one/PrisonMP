@@ -41,6 +41,7 @@ struct ServerConfig {
     // Opt-in listing on the master server, which reaches this server on its
     // own listen port to check it before listing it.
     bool publicListing = false;
+    bool developerMode = false;
     std::string masterServer = "hub.prison.mp:27160";
     // What one address may do before its players hold sessions, and how long
     // a connection may stay without one. 0 turns a limit off.

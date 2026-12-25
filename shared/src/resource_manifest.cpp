@@ -602,6 +602,18 @@ bool ParseResourceDescriptor(std::string_view text, ResourceDescriptor& out, std
     return true;
 }
 
+std::string ServerEntryDigest(const ServerConfig& config, const ResourcePackage& loaded) {
+    std::error_code ec;
+    const fs::path root = fs::canonical(config.resourceRoot, ec);
+    std::vector<uint8_t> source;
+    std::string error;
+    if (ec || !ReadBoundedFile(root / loaded.name / loaded.serverEntry, kMaxResourceEntryBytes,
+                               loaded.serverEntry, "64 KiB", source, error)) {
+        return {};
+    }
+    return Sha256Hex(source.data(), source.size());
+}
+
 bool ReadServerEdit(const ServerConfig& config, const ResourcePackage& loaded, std::vector<uint8_t>& source,
                     std::string& error) {
     if (!config.configPath.empty()) {

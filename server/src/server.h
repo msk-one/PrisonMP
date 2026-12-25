@@ -449,6 +449,7 @@ private:
     uint64_t handshakesLoggedMs_ = 0;
     SessionRegistry registry_;
     ResourceManager resources_;
+    std::map<std::string, std::string> developerErrors_;
     AccessControl access_;
     BanList bans_;
     Sha256Digest serverId_{};

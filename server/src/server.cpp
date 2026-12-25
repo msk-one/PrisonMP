@@ -622,6 +622,9 @@ int Server::Run() {
     Logf("event=resource-data path=%s", resourceData.string().c_str());
     Logf("event=console-input mode=%s", console_.ModeName());
     resources_.StartAll();
+    if (command_.config.developerMode) {
+        Logf("event=developer-mode detail=watching server Lua; local games see script errors");
+    }
     startedMs_ = started;
     StartAdminWeb();
     uint64_t nextTimeoutCheck = started + 1000;
@@ -678,6 +681,7 @@ int Server::Run() {
         adminWeb_.Poll(now);
         SendWaitingSimulatorEvals(now);
         ExpireSimulatorEvals(now);
+        resources_.PollEdits(command_.config, now);
         resources_.Tick();
     }
     if (world_.Loaded() && HasReadyHost()) {
@@ -3458,6 +3462,22 @@ void Server::Reject(ClientState& client, DisconnectReason reason, const std::str
 void Server::AttachResources() {
     ResourceHostActions actions;
     actions.log = [this](const std::string& line) { Logf("%s", line.c_str()); };
+    if (command_.config.developerMode) {
+        actions.scriptError = [this](const std::string& name, const std::string& error) {
+            if (error.empty()) {
+                developerErrors_.erase(name);
+                return;
+            }
+            std::string text = TruncateUtf8("[Lua] " + error, kMaxChatBytes);
+            if (!ValidChatText(text)) {
+                text = "[Lua] " + name + " failed. See the server log.";
+            }
+            developerErrors_[name] = text;
+            for (const uint16_t actor : ReadyActors()) {
+                SendChatTo(actor, text);
+            }
+        };
+    }
     actions.sendToReadyClients = [this](const ResourceEvent& event) { SendToReadyClients(event); };
     actions.requestGameSpeed = [this](const std::string& resource, int32_t speed) {
         return ApplyResourceSpeed(resource, speed);
@@ -3831,6 +3851,9 @@ void Server::OnSessionBecameReady(uint16_t transportId, uint16_t actorId) {
         Send(it->second, Channel::Control, EncodeScriptEvent(change), true);
     }
     BroadcastPresence(PresenceChange::Ready, actorId, DisconnectReason::None);
+    for (const auto& [name, text] : developerErrors_) {
+        SendChatTo(actorId, text);
+    }
     resources_.OnPlayerReady(actorId);
 }
 

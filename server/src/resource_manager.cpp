@@ -131,7 +131,8 @@ void ResourceManager::Attach(ResourceHostActions actions) {
             return KvpKeys(index, prefix, keys);
         };
         instances_.push_back(Instance{ResourceRunState::Stopped,
-                                      LuaRuntime(ResourceSide::Server, package, std::move(callbacks)), Storage{}});
+                                      LuaRuntime(ResourceSide::Server, package, std::move(callbacks)), Storage{},
+                                      DigestHex(package.serverHash)});
     }
 }
 
@@ -171,6 +172,9 @@ void ResourceManager::Failed(size_t index, const std::string& error, bool notify
     instances_[index].runtime.Stop();
     instances_[index].state = ResourceRunState::Failed;
     Log("event=resource-failed resource=" + packages_[index].name + " error=" + error);
+    if (actions_.scriptError) {
+        actions_.scriptError(packages_[index].name, error);
+    }
     if (notifyClients) {
         SendClientLifecycle(index, ResourceEventKind::Stop);
     }
@@ -279,6 +283,31 @@ bool ResourceManager::Restart(const std::string& name, std::string& error) {
     return true;
 }
 
+void ResourceManager::PollEdits(const ServerConfig& config, uint64_t now) {
+    if (!config.developerMode || now < nextPollMs_) {
+        return;
+    }
+    nextPollMs_ = now + 400;
+    for (size_t i = 0; i < instances_.size(); ++i) {
+        Instance& instance = instances_[i];
+        if (instance.state == ResourceRunState::Stopped) {
+            continue;
+        }
+        const ResourcePackage& package = packages_[i];
+        const std::string digest = ServerEntryDigest(config, package);
+        if (digest != instance.observed) {
+            instance.observed = digest;
+            instance.pending = true;
+        } else if (instance.pending) {
+            instance.pending = false;
+            std::string error;
+            if (!Reload(package.name, config, error)) {
+                Log("event=resource-reload-failed resource=" + package.name + " error=" + error);
+            }
+        }
+    }
+}
+
 bool ResourceManager::Reload(const std::string& name, const ServerConfig& config, std::string& error) {
     size_t index = 0;
     Instance* instance = Find(name, &index);
@@ -289,9 +318,19 @@ bool ResourceManager::Reload(const std::string& name, const ServerConfig& config
     std::vector<uint8_t> source;
     if (!ReadServerEdit(config, packages_[index], source, error)) {
         error += ". Fix the file or restart the server to load the whole set.";
+        if (actions_.scriptError) {
+            actions_.scriptError(name, error);
+        }
         return false;
     }
+    if (config.developerMode) {
+        instance->observed = Sha256Hex(source.data(), source.size());
+        instance->pending = false;
+    }
     if (!instance->runtime.CheckServerSource(source, error)) {
+        if (actions_.scriptError) {
+            actions_.scriptError(name, error);
+        }
         return false;
     }
     const bool wasRunning = instance->state == ResourceRunState::Running;
@@ -320,7 +359,10 @@ bool ResourceManager::Reload(const std::string& name, const ServerConfig& config
     };
     instance->runtime.SwapServerSource(source);
     if (startGroup(error)) {
-        Log("event=resource-reloaded resource=" + name);
+        Log("event=resource-reloaded resource=" + name + " note=replayed player_ready; counters may advance");
+        if (actions_.scriptError) {
+            actions_.scriptError(name, {});
+        }
         return true;
     }
     std::string recovery;

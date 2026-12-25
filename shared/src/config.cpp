@@ -120,6 +120,11 @@ bool ListensOnLoopback(const ServerConfig& config) {
 }
 
 bool ValidatePublicServer(const ServerConfig& config, std::string& error) {
+    if (config.developerMode && (config.listenHost != "127.0.0.1" || config.publicListing ||
+                                 (!config.adminWebHost.empty() && config.adminWebHost != "127.0.0.1"))) {
+        error = "developer_mode needs listen_host=127.0.0.1, public_listing=0 and any admin_web on 127.0.0.1";
+        return false;
+    }
     if (ListensOnLoopback(config)) {
         return true;
     }
@@ -284,6 +289,12 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                         "' (expected observe or enforce)";
                 return false;
             }
+        } else if (key == "developer_mode") {
+            if (value != "0" && value != "1") {
+                error = LinePrefix(lineNumber) + "developer_mode must be 0 or 1";
+                return false;
+            }
+            config.developerMode = value == "1";
         } else if (key == "public_listing") {
             if (value != "0" && value != "1") {
                 error = LinePrefix(lineNumber) + "public_listing must be 0 or 1";
