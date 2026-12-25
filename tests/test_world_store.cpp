@@ -131,7 +131,7 @@ PRISONMP_TEST(world_store_keeps_the_room_speed_beside_the_checkpoint) {
     const std::filesystem::path checkpoint = std::filesystem::temp_directory_path() / "prisonmp_test_speed.checkpoint";
     std::filesystem::path file = checkpoint;
     file += ".speed";
-    prisonmp::ForgetRoomSpeed(checkpoint);
+    std::filesystem::remove(file);
     Check(prisonmp::LoadRoomSpeed(checkpoint).speed == 1);
     Check(prisonmp::SaveRoomSpeed(checkpoint, {0, 1798217000, "the console"}));
     const prisonmp::RoomSpeed paused = prisonmp::LoadRoomSpeed(checkpoint);
@@ -142,8 +142,7 @@ PRISONMP_TEST(world_store_keeps_the_room_speed_beside_the_checkpoint) {
         std::ofstream(file, std::ios::binary | std::ios::trunc) << bad;
         Check(prisonmp::LoadRoomSpeed(checkpoint).speed == 1);
     }
-    prisonmp::ForgetRoomSpeed(checkpoint);
-    Check(!std::filesystem::exists(file));
+    std::filesystem::remove(file);
 }
 
 PRISONMP_TEST(world_store_checkpoint_round_trip_and_boot_preference) {

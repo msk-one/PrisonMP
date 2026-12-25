@@ -119,7 +119,9 @@ PRISONMP_TEST(speed_keeper_lets_joiners_stop_with_the_simulator) {
     keeper.OnChange(10000);
     Check(!keeper.Due(false, 0, 3, 20000));
     Check(!keeper.Due(false, 0, 3, 21400));
-    Check(!keeper.Due(false, 3, 3, 21500));
+    // However long a big prison takes to save.
+    Check(!keeper.Due(false, 0, 3, 28000));
+    Check(!keeper.Due(false, 3, 3, 28500));
     // A difference that nothing ends is put right after a while.
     Check(!keeper.Due(false, 1, 0, 30000));
     Check(!keeper.Due(false, 1, 0, 34999));

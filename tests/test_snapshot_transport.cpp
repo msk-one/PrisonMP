@@ -2363,8 +2363,23 @@ void ScenarioPausedRoom() {
     WriteSimulatorBlock(worldDir / "c.block", 4700);
     const std::string config = "sync_check_seconds=0\nworld=" + worldPath.string() +
                                "\ncheckpoint_seconds=0\ncheckpoint_path=" + (worldDir / "paused.checkpoint").string() + "\n";
+    // Paused before anyone played: no checkpoint yet, and still paused after a
+    // restart. Then back to normal for the players.
+    ServerGuard first;
+    StartRunningServer(first, "paused-before-play", 8, {}, config);
+    SendConsoleLine(first, "speed 0");
+    ExpectServerLog(first, "event=server-speed speed=0 by=console", 5000);
+    SendConsoleLine(first, "quit");
+    ExpectServerLog(first, "event=server-stopped", 10000);
+    StopServer(first);
+
     ServerGuard server;
     StartRunningServer(server, "paused-room", 8, {}, config);
+    ExpectServerLog(server, "event=world source=file", 5000);
+    SendConsoleLine(server, "status");
+    ExpectServerLog(server, "speed=0 paused since 20", 5000);
+    SendConsoleLine(server, "speed 1");
+    ExpectServerLog(server, "event=server-speed speed=1 by=console", 5000);
 
     std::filesystem::path aOut;
     prisonmp::test::ChildProcess a =
@@ -2404,6 +2419,7 @@ void ScenarioPausedRoom() {
     StopServer(server);
 
     const std::string& log = server.output;
+    Check(prisonmp::test::CountOccurrences(log, "speed=0 paused since 20") == 2); // once from the start, once live
     RequireContains(log, "event=older-game-refused transport=", "server");
     RequireContains(log, "The game on this server is paused, which your PrisonMP cannot follow.", "server");
     RequireContains(log, "text=The game is paused. An admin can resume it.", "server");

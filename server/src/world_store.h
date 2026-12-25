@@ -63,7 +63,6 @@ struct RoomSpeed {
 };
 bool SaveRoomSpeed(const std::filesystem::path& checkpoint, const RoomSpeed& room);
 RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint);
-void ForgetRoomSpeed(const std::filesystem::path& checkpoint);
 
 // Writes the world as a .prison file through a temporary file and a rename.
 bool SaveServerWorld(const ServerWorld& world, const std::filesystem::path& path, size_t& skippedData,

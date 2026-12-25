@@ -54,9 +54,10 @@ private:
 
 // Says when a game's own speed has to be put back to the room's. The
 // simulator's at once: its game ends its own pauses after some events. A
-// joiner's game takes its speed from the simulator's stock updates, which also
-// stop it while the simulator writes a save, so only a difference that lasts
-// is one those updates will not end.
+// joiner's game takes its speed from the simulator's stock updates, so only a
+// difference that lasts is one those updates will not end. They also stop it
+// for as long as the simulator writes a save, and start it again after, so a
+// joiner that stands still is left alone.
 constexpr uint64_t kSpeedCorrectEveryMs = 1000;
 constexpr uint64_t kJoinerSpeedPatienceMs = 5000;
 

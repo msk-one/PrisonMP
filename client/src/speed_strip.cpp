@@ -61,7 +61,7 @@ bool SpeedKeeper::Due(bool simulator, int32_t observed, int32_t expected, uint64
     if (nowMs - changedAtMs_ < kSpeedCorrectEveryMs) {
         return false;
     }
-    return simulator || nowMs - differsSinceMs_ >= kJoinerSpeedPatienceMs;
+    return simulator || (observed != 0 && nowMs - differsSinceMs_ >= kJoinerSpeedPatienceMs);
 }
 
 } // namespace prisonmp

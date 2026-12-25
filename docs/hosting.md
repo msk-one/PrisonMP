@@ -75,7 +75,7 @@ If your own game joins through `install.bat`, run it again after a switch.
   otherwise; the previous one is kept as `.prev`. The game speed is kept
   beside it as `.speed`.
 - At start a readable checkpoint wins over `world=`. To start over from
-  the world file, delete the checkpoint.
+  the world file, delete the checkpoint. The game speed stays what it was.
 - The game's failure conditions are off in the prison the server serves,
   whatever the save says, so a riot, deaths or bankruptcy cannot end it.
   A world or checkpoint that has already failed starts playable again: the

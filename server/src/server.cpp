@@ -506,11 +506,8 @@ Server::Server(ServerCommandLine command, std::vector<ResourcePackage> packages,
     }
     modIndex_ = IndexModFiles(command_.config.modRoot, mods_);
     checkpointPath_ = CheckpointPathFor(command_.config);
-    if (world_.source == "checkpoint") {
+    if (world_.Loaded()) {
         roomSpeed_ = LoadRoomSpeed(checkpointPath_);
-    } else if (!checkpointPath_.empty()) {
-        // A world started over starts at normal speed.
-        ForgetRoomSpeed(checkpointPath_);
     }
     // The log grows across starts; each start begins with this line, so the
     // run before a crash or restart is still there to read.

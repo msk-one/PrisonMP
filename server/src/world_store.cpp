@@ -248,11 +248,6 @@ RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint) {
     return room;
 }
 
-void ForgetRoomSpeed(const std::filesystem::path& checkpoint) {
-    std::error_code ec;
-    std::filesystem::remove(RoomSpeedPath(checkpoint), ec);
-}
-
 bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, std::string& error) {
     if (!world.Loaded()) {
         error = "no world loaded";
