@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The [resource API](docs/resource-api.md#compatibility) explains what
+  stays compatible across updates and how we retire old calls.
+
 - Try server Lua against simulated players without running a game or opening
   a port: `prisonmp_server --try-resource hello --players 2 --chat /visits`.
 

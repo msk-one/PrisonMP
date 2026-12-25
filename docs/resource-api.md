@@ -5,6 +5,35 @@ listen to, by side. The list is checked against the runtime's registry by a
 unit test, so a function missing here fails the build's tests. Start with
 [resource-guide.md](resource-guide.md) for a walkthrough.
 
+## Compatibility
+
+If your resource works on one patch release, it should keep working on
+the next patch in that line. For example, a resource written for 0.2.0
+should not need a rewrite for 0.2.1. The reverse is not guaranteed:
+new functions and events can appear in a patch. Tell server owners the
+oldest PrisonMP release you tested.
+
+This covers documented Lua functions, their sides, arguments and results,
+built-in events, `resource.conf`, saved keys and the page message and
+callback interface. It does not cover log wording, internal messages,
+undocumented behavior or game internals reached through an eval.
+
+When we replace a documented API, we mark it deprecated here and in
+the release notes, show the replacement and name the earliest release
+that can remove it. The old form stays available through the rest of
+that minor line. While PrisonMP is 0.x, a new minor line can make breaking
+changes. Check its release notes for migration steps before upgrading.
+If a security issue or a risk to saved data forces an earlier break,
+we call it out in the release notes with what to change.
+
+Three numbers mean different things:
+
+- `manifest_version` selects the format of `resource.conf`. Keep it at `1`.
+- `version` is **your resource's** release number, not the PrisonMP
+  version. Raise it when you publish a new version of your resource.
+- A network protocol change can require players and server owners to
+  update together even when no Lua code needs changing.
+
 ## Basics
 
 - **Values.** Events, state, exports and storage carry nil, booleans,
