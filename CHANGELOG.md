@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- Removed from a server, or cut off from it, the game now says why in a panel that stays until you answer it, with **Rejoin** and **Quit game**. It no longer shows "Failed to join game" for a session you were already in.
+- While a server restarts, a panel says the game joins again by itself, and it waits fifteen minutes instead of five.
+
 ## 0.2.0
 
 **Everyone has to update.** Games and servers from 0.1.x and 0.2.0 cannot play together, because this release changes the messages between them. Run the new installer over the old version; settings, player identity and a server's prison stay.

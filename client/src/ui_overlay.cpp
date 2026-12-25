@@ -464,6 +464,12 @@ void UiOverlay::SetPaused(bool paused) {
     g_paused = paused;
 }
 
+void UiOverlay::CloseGame() {
+    if (const HWND game = g_gameWindow.load()) {
+        PostMessageW(game, WM_CLOSE, 0, 0);
+    }
+}
+
 void UiOverlay::Stop() {
     if (!g_running.exchange(false)) {
         return;

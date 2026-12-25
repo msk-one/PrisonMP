@@ -1,0 +1,73 @@
+#include "connection_notice.h"
+#include "test_support.h"
+
+#include <string>
+#include <vector>
+
+using prisonmp::ConnectionPanel;
+using prisonmp::ConnectionState;
+using prisonmp::ConnectionStatus;
+using prisonmp::DisconnectReason;
+using prisonmp::UiPanel;
+
+namespace {
+
+std::string AllText(const UiPanel& panel) {
+    std::string text = panel.title;
+    for (const std::string& line : panel.lines) {
+        text += " " + line;
+    }
+    return text;
+}
+
+bool Says(const UiPanel& panel, const std::string& words) {
+    return AllText(panel).find(words) != std::string::npos;
+}
+
+} // namespace
+
+PRISONMP_TEST(connection_notice_kick_says_why_and_offers_both_ways) {
+    const UiPanel panel = ConnectionPanel({ConnectionState::Stopped, DisconnectReason::Kicked, true},
+                                          "kicked: stop digging");
+    Check(panel.title == "You were removed from the server");
+    Check(Says(panel, "Reason: stop digging"));
+    Check(!Says(panel, "join"));
+    Check(panel.buttons.size() == 2);
+    Check(panel.buttons[0].id == prisonmp::kRejoinButton && panel.buttons[1].id == prisonmp::kQuitButton);
+}
+
+PRISONMP_TEST(connection_notice_ban_offers_no_rejoin) {
+    const UiPanel panel = ConnectionPanel({ConnectionState::Stopped, DisconnectReason::Banned, false}, "banned: ");
+    Check(Says(panel, "No reason was given."));
+    Check(panel.buttons.size() == 1 && panel.buttons[0].id == prisonmp::kQuitButton);
+}
+
+PRISONMP_TEST(connection_notice_restart_says_not_to_close_the_game) {
+    const UiPanel panel =
+        ConnectionPanel({ConnectionState::Reconnecting, DisconnectReason::ServerShutdown, false}, "server shutdown");
+    Check(panel.title == "The server is restarting or has stopped");
+    Check(Says(panel, "No need to close it."));
+    Check(Says(panel, "15 minutes"));
+    Check(panel.buttons.size() == 1 && panel.buttons[0].id == prisonmp::kQuitButton);
+}
+
+PRISONMP_TEST(connection_notice_hides_the_protocol_words) {
+    const UiPanel panel = ConnectionPanel({ConnectionState::Stopped, DisconnectReason::PermissionDenied, true},
+                                          "stock rpc not allowed for joiners");
+    Check(!Says(panel, "rpc"));
+    Check(!Says(panel, "permission-denied"));
+}
+
+PRISONMP_TEST(connection_notice_wraps_long_reasons) {
+    const std::vector<std::string> lines = prisonmp::WrapText("one two three four five", 9, 6);
+    Check(lines.size() == 3);
+    Check(lines[0] == "one two" && lines[1] == "three" && lines[2] == "four five");
+
+    const std::vector<std::string> cut = prisonmp::WrapText(std::string(500, 'a'), 60, 6);
+    Check(cut.size() == 6);
+    Check(cut.back().size() == 60 && cut.back().substr(57) == "...");
+
+    // Never inside a UTF-8 character.
+    const std::vector<std::string> accented = prisonmp::WrapText("\xC5\x82\xC5\x82\xC5\x82", 3, 6);
+    Check(accented.size() == 3 && accented[0] == "\xC5\x82");
+}

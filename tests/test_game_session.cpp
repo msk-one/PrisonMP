@@ -2469,8 +2469,8 @@ PRISONMP_TEST(game_session_refused_rejoin_retries_with_backoff) {
     }
 }
 
-// Reasons that need the player or the operator fail at once, in the room or
-// not.
+// Reasons that need the player or the operator are not retried. A game in the
+// room keeps its world, shows no stock popup and waits for its player.
 PRISONMP_TEST(game_session_final_reasons_never_rejoin) {
     for (const DisconnectReason reason :
          {DisconnectReason::Kicked, DisconnectReason::Banned, DisconnectReason::AuthFailed,
@@ -2481,15 +2481,20 @@ PRISONMP_TEST(game_session_final_reasons_never_rejoin) {
         fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, reason));
         Check(fixture.adapter->Phase() == SessionPhase::Idle);
         Check(!fixture.adapter->Rejoining());
-        Check(fixture.calls.resetCalls == 1);
-        Check(fixture.calls.roomResults.size() == 2);
-        Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(reason));
+        Check(fixture.calls.resetCalls == 0);
+        Check(fixture.calls.releaseCalls == 1);
+        Check(fixture.calls.roomResults.size() == 1);
+        Check(fixture.runtime.Identity().sessionId == 0);
+        const prisonmp::ConnectionStatus status = fixture.adapter->Status();
+        Check(status.state == prisonmp::ConnectionState::Stopped);
+        Check(status.reason == reason);
+        Check(status.canRejoin == (reason != DisconnectReason::Banned));
         Check(!fixture.adapter->PollRejoin(60000));
     }
 }
 
-// The server stays away: the game gives up five minutes after the session
-// ended and only then shows the failure, with the reason that ended it.
+// The server stays away: the game gives up a whole window after the session
+// ended and only then stops, with the reason that ended it.
 PRISONMP_TEST(game_session_rejoin_gives_up_after_its_window) {
     AdapterFixture fixture;
     JoinAndLoad(fixture);
@@ -2504,9 +2509,11 @@ PRISONMP_TEST(game_session_rejoin_gives_up_after_its_window) {
 
     Check(fixture.adapter->Phase() == SessionPhase::Idle);
     Check(!fixture.adapter->Rejoining());
-    Check(fixture.calls.resetCalls == 1);
-    Check(fixture.calls.roomResults.size() == 2);
-    Check(std::get<1>(fixture.calls.roomResults[1]) == static_cast<int32_t>(DisconnectReason::ServerShutdown));
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(fixture.adapter->Status().state == prisonmp::ConnectionState::Stopped);
+    Check(fixture.adapter->Status().reason == DisconnectReason::ServerShutdown);
+    Check(fixture.adapter->Status().canRejoin);
     Check(!fixture.adapter->PollRejoin(10000 + prisonmp::kRejoinWindowMs));
 }
 
@@ -2525,8 +2532,84 @@ PRISONMP_TEST(game_session_rejoin_attempt_past_the_window_is_the_last) {
     fixture.adapter->OnSessionRejected(DisconnectReason::ServerFull);
     Check(fixture.adapter->Phase() == SessionPhase::Idle);
     Check(!fixture.adapter->Rejoining());
-    Check(fixture.calls.resetCalls == 1);
-    Check(std::get<1>(fixture.calls.roomResults.back()) == static_cast<int32_t>(DisconnectReason::ServerFull));
+    Check(fixture.calls.resetCalls == 0);
+    Check(fixture.adapter->Status().state == prisonmp::ConnectionState::Stopped);
+    Check(fixture.adapter->Status().reason == DisconnectReason::ServerFull);
+}
+
+// The restart msk promised needs no exit: five and a half minutes away is
+// well inside the wait.
+PRISONMP_TEST(game_session_rejoin_outlasts_a_restart_of_several_minutes) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::ServerShutdown));
+    Check(!fixture.adapter->Tick(1000));
+    Check(!fixture.adapter->Tick(1000 + 10 * 60 * 1000));
+    Check(fixture.adapter->Status().state == prisonmp::ConnectionState::Reconnecting);
+    Check(fixture.adapter->Status().reason == DisconnectReason::ServerShutdown);
+}
+
+// The player of a stopped game asks to rejoin: one managed join, as after a
+// restart. Kicked again, the game stops again instead of showing the popup.
+PRISONMP_TEST(game_session_player_rejoins_from_a_kick) {
+    AdapterFixture fixture;
+    JoinAndLoad(fixture);
+    Check(!fixture.adapter->RequestRejoin());
+    fixture.adapter->OnSessionEnded(OwnSessionEnded(fixture, DisconnectReason::Kicked));
+    Check(fixture.adapter->RequestRejoin());
+    Check(!fixture.adapter->RequestRejoin());
+    Check(fixture.adapter->Status().state == prisonmp::ConnectionState::Reconnecting);
+    Check(!fixture.adapter->PollRejoin(5000));
+    Check(fixture.adapter->PollRejoin(6000));
+    fixture.adapter->OnBeginManagedJoin();
+    SessionRequest request;
+    Check(fixture.adapter->PollSessionRequest(request));
+    Check(request.reconnectToken == 0);
+
+    fixture.adapter->OnSessionRejected(DisconnectReason::Kicked);
+    Check(fixture.adapter->Status().state == prisonmp::ConnectionState::Stopped);
+    Check(fixture.calls.roomResults.size() == 1);
+    Check(fixture.calls.resetCalls == 0);
+
+    Check(fixture.adapter->RequestRejoin());
+    Check(!fixture.adapter->PollRejoin(8000));
+    Check(fixture.adapter->PollRejoin(9000));
+    fixture.adapter->OnBeginManagedJoin();
+    ControlMessage accepted = AcceptedNotice(StockRole::Client, kNonce2, 3, kToken);
+    accepted.sessionId = kSession2;
+    fixture.adapter->OnSessionAccepted(accepted);
+    fixture.adapter->OnJoinerWorldLoaded();
+    Check(fixture.adapter->Status().state == prisonmp::ConnectionState::Ok);
+}
+
+PRISONMP_TEST(game_session_banned_and_left_games_do_not_rejoin) {
+    AdapterFixture banned;
+    JoinAndLoad(banned);
+    banned.adapter->OnSessionEnded(OwnSessionEnded(banned, DisconnectReason::Banned));
+    Check(!banned.adapter->RequestRejoin());
+
+    AdapterFixture left;
+    JoinAndLoad(left);
+    left.adapter->OnSessionEnded(OwnSessionEnded(left, DisconnectReason::Kicked));
+    Check(left.adapter->OnUserLeave(StockLeaveSource::MapClose));
+    Check(left.adapter->Status().state == prisonmp::ConnectionState::Ok);
+    Check(!left.adapter->RequestRejoin());
+}
+
+// A dropped link shows as reconnecting while the token reclaim runs; a
+// handover does not.
+PRISONMP_TEST(game_session_status_shows_a_reclaim_but_not_a_handover) {
+    AdapterFixture dropped;
+    JoinAndLoad(dropped);
+    dropped.adapter->OnTransportDropped();
+    Check(dropped.adapter->Status().state == prisonmp::ConnectionState::Reconnecting);
+    Check(dropped.adapter->PollReconnectTransport(1000));
+    Check(dropped.adapter->Status().state == prisonmp::ConnectionState::Reconnecting);
+
+    AdapterFixture handover;
+    JoinAndLoad(handover);
+    handover.adapter->OnSessionEnded(OwnSessionEnded(handover, DisconnectReason::SimulatorChanged));
+    Check(handover.adapter->Status().state == prisonmp::ConnectionState::Ok);
 }
 
 // A timeout control that was queued for an awaiting request must not end a

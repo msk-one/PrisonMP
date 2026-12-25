@@ -54,6 +54,7 @@
 #include "prisonmp/stock_save.h"
 #include "prisonmp/version.h"
 #include "prisonmp/version_notice.h"
+#include "connection_notice.h"
 #include "prisonmp/world_directory.h"
 
 // Compile-time half of the wiring/signature regression gate (the unit test
@@ -196,6 +197,7 @@ prisonmp::Sha256Digest g_joinChallenge{};
 // game's failure popup for a kick, a ban or another version.
 std::mutex g_serverMessageLock;
 std::string g_serverMessage;
+prisonmp::DisconnectReason g_serverMessageReason = prisonmp::DisconnectReason::None;
 // The server runs another version (RefusesVersion): the game says so once and
 // does not connect again.
 std::atomic<bool> g_versionRefused{false};
@@ -1979,11 +1981,14 @@ void ApplyServerResourceSpeed(int32_t speed) {
 prisonmp::UiModel g_uiModel;
 std::mutex g_uiLock;
 std::vector<prisonmp::UiHit> g_uiClicks;
+// Clicks on the proxy's own panel, which no resource hears of.
+std::vector<prisonmp::UiHit> g_ownUiClicks;
 
 void QueueUiClick(const prisonmp::UiHit& hit) {
     std::lock_guard<std::mutex> guard(g_uiLock);
-    if (g_uiClicks.size() < 16) {
-        g_uiClicks.push_back(hit);
+    std::vector<prisonmp::UiHit>& clicks = hit.resource == prisonmp::kOwnUiResource ? g_ownUiClicks : g_uiClicks;
+    if (clicks.size() < 16) {
+        clicks.push_back(hit);
     }
 }
 
@@ -2573,6 +2578,68 @@ void DriveVersionRefusal() {
     }
 }
 
+// The panel over the server's prison while the game is not connected to it
+// the way it was, and its buttons (network thread).
+void DriveConnectionPanel() {
+    static prisonmp::ConnectionStatus shown;
+    if (!g_adapter) {
+        return;
+    }
+    std::vector<prisonmp::UiHit> clicks;
+    {
+        std::lock_guard<std::mutex> guard(g_uiLock);
+        clicks.swap(g_ownUiClicks);
+    }
+    for (const prisonmp::UiHit& hit : clicks) {
+        if (hit.button == prisonmp::kRejoinButton && g_adapter->RequestRejoin()) {
+            Postf("event=rejoin-requested");
+        } else if (hit.button == prisonmp::kQuitButton) {
+            Postf("event=quit-requested");
+            prisonmp::UiOverlay::CloseGame();
+        }
+    }
+    prisonmp::ConnectionStatus status = g_adapter->Status();
+    if (status.state == prisonmp::ConnectionState::Stopped && g_versionRefused.load()) {
+        status.reason = prisonmp::DisconnectReason::ProtocolMismatch;
+        status.canRejoin = false;
+    }
+    if (status.state == shown.state && status.reason == shown.reason && status.canRejoin == shown.canRejoin) {
+        return;
+    }
+    shown = status;
+    Postf("event=connection-panel state=%u reason=%u rejoin=%d", static_cast<unsigned>(status.state),
+          static_cast<unsigned>(status.reason), status.canRejoin ? 1 : 0);
+    if (status.state == prisonmp::ConnectionState::Ok) {
+        {
+            std::lock_guard<std::mutex> guard(g_uiLock);
+            g_uiModel.RemovePanel(prisonmp::kOwnUiResource, prisonmp::kConnectionPanelId);
+        }
+        UiChanged();
+        return;
+    }
+    std::string message;
+    {
+        std::lock_guard<std::mutex> lock(g_serverMessageLock);
+        if (g_serverMessageReason == status.reason || g_versionRefused.load()) {
+            message = g_serverMessage;
+        }
+    }
+    const prisonmp::UiPanel panel = prisonmp::ConnectionPanel(status, message);
+    const std::string title = panel.title;
+    {
+        std::lock_guard<std::mutex> guard(g_uiLock);
+        g_uiModel.SetOwnPanel(panel);
+    }
+    UiChanged();
+    if (status.state == prisonmp::ConnectionState::Stopped) {
+        // The server's resources ended with the session, their panels too.
+        g_resources = prisonmp::ResourceReceiver{};
+        g_resourceReadySent = false;
+        g_resourceHost.Reset();
+        ShowChatNotice(title.c_str());
+    }
+}
+
 void HandleStandaloneReceive(const ENetEvent& event) {
     const uint64_t roomEpoch = RoomEpoch();
     const auto type = static_cast<prisonmp::MessageType>(event.packet->data[0]);
@@ -2843,6 +2910,7 @@ void HandleStandaloneReceive(const ENetEvent& event) {
             {
                 std::lock_guard<std::mutex> lock(g_serverMessageLock);
                 g_serverMessage = disconnect.message;
+                g_serverMessageReason = disconnect.reason;
             }
             const auto phase = g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle;
             if (prisonmp::RefusesVersion(disconnect.reason, g_enetAccepted.load())) {
@@ -3045,6 +3113,7 @@ void RunEnetClient() {
         }
         const uint64_t now = prisonmp::CurrentTimeMs();
         DriveVersionRefusal();
+        DriveConnectionPanel();
         const bool mayConnect = !server && g_adapter && !g_versionRefused.load();
         if (mayConnect && g_adapter->PollReconnectTransport(now)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
@@ -3277,7 +3346,8 @@ void WireAdapterDependencies() {
         }
         prisonmp::StockRoomResult result;
         result.status = status;
-        result.message = message;
+        result.message = status == 0 ? message
+                                     : prisonmp::FailureSentence(static_cast<prisonmp::DisconnectReason>(status));
         if (status == static_cast<int32_t>(prisonmp::DisconnectReason::Kicked) ||
             status == static_cast<int32_t>(prisonmp::DisconnectReason::Banned) || g_versionRefused.load()) {
             std::lock_guard<std::mutex> lock(g_serverMessageLock);

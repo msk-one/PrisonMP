@@ -106,6 +106,16 @@ The server is off, or something between you and it blocks UDP.
   works, the problem is on the host's side.
 - If none works, a firewall or VPN on your PC or network may block UDP.
 
+## I was removed, or lost the server
+
+The panel over the prison says what happened.
+
+- **The server is restarting** or **Lost the connection**: leave the game
+  open. It joins again by itself and keeps trying for fifteen minutes.
+- Removed or kicked, or the wait ran out: press **Rejoin**. There is no need
+  to close the game or press Join on the website again.
+- Banned, or the server runs another version: only **Quit game** is offered.
+
 ## I host, and friends cannot join
 
 Work from the inside out:
