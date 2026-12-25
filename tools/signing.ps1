@@ -49,6 +49,8 @@ if ($Action -eq 'collect') {
         $why = 'package.ps1 did not stop'
         try { & "$PSScriptRoot\package.ps1" -Name $Name -RequireNui -RequireInstaller -UninstallerDir $uninstaller } catch { $why = "$_" }
         if (-not (Get-ChildItem -LiteralPath $uninstaller -Filter 'uninst-*.e32')) { throw "no uninstaller to sign: $why" }
+        # The expected failure must not become this step's exit code.
+        $global:LASTEXITCODE = 0
     }
     New-Item -ItemType Directory -Force -Path $unsigned | Out-Null
     $files = Get-Files
