@@ -3,9 +3,9 @@
 # the installer: out/PrisonMP-Setup-v0.1.2.exe for the name below. Run from the
 # repository root after cmake --build build --config Release.
 #   tools/package.ps1 [-Name PrisonMP-v0.1.2-windows-x64] [-RequireNui] [-RequireInstaller]
-# -UninstallerDir holds the uninstaller signed on its own (tools/signing.ps1).
 # They hold only listed files: tracked repository files and the build outputs
 # named below, never what a run left behind (logs, saved state).
+# -UninstallerDir holds the uninstaller signed on its own (tools/signing.ps1).
 param([string]$Name, [switch]$RequireNui, [switch]$RequireInstaller, [string]$UninstallerDir)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
