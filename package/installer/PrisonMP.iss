@@ -293,7 +293,7 @@ procedure AddSmallPrint();
 begin
   SmallPrint := TNewStaticText.Create(WizardForm);
   SmallPrint.Parent := WizardForm;
-  SmallPrint.Caption := 'Made by players. Not affiliated with Introversion Software or Paradox Interactive.';
+  SmallPrint.Caption := 'Not affiliated with Introversion Software or Paradox Interactive.';
   SmallPrint.Left := ScaleX(12);
   SmallPrint.Top := WizardForm.NextButton.Top + (WizardForm.NextButton.Height - SmallPrint.Height) div 2;
   Paint(SmallPrint, Muted);
@@ -561,8 +561,8 @@ begin
       Result := Result + ', ';
     Result := Result + ExtractFileName(Changed[I]);
   end;
-  Result := 'You changed these samples, so they are still yours: ' + Result +
-    '. To get the new ones as well, give yours a name of their own and run the installer again.' + #13#10#13#10;
+  Result := 'Samples you changed were left alone: ' + Result +
+    '. To get a new one as well, rename yours and run the installer again.' + #13#10#13#10;
 end;
 
 procedure BuildFinished();
