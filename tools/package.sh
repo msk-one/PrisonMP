@@ -17,7 +17,7 @@ if [ -n "$proxy" ]; then
     install -m 644 "$proxy" "$stage/proxy/pops_api.dll"
 fi
 cp -R "$root/resources/world_rules" "$stage/resources/"
-cp -R "$root/resource-kit" "$stage/"
+cp -R "$root/resources/resource-kit" "$stage/resources/"
 cp -R "$root/worlds" "$stage/"
 install -m 644 "$root/server.conf.example" "$root/LICENSE" "$root/NOTICE" "$root/THIRD_PARTY_NOTICES.md" "$stage/"
 install -m 644 "$root/package/linux/README.txt" "$stage/"

@@ -16,10 +16,12 @@ That makes `resources/night_shift` and leaves `server.conf` alone. On Linux
 use `./bin/prisonmp_server --new-resource night_shift`. Pick a new name:
 start with a lowercase letter, use `a-z`, `0-9` and `_`, up to 29 characters
 so `hi_` and the name fit in a command. The starter refuses an existing
-folder. **Keep your work under its own name.** Installing Play and host
-again or replacing files with a newer zip overwrites edits to the shipped
-samples and `resource-kit`. Neither removes a separate resource folder
-whose name does not clash with a shipped one.
+folder. **Keep your work under its own name.** Replacing files with a
+newer zip overwrites edits to the samples and `resource-kit`. The 0.2.0
+installer also replaces sample files when you install Play and host again.
+See [hosting.md](hosting.md) for the installer update rules. Neither
+removes a separate resource folder whose name does not clash with a
+shipped one.
 
 Save this as `dev.conf` next to `server.conf.example`:
 
@@ -58,7 +60,7 @@ With Lua Language Server (LuaLS), open `resources/night_shift` as the
 workspace, not just `server.lua`. Type `prisonmp.` and hover a function
 for its arguments, side and permissions. Both sides appear in the same
 list. The starter's `.luarc.json` selects Lua 5.4 and points to
-`../../resource-kit/editor`. Copy that file into an existing resource
+`../resource-kit/editor`. Copy that file into an existing resource
 to get the same help, or add the library path to `workspace.library` in
 your own settings. Adjust the path if you moved the folder. The definitions
 are for the editor only. Never load them in a script.

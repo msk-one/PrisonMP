@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Force -Path "$stage\bin", "$stage\proxy", "$stage\
 Copy-Item "$root\build\bin\Release\prisonmp_server.exe" "$stage\bin\"
 Copy-Item "$root\build\bin\Release\pops_api.dll" "$stage\proxy\"
 Copy-Item "$root\build\bin\Release\prisonmp_launcher.exe" "$stage\PrisonMP Launcher.exe"
-foreach ($resource in 'hello', 'world_rules', 'quiet_shift', 'warden_duel', 'warden_tablet') {
+foreach ($resource in 'hello', 'world_rules', 'quiet_shift', 'warden_duel', 'warden_tablet', 'resource-kit') {
     Copy-Tracked "resources/$resource" "$stage\resources\$resource"
 }
 New-Item -ItemType Directory -Force -Path "$stage\docs" | Out-Null
@@ -36,7 +36,6 @@ foreach ($doc in 'troubleshooting.md', 'hosting.md', 'server-admin.md', 'mods.md
     Copy-Item "$root\docs\$doc" "$stage\docs\"
 }
 Copy-Tracked 'worlds' "$stage\worlds"
-Copy-Tracked 'resource-kit' "$stage\resource-kit"
 Copy-Tracked 'package/windows' $stage
 # SECURITY.md goes along because docs/security.md links to it.
 foreach ($file in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'server.conf.example') {

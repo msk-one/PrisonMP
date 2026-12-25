@@ -9,7 +9,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "resource-kit/editor/prisonmp.lua"
+OUTPUT = ROOT / "resources/resource-kit/editor/prisonmp.lua"
 PRELUDE = """---@meta
 
 ---@alias PrisonValue boolean|number|string|table|nil
@@ -157,7 +157,7 @@ def generate(contract):
     for name, sides in functions.items():
         args, permission = next(iter(sides.values()))
         if name in ANSWERS:
-            returns = "boolean, ... "
+            returns = "boolean, ..."
             note = ANSWERS[name] + " Pass an event or callback, or omit inside a thread for ok and results."
         else:
             returns, note = HELP[name]
@@ -175,7 +175,7 @@ def generate(contract):
             lines.append(f"---@param {key} {kind}")
             names.append(key.rstrip("?"))
         if returns:
-            lines.append(f"---@return {returns.strip()}")
+            lines.append(f"---@return {returns}")
         lines.extend([f"function prisonmp.{name}({', '.join(names)}) end", ""])
     return "\n".join(lines)
 

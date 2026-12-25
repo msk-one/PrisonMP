@@ -39,7 +39,7 @@ Host (runs the server and the world)
 6. Game modes and tools are resources. To make your own, open PowerShell
    here and run .\bin\prisonmp_server.exe --new-resource night_shift
    See docs\resource-guide.md to try it without starting the game.
-   Updates replace sample files, so edit your own folder. Samples:
+   A zip update replaces sample files, so edit your own folder. Samples:
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
    warden_tablet (a tablet page on F6; players with the zip need the NUI
    download),

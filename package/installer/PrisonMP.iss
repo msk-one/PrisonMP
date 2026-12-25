@@ -60,7 +60,7 @@ Type: filesandordirs; Name: "{localappdata}\PrisonMP\nui"
 [Files]
 ; install.bat and uninstall.bat are for the zip: here the launcher sets up the
 ; game and Windows uninstalls.
-Source: "{#Package}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Components: game; Excludes: "\install.bat,\uninstall.bat,\scripts\install.ps1,\scripts\uninstall.ps1,\start-server.bat,\scripts\start-server.ps1,\admin-panel.bat,\scripts\admin-panel.ps1,\server.conf.example,\bin,\resources,\resource-kit,\worlds"
+Source: "{#Package}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Components: game; Excludes: "\install.bat,\uninstall.bat,\scripts\install.ps1,\scripts\uninstall.ps1,\start-server.bat,\scripts\start-server.ps1,\admin-panel.bat,\scripts\admin-panel.ps1,\server.conf.example,\bin,\resources,\worlds"
 Source: "{#Package}\start-server.bat"; DestDir: "{app}"; Flags: ignoreversion; Components: server
 Source: "{#Package}\admin-panel.bat"; DestDir: "{app}"; Flags: ignoreversion; Components: server
 Source: "{#Package}\scripts\start-server.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; Components: server
@@ -69,7 +69,6 @@ Source: "join-server.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; Compo
 Source: "{#Package}\server.conf.example"; DestDir: "{app}"; Flags: ignoreversion; Components: server
 Source: "{#Package}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs; Components: server
 Source: "{#Package}\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs; Components: server
-Source: "{#Package}\resource-kit\*"; DestDir: "{app}\resource-kit"; Flags: ignoreversion recursesubdirs; Components: server
 Source: "{#Package}\worlds\*"; DestDir: "{app}\worlds"; Flags: ignoreversion recursesubdirs; Components: server
 ; Where the game looks for the page host. The launcher finds it there and
 ; copies nothing.

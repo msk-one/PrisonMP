@@ -101,6 +101,9 @@ the `command.speed` permission.
 
 ## Resources and mods
 
+- To make your own resource, open PowerShell in the server folder and run
+  `.\bin\prisonmp_server.exe --new-resource night_shift`. Edit the new
+  folder, not a sample. [Try it locally](resource-guide.md).
 - `resources=a,b` turns on resources from `resource_root` (the package's
   `resources` folder). The package includes samples: `hello`,
   `quiet_shift` (co-op), `warden_duel` (two teams), `warden_tablet` (an

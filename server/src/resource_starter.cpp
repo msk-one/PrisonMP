@@ -19,10 +19,10 @@ bool CreateResource(const std::filesystem::path& base, const std::filesystem::pa
 
     std::map<std::string, std::string> files;
     for (const char* file : {"resource.conf", "server.lua", "client.lua", ".luarc.json"}) {
-        std::ifstream in(base / "resource-kit" / "starter" / file, std::ios::binary);
+        std::ifstream in(base / "resources" / "resource-kit" / "starter" / file, std::ios::binary);
         std::ostringstream contents;
         if (!in || !(contents << in.rdbuf())) {
-            error = std::string("Cannot read resource-kit/starter/") + file + ". Run this from the server folder.";
+            error = std::string("Cannot read resources/resource-kit/starter/") + file + ". Run this from the server folder.";
             return false;
         }
         std::string text = contents.str();
