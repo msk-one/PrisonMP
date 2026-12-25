@@ -23,6 +23,7 @@ const char* ResourceRunStateName(ResourceRunState state);
 // these; the manager never touches sockets, sessions or game state itself.
 struct ResourceHostActions {
     std::function<void(const std::string& line)> log;
+    std::function<void(const std::string& resource, const std::string& text)> scriptError;
     std::function<void(const ResourceEvent& event)> sendToReadyClients;
     std::function<bool(const std::string& resource, int32_t speed)> requestGameSpeed;
     std::function<std::vector<uint16_t>()> readyActors;
@@ -75,6 +76,7 @@ public:
     bool Stop(const std::string& name, std::string& error);
     bool Restart(const std::string& name, std::string& error);
     bool Reload(const std::string& name, const ServerConfig& config, std::string& error);
+    void PollEdits(const ServerConfig& config, uint64_t now);
     // Shutdown: runs resource_stop and closes every VM without client events,
     // then writes key/value storage.
     void StopAll();
@@ -121,6 +123,8 @@ private:
         ResourceRunState state = ResourceRunState::Stopped;
         LuaRuntime runtime;
         Storage storage;
+        std::string observed;
+        bool pending = false;
     };
 
     Instance* Find(const std::string& name, size_t* index = nullptr);
@@ -157,6 +161,7 @@ private:
     std::deque<std::pair<std::string, std::vector<ScriptValue>>> localEvents_;
     bool draining_ = false;
     int exportDepth_ = 0;
+    uint64_t nextPollMs_ = 0;
     std::filesystem::path dataDir_;
     std::chrono::steady_clock::time_point lastFlush_ = std::chrono::steady_clock::now();
 };

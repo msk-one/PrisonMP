@@ -92,6 +92,7 @@ bool LoadResourcePackages(const ServerConfig& config, std::vector<ResourcePackag
                           std::string& error);
 bool ReadServerEdit(const ServerConfig& config, const ResourcePackage& loaded, std::vector<uint8_t>& source,
                     std::string& error);
+std::string ServerEntryDigest(const ServerConfig& config, const ResourcePackage& loaded);
 
 // SHA-256 over the ordered list of (name, version, server, client and config
 // hashes). An empty list hashes the empty byte string.

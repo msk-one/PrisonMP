@@ -77,6 +77,24 @@ the server. If you use a different `resource_root`, move the new folder
 there first. If you run the executable directly with a `log_path`, create
 its parent folder first. The packaged start script does this for `logs`.
 
+## Reload on save
+
+Add `developer_mode=1` to `dev.conf`, then start the server again. It
+watches each server Lua entry. Save `server.lua`, wait about a second,
+then try `hi_night_shift`. A stopped resource stays stopped. A failed
+one gets another chance when you save a change.
+
+Try a syntax error. Look for `night_shift/server.lua:` and the line
+number in the console, the admin panel log if enabled, or chat in a
+connected local game. Fix it and save. A bad edit leaves the working
+version running. The same [reload rules](#reload-or-restart) apply.
+The watcher does not reload client scripts or pages.
+
+This is for your own PC only. Use `listen_host=127.0.0.1`, keep
+`public_listing=0` and leave `admin_web` off or bind it to `127.0.0.1`.
+Every game connected to this local server sees server script errors,
+which can include values from your script. Keep secrets out of errors.
+
 ## Editor completion
 
 With Lua Language Server (LuaLS), open `resources/night_shift` as the

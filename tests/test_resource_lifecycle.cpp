@@ -92,6 +92,36 @@ void WriteServerResource(const fs::path& root, const std::string& name, const st
     WriteText(root / name / "server.lua", source);
 }
 
+void ScenarioDeveloperLoop() {
+    const fs::path dir = prisonmp::test::MakeTestDir("developer-loop");
+    const fs::path root = dir / "resources";
+    const fs::path config = dir / "server.conf";
+    const fs::path log = dir / "server.log";
+    const fs::path hostLog = dir / "host.log";
+    WriteServerResource(root, "example", "", "prisonmp.log('original')");
+    WriteText(config, "config_version=1\ndeveloper_mode=1\nlisten_host=127.0.0.1\nlisten_port=" +
+                      std::to_string(kListenPort) + "\nlog_path=" + log.string() +
+                      "\nresource_root=" + root.string() + "\nresources=example\n");
+    prisonmp::test::ChildProcess server;
+    prisonmp::test::ChildProcess host;
+    std::string error;
+    Check(server.Start(prisonmp::test::ServerExecutable(), {"--config", config.string()}, dir / "out.log", true, error));
+    WaitFor(log, "event=developer-mode", "local watcher active");
+    Check(host.Start(prisonmp::test::ConnectorExecutable(),
+                     {"--host", "127.0.0.1", "--port", std::to_string(kListenPort), "--seconds", "45", "--name",
+                      "builder", "--standalone-host"}, hostLog, false, error));
+    WaitFor(log, "event=session-ready", "developer ready");
+    WriteText(root / "example/server.lua", "local x = )");
+    WaitFor(log, "event=chat-private to=1 text=[Lua] example: example/server.lua:1:", "syntax error in chat");
+    WriteText(root / "example/server.lua", "prisonmp.log('saved')");
+    WaitFor(log, "message=saved", "save applies to live server");
+    Check(Count(log, "event=resource-reload-failed") == 1 && Count(log, "event=resource-reloaded") == 1);
+    SendLine(server, "quit");
+    uint32_t code = 1;
+    Check(server.WaitExit(kWaitMs, code) && code == 0);
+    Check(host.WaitExit(kWaitMs, code) && code == 0);
+}
+
 void ScenarioConsoleLifecycle() {
     const fs::path dir = prisonmp::test::MakeTestDir("resource-lifecycle");
     const fs::path root = dir / "resources";
@@ -403,6 +433,7 @@ void ScenarioLogAppendsAcrossStarts() {
 } // namespace
 
 PRISONMP_TEST(resource_lifecycle_suite) {
+    ScenarioDeveloperLoop();
     ScenarioLogAppendsAcrossStarts();
     ScenarioConsoleLifecycle();
     ScenarioWorldRulesWithSnapshotJoiners();

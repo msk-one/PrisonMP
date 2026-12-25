@@ -157,6 +157,7 @@ so a typo stops the server instead of being ignored.
 | `checkpoint_path` | world path plus `.checkpoint` | where checkpoints go |
 | `log_path` | none | server log file |
 | `resource_root` | none | folder of resources |
+| `developer_mode` | `0` | `1` watches server Lua and shows errors in local games. [Local setup](resource-guide.md#reload-on-save) |
 | `resources` | none | resources to run, comma separated, in start order |
 | `<resource>.<key>` | | a resource's own settings ([resource-api.md](resource-api.md)) |
 | `resource_data` | world path plus `.data` | where resources keep saved data |

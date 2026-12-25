@@ -352,6 +352,21 @@ PRISONMP_TEST(config_speed_control_is_ignored) {
     Check(FailsWith("config_version=1\nspeed_control=admins\n", "unknown speed_control"));
 }
 
+PRISONMP_TEST(developer_mode_requires_private_loopback_even_after_overrides) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error) && !config.developerMode);
+    const std::string dev = "config_version=1\ndeveloper_mode=1\n";
+    Check(ParseServerConfig(dev + "admin_web=127.0.0.1:40120\n", config, error) && config.developerMode);
+    config.listenHost = "0.0.0.0";
+    config.openServer = true;
+    Check(!prisonmp::ValidatePublicServer(config, error));
+    Check(FailsWith(dev + "public_listing=1\n", "developer_mode"));
+    Check(FailsWith(dev + "listen_host=127.example.org\n", "developer_mode"));
+    Check(FailsWith(dev + "admin_web=0.0.0.0:40120\n", "developer_mode"));
+    Check(FailsWith("config_version=1\ndeveloper_mode=yes\n", "developer_mode must be 0 or 1"));
+}
+
 PRISONMP_TEST(config_public_listing_and_master_server) {
     ServerConfig config;
     std::string error;
