@@ -155,8 +155,8 @@ public:
     }
 
     void OfferDownload(const std::string& message, const std::string& url) override {
-        if (MessageBoxW(nullptr, Widen(message + "\n\nOpen the download page now?").c_str(), kTitle,
-                        MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND) == IDYES) {
+        if (MessageBoxW(nullptr, Widen(message + "\n\nOK opens the download page.").c_str(), kTitle,
+                        MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND) == IDOK) {
             ShellExecuteW(nullptr, L"open", Widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
     }
