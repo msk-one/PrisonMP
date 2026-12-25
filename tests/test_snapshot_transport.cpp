@@ -1668,9 +1668,7 @@ void SendConsoleLine(ServerGuard& server, const std::string& line) {
 void ScenarioHelpCommand() {
     ServerGuard server;
     StartRunningServer(server, "help-command", 8, {},
-                       "sync_check_seconds=0
-add_ace builtin.everyone command.speed allow
-");
+                       "sync_check_seconds=0\nadd_ace builtin.everyone command.speed allow\n");
     std::filesystem::path hostOut;
     std::vector<std::string> hostArgs = SimHostArgs(12, "host-sim");
     hostArgs.insert(hostArgs.end(), {"--chat", "/help"});
