@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Artifact configuration "binaries" of the SignPath project: the first
-     signing request of a release (tools/signing.ps1). Enter it in SignPath;
-     nothing reads this file from the repository. -->
+<!--
+  Artifact configuration "binaries" of the SignPath project: the first signing
+  request of a release. SignPath keeps its own copy, so change both together;
+  tools/signing.ps1 checks the files against this one.
+
+  SignPath compares names and versions as whole strings. Inno Setup pads those
+  of its uninstaller with spaces (the name to 60 characters, the version to 50),
+  so they are spelled out here, for a version of five characters.
+-->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <parameters>
     <parameter name="version" required="true" />
@@ -12,10 +18,12 @@
       <include path="prisonmp_server.exe" />
       <include path="pops_api.dll" />
       <include path="prisonmp_nui.exe" />
-      <include path="uninstaller.exe" />
       <for-each>
         <authenticode-sign />
       </for-each>
     </pe-file-set>
+    <pe-file path="uninstaller.exe" product-name="PrisonMP                                                    " product-version="${version}                                             ">
+      <authenticode-sign />
+    </pe-file>
   </zip-file>
 </artifact-configuration>

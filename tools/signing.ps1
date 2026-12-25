@@ -55,6 +55,22 @@ if ($Action -eq 'collect') {
     New-Item -ItemType Directory -Force -Path $unsigned | Out-Null
     $files = Get-Files
     foreach ($file in $files.Keys) { Copy-Item -LiteralPath $files[$file] (Join-Path $unsigned $file) }
+    # SignPath compares each file's product name and version with the artifact
+    # configuration as whole strings, and Inno Setup pads its own to a fixed
+    # width. The same comparison, before a request waits for approval.
+    $config = [xml](Get-Content -LiteralPath "$root\.signpath\artifact-configurations\$Pass.xml" -Raw)
+    $version = (Select-String -Path "$root\CMakeLists.txt" -Pattern '^project\(PrisonMP VERSION (\d+\.\d+\.\d+) ').Matches[0].Groups[1].Value
+    $rules = @($config.SelectNodes("//*[local-name()='include' or local-name()='pe-file']"))
+    foreach ($file in $files.Keys) {
+        $rule = $rules | Where-Object { $file -like $_.path } | Select-Object -First 1
+        if (-not $rule) { throw "$Pass.xml has no rule for $file" }
+        if ($rule.LocalName -eq 'include') { $rule = $rule.ParentNode }
+        $info = (Get-Item -LiteralPath (Join-Path $unsigned $file)).VersionInfo
+        if ($info.ProductName -cne $rule.GetAttribute('product-name') -or
+            $info.ProductVersion -cne $rule.GetAttribute('product-version').Replace('${version}', $version)) {
+            throw "$file is stamped '$($info.ProductName)' '$($info.ProductVersion)', which $Pass.xml does not allow (change it here and in SignPath)"
+        }
+    }
 } else {
     $files = Get-Files
     foreach ($file in $files.Keys) {

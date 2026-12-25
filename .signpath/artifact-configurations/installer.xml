@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Artifact configuration "installer" of the SignPath project: the second
-     signing request of a release (tools/signing.ps1). Enter it in SignPath;
-     nothing reads this file from the repository. -->
+<!--
+  Artifact configuration "installer" of the SignPath project: the second signing
+  request of a release. SignPath keeps its own copy, so change both together;
+  tools/signing.ps1 checks the file against this one.
+
+  Inno Setup pads the installer's name and version with spaces (see
+  binaries.xml), so they are spelled out here.
+-->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <parameters>
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <pe-file path="PrisonMP-Setup-*.exe" product-name="PrisonMP" product-version="${version}">
+    <pe-file path="PrisonMP-Setup-*.exe" product-name="PrisonMP                                                    " product-version="${version}                                             ">
       <authenticode-sign />
     </pe-file>
   </zip-file>
