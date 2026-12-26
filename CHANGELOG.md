@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Server owners:
+- The options the game asks for before it creates a prison are now settings in `server.conf`: `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather` and `unlimited_funds`. They work on a prison that is already running, after a restart. [Prison options](docs/hosting.md#prison-options).
+- The log says which of them the prison has, as `event=world-options`.
+
 ## 0.2.1
 
 Players:
@@ -36,10 +42,6 @@ Resource authors:
   guide shows how to try a command without the game and preview an HTML page.
 - The console, admin panel and chat now explain that restarting a resource
   uses the code loaded at server startup. Restart the server to pick up edits.
-
-Server owners:
-- The options the game asks for before it creates a prison are now settings in `server.conf`: `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather` and `unlimited_funds`. They work on a prison that is already running, after a restart. [Prison options](docs/hosting.md#prison-options).
-- The log says which of them the prison has, as `event=world-options`.
 
 ## 0.2.0
 
