@@ -949,6 +949,9 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     accepted.serverName = command_.config.serverName;
     accepted.serverId = serverId_;
     accepted.joinChallenge = client.joinChallenge;
+    if (!command_.config.staffBudgetLimit) {
+        accepted.features |= kFeatureNoStaffBudgetLimit;
+    }
     Send(client, Channel::Control, EncodeHelloAccepted(accepted), true);
     // Every client gets the mod set, even an empty one: the game must report
     // the set it scanned before it gets a session.

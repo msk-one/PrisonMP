@@ -1159,6 +1159,20 @@ void __fastcall ClientContrabandUpdateHook(void* contraband) {
     }
 }
 
+// Without an accountant the game refuses to hire staff whose wages would take
+// the daily cashflow below zero ("Exceeds Daily Budget"). A server can lift
+// that for its world (staff_budget_limit=0).
+using StaffBudgetAllowsFn = bool(__fastcall*)(void*, int32_t);
+StaffBudgetAllowsFn g_staffBudgetAllows = nullptr;
+std::atomic<bool> g_noStaffBudgetLimit{false};
+
+bool __fastcall StaffBudgetAllowsHook(void* finance, int32_t dailyChange) {
+    if (g_runtime.StandaloneSessionEnabled() && g_serverWorldLoaded.load() && g_noStaffBudgetLimit.load()) {
+        return true;
+    }
+    return g_staffBudgetAllows(finance, dailyChange);
+}
+
 void* __fastcall ReadNewObjectHook(void* directory) {
     void* object = g_readNewObject(directory);
     if (object || !directory || !g_runtime.StandaloneSessionEnabled() || !g_gameOperatorNew ||
@@ -2023,6 +2037,7 @@ bool InstallHooks() {
     ok &= CreateNamedHook("ReadNewObject", &ReadNewObjectHook, &g_readNewObject);
     ok &= CreateNamedHook("WorldSimulate", &WorldSimulateHook, &g_worldSimulate);
     ok &= CreateNamedHook("ClientContrabandUpdate", &ClientContrabandUpdateHook, &g_clientContrabandUpdate);
+    ok &= CreateNamedHook("StaffBudgetAllows", &StaffBudgetAllowsHook, &g_staffBudgetAllows);
     ok &= CreateNamedHook("CloseMap", &CloseMapHook, &g_closeMap);
     ok &= CreateNamedHook("CanAutosave", &CanAutosaveHook, &g_canAutosave);
     ok &= CreateNamedHook("InterfaceConstructor", &InterfaceConstructorHook, &g_interfaceConstructor);
@@ -2741,6 +2756,7 @@ void HandleStandaloneReceive(const ENetEvent& event) {
             g_clientId = accepted.clientId;
             g_serverId = accepted.serverId;
             g_joinChallenge = accepted.joinChallenge;
+            g_noStaffBudgetLimit = (accepted.features & prisonmp::kFeatureNoStaffBudgetLimit) != 0;
             g_enetAccepted = true;
             Postf("event=enet-hello-accepted client=%u mode=standalone server-release=%s", accepted.clientId,
                   accepted.release.c_str());

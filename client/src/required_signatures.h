@@ -82,6 +82,8 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "WorldUpdateDispatch",
     // A joiner keeps the simulator's shakedown until its count arrives.
     "ClientContrabandUpdate",
+    // The daily budget limit on hiring, which a server can lift.
+    "StaffBudgetAllows",
     // Final checkpoint: the simulator builds and compresses its save on the
     // game thread as it closes its world (CloseMap is then also hooked).
     "SaveFullBuild",

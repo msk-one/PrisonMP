@@ -12,6 +12,7 @@ Server owners:
 - A pause holds until someone sets another speed, also after the admin left and after a restart. `status` and the panel say since when and by whom. The other speeds are kept over a restart too.
 - Resources can read the speed with `prisonmp.getGameSpeed()`.
 - A joining player no longer resets the speed on servers with the `world_rules` sample. It sets its speed once after a server start and leaves a pause or a speed an admin chose alone. Update your copy if you use it.
+- `staff_budget_limit=0` in `server.conf` lifts the game's rule that staff wages may not take the daily cashflow below zero before the prison has an accountant, so a warden or chief can be hired right away.
 - Games and servers from 0.2.0 still play together with this release at normal and fast speed. A 0.2.0 game cannot follow a pause or 3x: with one in the room they are refused, and a room that is paused or at 3x turns it away with the reason. The buttons need this release on both sides.
 
 Resource authors:
