@@ -6,7 +6,8 @@
 --   /research all       finish everything
 -- Every command is restricted: a player needs command.money or
 -- command.research (add_ace in server.conf). The console may use them too.
--- Only the one who typed a command sees its answer.
+-- Only the one who typed a command sees its answer. The text at the end of
+-- each registerCommand is what /help shows to players who may use it.
 
 local MAX_MONEY = 100000000
 
@@ -47,7 +48,7 @@ prisonmp.registerCommand('money', function(source, args)
     if not set or not done then return refused(source, 'Setting the balance', done) end
     tell(source, string.format('Balance: $%.0f (was $%.0f)', target, money))
   end)
-end, true)
+end, true, 'show the balance; AMOUNT sets it, +AMOUNT and -AMOUNT change it')
 
 -- Names in lines of about 80 characters.
 local function wrap(lines, label, names)
@@ -112,4 +113,4 @@ prisonmp.registerCommand('research', function(source, args)
       tell(source, 'Researched ' .. table.concat(finished, ', '))
     end
   end)
-end, true)
+end, true, 'show the research; NAME finishes one item, all finishes everything')
