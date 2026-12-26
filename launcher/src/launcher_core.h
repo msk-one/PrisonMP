@@ -65,6 +65,10 @@ std::vector<std::string> GameArguments(const JoinTarget& target, const std::stri
 // uninstaller, or only the package's version.txt. Empty for a developer build.
 std::string DetectPackage(const std::filesystem::path& dir);
 
+// True when release a, like 0.2.1, is newer than b. What is no release is older
+// than any.
+bool NewerRelease(std::string_view a, std::string_view b);
+
 struct SteamAccount {
     std::string name;
     // SteamID64 digits, empty when the account's key is not one.

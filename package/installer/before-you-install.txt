@@ -1,9 +1,0 @@
-You need Prison Architect on Steam, build 10630057. PrisonMP checks it and tells you when it does not match. This installer needs no administrator rights and installs for your Windows user only.
-
-The game folder: the installer changes nothing there. When you join a server, PrisonMP replaces one file, pops_api.dll, and keeps the original next to it as pops_api_original.dll. A normal start from Steam still plays stock. The game's EXE is never modified.
-
-Outside the game folder: PrisonMP installs into %LOCALAPPDATA%\Programs\PrisonMP, registers prisonmp:// links for your Windows user and keeps its data in %LOCALAPPDATA%\PrisonMP.
-
-To uninstall, close the game and uninstall PrisonMP in the Windows settings, under Apps. It puts the original pops_api.dll back, removes the links and returns any of your own mods that were set aside for a server. Your player identity and logs stay in %LOCALAPPDATA%\PrisonMP; delete that folder if you want them gone too.
-
-PrisonMP is an unofficial community project, not affiliated with or endorsed by Introversion Software or Paradox Interactive.

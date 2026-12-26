@@ -147,7 +147,7 @@ add_library(prisonmp_launcher_app STATIC launcher/src/launcher_app.cpp)
 target_link_libraries(prisonmp_launcher_app PUBLIC prisonmp_launcher_core prisonmp_query_client prisonmp_shared enet)
 
 if(WIN32)
-    add_executable(prisonmp_launcher WIN32 launcher/src/main_windows.cpp)
+    add_executable(prisonmp_launcher WIN32 launcher/src/main_windows.cpp launcher/src/launcher.rc)
     target_compile_definitions(prisonmp_launcher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     target_link_libraries(prisonmp_launcher PRIVATE prisonmp_launcher_app advapi32 shell32 ole32 user32 gdi32)
 else()
