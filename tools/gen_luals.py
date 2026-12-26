@@ -111,6 +111,9 @@ ANSWERS = {
     "getMoney": "Read the prison's balance.",
     "setMoney": "Set the prison's balance.",
     "getGameTime": "Read game time in minutes.",
+    "getResearch": "List research items, their progress and prerequisites.",
+    "completeResearch": "Permanently finish an item and its prerequisites. Lists the names just finished.",
+    "completeAllResearch": "Permanently finish all research. Lists the names just finished.",
 }
 
 TYPES = {

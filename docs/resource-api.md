@@ -129,6 +129,25 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.getCell(x, y, answer)`, `prisonmp.setCellMaterial(x, y, material, answer)` | Mat, Con, Ind |
 | `prisonmp.getMoney(answer)`, `prisonmp.setMoney(amount, answer)` | the prison's balance |
 | `prisonmp.getGameTime(answer)` | game minutes |
+| `prisonmp.getResearch(answer)` | a list of the research items: `name`, `progress` (0 to 1), `done`, `queued`, and `requires` when another item comes first |
+| `prisonmp.completeResearch(name, answer)` | finishes one item and everything it requires; a list of the names it finished, empty when it was done |
+| `prisonmp.completeAllResearch(answer)` | finishes every item; a list of the names it finished |
+
+Research names are the game's own, such as `Cctv` or `GuardTowers`, exactly
+as `getResearch` spells them; any other answers
+`false, "unknown research <name>"`. The list has what the simulating game's
+research window shows, so an item of a DLC its player does not have is not in it. An item finished this way is unlocked as if an administrator
+had done the work, in every game and in the saved world, only without the
+Steam achievement for finishing them all. Finished items stay finished: the
+game has no way back.
+
+The simulating game does the work, so it must be a PrisonMP release that
+knows the function. An older one answers
+`false, "the simulating game needs a newer PrisonMP"`: the player whose game
+runs the prison has to update. The other players need nothing.
+
+With a function or inside a thread, `findObjects` and the research functions
+give lists. A result event gets the plain text they are made from.
 
 ### Exports
 

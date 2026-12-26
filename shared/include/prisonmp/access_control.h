@@ -6,8 +6,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace prisonmp {
@@ -51,6 +53,8 @@ std::string SteamIdentifier(uint64_t steamId);
 std::string IpIdentifier(const std::array<uint8_t, 32>& key, std::string_view address);
 // license:<40 lowercase hex>, ip:<40 lowercase hex> or steam:<SteamID64 digits>.
 bool ValidIdentifier(std::string_view identifier);
+// A valid identifier that is proven: license:.
+bool ValidLicense(std::string_view identifier);
 // A 32-byte random secret kept as 64 hex characters in a file, created on
 // first use. Used for the game's identity key, the server's id and its ip key.
 bool LoadOrCreateSecret(const std::filesystem::path& path, std::array<uint8_t, 32>& secret, std::string& error);
@@ -74,9 +78,18 @@ struct AceCommand {
 // False with no error when the line's first word is not an ACE verb.
 bool ParseAceCommand(std::string_view line, AceCommand& out, std::string& error, bool& isAceVerb);
 
+// The group the op command puts players in.
+constexpr const char* kAdminGroup = "group.admin";
+
 class AccessControl {
 public:
     bool Apply(const AceCommand& command, std::string& error);
+    // Members of kAdminGroup besides the add_principal links (the op list).
+    void Grant(const std::string& identifier) { granted_.insert(identifier); }
+    void Revoke(const std::string& identifier) { granted_.erase(identifier); }
+    bool HasLink(const std::string& child, const std::string& parent) const;
+    // Whether any rule allows this group, or one it is in, something.
+    bool GroupAllowsAnything(const std::string& group) const;
     // The most specific object (command.kick, then command) with a rule for
     // any principal the player reaches decides; deny beats allow there.
     // Nothing found is a deny.
@@ -86,8 +99,10 @@ public:
 
 private:
     std::vector<std::string> Reach(const std::vector<std::string>& identifiers) const;
+    void FollowLinks(std::vector<std::string>& reached) const;
     std::map<std::pair<std::string, std::string>, bool> rules_;
     std::vector<std::pair<std::string, std::string>> links_;
+    std::set<std::string> granted_;
 };
 
 struct BanEntry {
@@ -99,6 +114,8 @@ struct BanEntry {
 // file the server rewrites through a .tmp file on every change.
 class BanList {
 public:
+    BanList() = default;
+    explicit BanList(std::string header) : header_(std::move(header)) {}
     bool Load(const std::filesystem::path& path, std::string& error);
     bool Add(const std::string& identifier, uint64_t unixSeconds, const std::string& reason, std::string& error);
     bool Remove(const std::string& identifier);
@@ -108,8 +125,24 @@ public:
     bool Save(std::string& error) const;
 
 private:
+    std::string header_ = "PrisonMP bans: IDENTIFIER UNIX_SECONDS REASON";
     std::filesystem::path path_;
     std::map<std::string, BanEntry> entries_;
+};
+
+// Players the op command made admins: a file like the ban list's, with the
+// player's name at that time in place of the reason. Only proven identifiers.
+class OpList {
+public:
+    bool Load(const std::filesystem::path& path, std::string& error);
+    // Both write the file. On an error nothing has changed.
+    bool Add(const std::string& license, uint64_t unixSeconds, const std::string& name, std::string& error);
+    bool Remove(const std::string& license, std::string& error);
+    const BanEntry* Find(const std::string& license) const { return list_.Find({license}); }
+    const std::map<std::string, BanEntry>& Entries() const { return list_.Entries(); }
+
+private:
+    BanList list_{"PrisonMP admins made with op: LICENSE UNIX_SECONDS NAME"};
 };
 
 // Printable text of 1 to kMaxBanReasonBytes bytes, spaces allowed.

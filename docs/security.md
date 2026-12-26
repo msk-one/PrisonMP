@@ -28,7 +28,7 @@ takes no game as the host.
 | Connecting | Per address: at most 16 connections without a session, 120 connection attempts a minute and 8 joins a minute (40 at once). A connection without a session is dropped after 120 s, an unfinished handshake after about 5 s. Players in a session never count, and the rejoins a handover asks for are free. Defaults, see [hosting.md](hosting.md#connection-limits). |
 | Joining | The join password never goes over the network: a game answers a random challenge, new for every connection, with a keyed hash ([protocol.md](protocol.md#join-password)). Compared in constant time and never logged. Bans checked before any resource is sent, `ip:` bans as soon as a connection is made. |
 | Identity | `license:` ids from a per-PC key the game proves without sending, different on every server. `steam:` ids are claimed, so never grant rights to them. |
-| Game messages | Unregistered message ids are rejected. Per-message size bounds and role rules (what a non-simulating game may send) are enforced by default. |
+| Game messages | Every message is checked against size bounds and role rules (what a non-simulating game may send), enforced by default. A message that breaks them is dropped or ends the connection ([below](#game-messages-the-server-refuses)). |
 | Floods | Token buckets per player for game messages (simulator 1000/s and 2 MiB/s, others 300/s and 256 KiB/s), chat and script events; queued data capped. |
 | Reconnects | 64-bit random reconnect tokens bound to the player's role, valid only for 30 s after a drop, never logged. |
 | Resources | Lua sandbox (no io, os, debug or module loading), instruction limit per invocation, memory cap, bounded sends. Clients may only read the game's world; world changes go through the server. |
@@ -36,6 +36,32 @@ takes no game as the host.
 | Logs | Control characters escaped, so names cannot forge log lines. No secrets, tokens or player addresses (`ip:` hashes only). |
 | Admin panel | Token required on every request (constant-time check), loopback Host header pinned, strict CSP and no framing. Plain HTTP: keep it on 127.0.0.1. |
 | Console | Local stdin only, bounded line length. |
+
+## Game messages the server refuses
+
+The game has 141 messages of its own. A player whose game does not simulate
+may send the 113 that the game sends without simulating: the buttons, tools,
+reports and views, and the sounds. [rpc-catalog.md](rpc-catalog.md) lists who
+sends what. The rest depends on what the message could do:
+
+| The message | The server |
+|---|---|
+| A world update from a player who does not simulate (22 messages: objects, rooms, cables, pipes, trees, markers, speech, transactions, lightning, fog of war, finished land purchases and objectives) | drops it, and the player stays. Let through, it would change the prison in the other games but not in the simulating one |
+| The simulating game's side of a join from anyone else (6 messages: the four of the save transfer, `KickPlayer` and `IncorrectPassword`) | disconnects. These could hand a joining player a forged world or throw players out |
+| An id the game does not have, a message larger than its type allows, one sent in another player's name or to a player number that cannot exist | disconnects. An unmodified game does not send these |
+| More messages than the rate limit allows, dropped ones included | disconnects |
+| One for a player who has just left | drops it |
+
+Each refusal is one line in the server log, with the message, its size and
+what was done:
+
+```
+event=stock-rpc-refused transport=5 actor=2 role=client rpc=13 name=ObjectAdded size=8 limit=24 verdict=unexpected-role action=dropped
+```
+
+Before a disconnect the player reads the reason in the chat area. A message
+too damaged to read has no name to log: that one is only an `event=reject`
+line.
 
 ## Open servers
 

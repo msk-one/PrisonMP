@@ -315,6 +315,22 @@ function prisonmp.setMoney(amount, answer) end
 ---@return boolean, ...
 function prisonmp.getGameTime(answer) end
 
+---Server. List research items, their progress and prerequisites. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.getResearch(answer) end
+
+---Server. Permanently finish an item and its prerequisites. Lists the names just finished. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param name string
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.completeResearch(name, answer) end
+
+---Server. Permanently finish all research. Lists the names just finished. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.completeAllResearch(answer) end
+
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string
 ---@param fn function

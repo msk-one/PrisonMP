@@ -258,7 +258,36 @@ permissions=world.edit
 `world.checkpoint` covers `checkpoint`, `game.speed` covers
 `setGameSpeed`.
 
-## 10. When things go wrong
+## 10. A command for admins
+
+`admin_tools` in `resources/` gives admins `/money` and `/research`. The
+heart of it is a restricted command, a world native and a private answer:
+
+```lua
+prisonmp.registerCommand('finish', function(source, args)
+  prisonmp.thread(function()
+    local ok, finished = prisonmp.completeResearch(args[1] or '')
+    local text = ok and 'Researched ' .. #finished .. ' items' or 'Failed: ' .. tostring(finished)
+    if source == 0 then
+      prisonmp.log(text)
+    else
+      prisonmp.triggerClient('my_tools:notice', source, text)
+    end
+  end)
+end, true)
+```
+
+- `true` at the end makes the command restricted. Only the console and
+  players allowed `command.finish` can run it. `add_ace` in server.conf
+  decides who that is, see [server-admin.md](server-admin.md).
+- World natives need `permissions=world.edit` in resource.conf. Inside
+  `prisonmp.thread` they wait for the answer of the game that runs the
+  prison.
+- Always look at `ok`. When it is false, the next value says why: nobody is
+  playing, the name is wrong, or that game needs a newer PrisonMP.
+- Send the answer to `source`, not to `-1`, and only that player sees it.
+
+## 11. When things go wrong
 
 - Each resource runs in its own Lua 5.4 sandbox with 4 MiB of memory and
   100,000 instructions per call. A handler that loops forever ends with
@@ -308,6 +337,7 @@ Read the samples in `resources/`:
 |---|---|
 | `hello` | this guide: events, state, panels, keys, storage, an export |
 | `world_rules` | typed config and a permission (`game.speed`) |
+| `admin_tools` | restricted commands for admins: the money and research natives, private answers |
 | `quiet_shift` | a co-op game mode: game events, money natives, threads |
 | `warden_duel` | a competitive mode split across the map |
 | `warden_tablet` | an HTML page (NUI) with callbacks |
