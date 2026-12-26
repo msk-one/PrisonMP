@@ -1739,6 +1739,37 @@ PRISONMP_TEST(game_proxy_world_simulation_waits_for_session_wiring) {
     Check(body.find("g_worldSimulate(world, dt)") < body.find("g_worldClientUpdate(world, dt)"));
 }
 
+PRISONMP_TEST(game_proxy_only_the_simulator_creates_objects_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(!source.empty());
+    const auto bodyOf = [&source](const char* start) {
+        const size_t at = source.find(start);
+        Check(at != std::string::npos);
+        return source.substr(at, source.find("\n}\n", at) - at);
+    };
+    const std::string rule = bodyOf("bool SimulatorOwnsObjects() {");
+    Check(rule.find("StandaloneSessionEnabled()") != std::string::npos);
+    Check(rule.find("g_serverWorldLoaded.load()") != std::string::npos);
+    Check(rule.find("!(g_standaloneForwardingReady.load() && LocalIsAuthority())") != std::string::npos);
+
+    Check(source.find("CreateNamedHook(\"FirePutOut\", &FirePutOutHook, &g_firePutOut)") != std::string::npos);
+    const std::string fire = bodyOf("void __fastcall FirePutOutHook(");
+    Check(fire.find("SimulatorOwnsObjects()") < fire.find("return;"));
+    Check(fire.find("return;") < fire.find("g_firePutOut(fire);"));
+
+    Check(source.find("CreateNamedHook(\"GangGraffitiUpdate\", &GangGraffitiUpdateHook, &g_gangGraffitiUpdate)") !=
+          std::string::npos);
+    const std::string graffiti = bodyOf("void __fastcall GangGraffitiUpdateHook(");
+    Check(graffiti.find("SimulatorOwnsObjects()") < graffiti.find("return;"));
+    Check(graffiti.find("return;") < graffiti.find("g_gangGraffitiUpdate(gangs);"));
+
+    Check(source.find("CreateNamedHook(\"WorldAddObject\", &WorldAddObjectHook, &g_worldAddObject)") !=
+          std::string::npos);
+    const std::string add = bodyOf("void __fastcall WorldAddObjectHook(");
+    Check(add.find("uniqueId < 0 && SimulatorOwnsObjects()") != std::string::npos);
+    Check(add.find("event=local-object-added") < add.find("g_worldAddObject(world, object, uniqueId);"));
+}
+
 // Each message handed to the game leaves one receive-dispatch line, the
 // per-message trace the live checks count after every session reset.
 PRISONMP_TEST(game_proxy_logs_each_delivery_to_the_game) {
