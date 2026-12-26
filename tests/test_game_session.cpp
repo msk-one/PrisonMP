@@ -1702,6 +1702,31 @@ PRISONMP_TEST(game_proxy_fixed_speed_wiring) {
     Check(apply.find("g_serverSpeed = speed;") != std::string::npos);
 }
 
+// A player who leaves for a prison of their own takes neither the room's speed
+// nor its pause along: the buttons, the keys and the simulation are the game's
+// again. Only the session's own state may say so, because the forwarding stays
+// ready after a leave.
+PRISONMP_TEST(game_proxy_leaves_the_rooms_speed_behind) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const auto body = [&source](const std::string& head) {
+        const size_t at = source.find(head);
+        Check(at != std::string::npos);
+        return source.substr(at, source.find("\n}\n", at) - at);
+    };
+    const std::string locked = body("bool SpeedControlsLocked() {");
+    Check(locked.find("g_inRoom.load()") != std::string::npos);
+    Check(locked.find("g_standaloneForwardingReady") == std::string::npos);
+    const std::string leave = body("void __fastcall LeaveHook(");
+    const size_t keptAt = leave.find("event=leave-kept-session");
+    Check(keptAt != std::string::npos && leave.find("g_inRoom = false;") > keptAt);
+    Check(leave.find("g_inRoom = false;") != std::string::npos);
+    const size_t bindAt = source.find("deps.bindStandaloneForwarding =");
+    const size_t resetAt = source.find("deps.resetSessionState =");
+    Check(bindAt != std::string::npos && resetAt != std::string::npos);
+    Check(source.find("g_inRoom = true;", bindAt) < resetAt);
+    Check(source.find("g_inRoom = false;", resetAt) < source.find("deps.reconnectTestPending =", resetAt));
+}
+
 PRISONMP_TEST(game_proxy_typeless_object_load_wiring) {
     const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
     Check(!source.empty());

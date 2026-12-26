@@ -812,9 +812,13 @@ prisonmp::SpeedKeeper g_speedKeeper;
 
 // A server's world is loaded: from the end of its load to the next map close.
 std::atomic<bool> g_serverWorldLoaded{false};
+// From the server's acceptance to the end of the session or the player leaving
+// it. g_standaloneForwardingReady stays set after a leave, because the player's
+// own prison needs the full simulation.
+std::atomic<bool> g_inRoom{false};
 
 bool SpeedControlsLocked() {
-    return g_runtime.StandaloneSessionEnabled() && g_standaloneForwardingReady.load();
+    return g_runtime.StandaloneSessionEnabled() && g_inRoom.load();
 }
 
 // On the authority the stock speed buttons and keys write the world's speed
@@ -1677,6 +1681,8 @@ void __fastcall LeaveHook(void* self, bool a, bool b) {
         }
     }
     prisonmp::game_mods::OnWorldLeft();
+    // The room's speed, or its pause, is not the next prison's.
+    g_inRoom = false;
     g_stockActorId = 0;
     g_stockRole = static_cast<uint8_t>(prisonmp::StockRole::Unknown);
 }
@@ -3466,6 +3472,7 @@ void WireAdapterDependencies() {
         g_stockActorId = identity.actorId;
         g_stockRole = static_cast<uint8_t>(role);
         g_standaloneForwardingReady = true;
+        g_inRoom = true;
         Postf("event=standalone-forwarding-bound actor=%u session=%llu tid=%lu", identity.actorId,
               static_cast<unsigned long long>(identity.sessionId), GetCurrentThreadId());
         EnsureJoinerManagerQueues(role);
@@ -3480,6 +3487,7 @@ void WireAdapterDependencies() {
         }
         g_stockRole = static_cast<uint8_t>(prisonmp::StockRole::Unknown);
         g_standaloneForwardingReady = false;
+        g_inRoom = false;
         if (g_serviceGuard.RequestReset()) {
             RunManagerReset("immediate");
         } else {

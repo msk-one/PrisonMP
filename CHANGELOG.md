@@ -4,7 +4,7 @@
 
 Players:
 - The space under the clock is back in use in a session: it shows the game speed, or that the game is paused, and how many players are in the room.
-- In your own prison, after you leave a server, the clock has its speed and pause buttons again.
+- In your own prison, after you leave a server, the clock has its speed and pause buttons again, and the speed and pause keys work.
 
 Server owners:
 - Admins have speed buttons in the game. Players allowed `command.speed` get the game's own buttons under the clock, and pressing one sets the speed for everyone, like `/speed`. [How to allow it](docs/server-admin.md#game-speed).
