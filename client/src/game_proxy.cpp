@@ -31,6 +31,7 @@
 #include <enet/enet.h>
 #include "chat_model.h"
 #include "prisonmp/access_control.h"
+#include "prisonmp/command_help.h"
 #include "game_lua.h"
 #include "chat_overlay.h"
 #include "ui_overlay.h"
@@ -2521,14 +2522,22 @@ void SendQueuedChat(ENetPeer* server) {
             Postf("event=command-local name=%s", text.substr(1, text.find(' ') - 1).c_str());
             continue;
         }
-        if (text == "/help") {
-            // This game's own commands; the server's answer follows them.
-            for (const prisonmp::CommandInfo& command : g_resourceHost.Commands()) {
-                ShowChatNotice(("/" + command.name + (command.description.empty() ? "" : ": " + command.description)).c_str());
-            }
-        }
         prisonmp::Chat chat;
         chat.text = text;
+        if (text == "/help" || text.rfind("/help ", 0) == 0) {
+            // This game's own commands are the first ones on the pages.
+            std::vector<std::string> own;
+            for (const prisonmp::CommandInfo& command : g_resourceHost.Commands()) {
+                own.push_back(prisonmp::HelpEntry(command.name, "", command.description));
+            }
+            if (!own.empty()) {
+                const size_t page = prisonmp::ParseHelpRequest(text).page;
+                for (const std::string& line : prisonmp::LocalHelpLines(own, page)) {
+                    ShowChatNotice(line.c_str());
+                }
+                chat.text = "/help " + std::to_string(page) + " " + std::to_string(own.size());
+            }
+        }
         const auto encoded = prisonmp::EncodeChat(chat);
         ENetPacket* packet = encoded.empty() ? nullptr
                                              : enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
