@@ -160,7 +160,7 @@ var
   MainButton, HostMark: TBitmapButton;
   Bar: TPanel;
   SmallPrint: TNewStaticText;
-  Changed, Aside: TStringList;
+  Samples, Changed, Aside: TStringList;
 
 { High contrast mode turns the dark style off, and then these colors too. }
 procedure Paint(Control: TNewStaticText; Color: TColor);
@@ -538,21 +538,23 @@ begin
   Result.Duplicates := dupIgnore;
 end;
 
-{ Before the first file. The list is saved right away, so an install that stops
-  half way does not make its own files look like changed ones. }
+{ Looks before the first file. The list is saved right away, so an update that
+  stops half way does not make its own files look like changed ones. A folder
+  that is not there yet has to wait: the uninstaller only removes one that Setup
+  made itself. }
 procedure CurStepChanged(CurStep: TSetupStep);
-var
-  Known: TStringList;
 begin
-  if (CurStep <> ssInstall) or not WizardIsComponentSelected('server') then
+  if not WizardIsComponentSelected('server') then
     Exit;
-  Known := NewKnown();
-  ReadSamples(ExpandConstant('{app}\samples.txt'), Known);
-  ExtractTemporaryFile('samples.txt');
-  ReadSamples(ExpandConstant('{tmp}\samples.txt'), Known);
-  FindChanged(Known);
-  ForceDirectories(ExpandConstant('{app}'));
-  Known.SaveToFile(ExpandConstant('{app}\samples.txt'));
+  if CurStep = ssInstall then begin
+    Samples := NewKnown();
+    ReadSamples(ExpandConstant('{app}\samples.txt'), Samples);
+    ExtractTemporaryFile('samples.txt');
+    ReadSamples(ExpandConstant('{tmp}\samples.txt'), Samples);
+    FindChanged(Samples);
+  end;
+  if (CurStep = ssPostInstall) or ((CurStep = ssInstall) and DirExists(ExpandConstant('{app}'))) then
+    Samples.SaveToFile(ExpandConstant('{app}\samples.txt'));
 end;
 
 { Somebody who removed the icon does not get it again with the next update. }
