@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,19 @@ namespace prisonmp {
 enum class StockRpcPolicyMode {
     Observe,
     Enforce,
+};
+
+// What the game asks before it creates a prison, for the world the server
+// serves (server.conf's world options; the save keys are in world_store.cpp).
+struct WorldOptions {
+    std::optional<bool> gangs;
+    std::optional<bool> staffNeeds;
+    std::optional<bool> escapePlans;
+    std::optional<bool> events;
+    std::optional<bool> continuousIntake;
+    std::optional<bool> fogOfWar;
+    std::optional<bool> weather;
+    std::optional<bool> unlimitedFunds;
 };
 
 struct ServerConfig {
@@ -60,6 +74,9 @@ struct ServerConfig {
     // The game's rule that wages may not push the daily cashflow below zero
     // before the prison has an accountant. false lifts it for every player.
     bool staffBudgetLimit = true;
+    // The options the game offers when a prison is created, 0 or 1 in
+    // server.conf. Unset keeps what the world says.
+    WorldOptions worldOptions;
     // Checkpoints of the simulator's live world: seconds between them (0
     // keeps only the console and shutdown checkpoints) and the file they go
     // to (empty: the world path plus ".checkpoint"). A checkpoint file that

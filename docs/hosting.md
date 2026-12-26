@@ -93,6 +93,31 @@ If your own game joins through `install.bat`, run it again after a switch.
   last checkpoint. A game keeps trying for five minutes, says so in the
   chat area, and shows the game's failure dialog only when it gives up.
 
+### Prison options
+
+The game asks for these before it creates a prison. On a server you set them
+in `server.conf`, `0` or `1` each, for the prison the server owns:
+
+| Key | In the game |
+|---|---|
+| `gangs` | Gangs: some prisoners arrive as members and fight rivals |
+| `staff_needs` | Staff Needs: guards need food, rest and breaks |
+| `escape_plans` | Escape Plans: prisoners also climb over walls |
+| `events` | Events |
+| `continuous_intake` | Continuous Intake: new prisoners every day without asking |
+| `fog_of_war` | Fog of War: you see only what guards and cameras see |
+| `weather` | Weather and Temperature |
+| `unlimited_funds` | Unlimited Funds |
+
+- A key you leave out keeps what the prison says. The default prison has all
+  of them off.
+- They apply when the server starts, to the world file and to a checkpoint
+  alike, and win over what was changed in the game. Players do not need an
+  update.
+- `event=world-options` in the log lists what the prison has. `gangs` and
+  `weather` are modes there: `1` is the base game's, and a prison that already
+  has another mode keeps it when you set `1`.
+
 ## Game speed
 
 Speed is the same for everyone: paused, normal, fast or fastest. Set it with
@@ -162,6 +187,7 @@ so a typo stops the server instead of being ignored.
 | `content_mask` | `0` | DLC content a joiner must enable, a 15-bit mask |
 | `failure_conditions` | `0` | `1` keeps the world's own failure conditions; `0` switches them off and brings a failed prison back |
 | `staff_budget_limit` | `1` | `0` lets players hire staff the daily cashflow does not cover yet; the game itself asks for an accountant first. Players need 0.2.1 or later for it |
+| `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather`, `unlimited_funds` | the prison's own | `0` or `1`: what the game asks before it creates a prison ([prison options](#prison-options)) |
 | `checkpoint_seconds` | `300` | 0-86400, 0 keeps only console and shutdown checkpoints |
 | `checkpoint_path` | world path plus `.checkpoint` | where checkpoints go |
 | `log_path` | none | server log file |

@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <system_error>
+#include <utility>
 
 namespace prisonmp {
 
@@ -97,9 +99,87 @@ bool SwitchFailureConditionsOff(Directory& root, int32_t& cleared, int32_t& call
     return changed || calls != 0;
 }
 
-// A checkpoint is re-encoded only when the switch changed it.
-bool ApplyFailureConditions(const ServerConfig& config, ServerWorld& world, std::string& error) {
-    if (config.failureConditions || !SwitchFailureConditionsOff(world.root, world.clearedFailure, world.clearedCalls)) {
+// Writes a value of the world's top level; returns whether it was another.
+bool SetWorldValue(Directory& root, DirectoryData value) {
+    const auto found = std::find_if(root.data.begin(), root.data.end(),
+                                    [&value](const DirectoryData& item) { return item.name == value.name; });
+    if (found == root.data.end()) {
+        root.data.push_back(std::move(value));
+        return true;
+    }
+    if (found->type == value.type && found->boolValue == value.boolValue && found->intValue == value.intValue) {
+        return false;
+    }
+    *found = std::move(value);
+    return true;
+}
+
+bool SetWorldSwitch(Directory& root, const char* name, bool on) {
+    DirectoryData value;
+    value.name = name;
+    value.type = DirectoryType::Bool;
+    value.boolValue = on;
+    return SetWorldValue(root, std::move(value));
+}
+
+// GangsMode (World+0x4644) is 0 without gangs, 1 with the base game's and 2
+// to 4 with the Gangs DLC's; WeatherMode (World+0x4638) is 0 without weather
+// and 1 with the base game's. On keeps a mode the world already has.
+bool SetWorldMode(Directory& root, const char* name, bool on) {
+    const DirectoryData* current = root.FindData(name);
+    DirectoryData value;
+    value.name = name;
+    value.type = DirectoryType::Int;
+    value.intValue = !on ? 0 : current && current->type == DirectoryType::Int && current->intValue > 0
+                               ? current->intValue
+                               : 1;
+    return SetWorldValue(root, std::move(value));
+}
+
+// Older saves say the same under these names, and the loader (0x7CC2D0) lets
+// them win over the modes.
+bool DropWorldValue(Directory& root, const char* name) {
+    const auto found = std::find_if(root.data.begin(), root.data.end(),
+                                    [name](const DirectoryData& item) { return item.name == name; });
+    if (found == root.data.end()) {
+        return false;
+    }
+    root.data.erase(found);
+    return true;
+}
+
+bool SetWorldOptions(Directory& root, const WorldOptions& options) {
+    bool changed = false;
+    if (options.gangs) {
+        changed |= DropWorldValue(root, "EnabledGangs");
+        changed |= SetWorldMode(root, "GangsMode", *options.gangs);
+    }
+    if (options.weather) {
+        changed |= DropWorldValue(root, "EnabledWeather");
+        changed |= SetWorldMode(root, "WeatherMode", *options.weather);
+        changed |= SetWorldSwitch(root, "EnabledTemperature", *options.weather);
+    }
+    const std::pair<const char*, const std::optional<bool>&> switches[] = {
+        {"StaffNeeds", options.staffNeeds},         {"EscapePlans", options.escapePlans},
+        {"EnabledEvents", options.events},          {"EnabledIntake", options.continuousIntake},
+        {"EnabledVisibility", options.fogOfWar},    {"UnlimitedFunds", options.unlimitedFunds},
+    };
+    for (const auto& [name, on] : switches) {
+        if (on) {
+            changed |= SetWorldSwitch(root, name, *on);
+        }
+    }
+    return changed;
+}
+
+// The world as server.conf wants it. A checkpoint is re-encoded only when
+// that changed it.
+bool ApplyWorldSettings(const ServerConfig& config, ServerWorld& world, std::string& error) {
+    bool changed = SetWorldOptions(world.root, config.worldOptions);
+    if (!config.failureConditions) {
+        changed |= SwitchFailureConditionsOff(world.root, world.clearedFailure, world.clearedCalls);
+    }
+    if (!changed) {
         return true;
     }
     world.stats = CountDirectory(world.root);
@@ -123,7 +203,7 @@ bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& 
         ServerWorld restored;
         std::string checkpointError;
         if (LoadCheckpoint(checkpoint, restored, checkpointError) &&
-            ApplyFailureConditions(config, restored, checkpointError)) {
+            ApplyWorldSettings(config, restored, checkpointError)) {
             out = std::move(restored);
             return true;
         }
@@ -158,7 +238,7 @@ bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& 
         error = "world " + path.string() + " is not a Prison Architect save (no Cells or Objects)";
         return false;
     }
-    ApplyFailureConditions(config, world, error);
+    ApplyWorldSettings(config, world, error);
     world.stats = CountDirectory(world.root);
     if (!BuildWorldSnapshot(world.root, world.snapshot, error)) {
         error = "cannot build snapshot of " + path.string() + ": " + error;
@@ -167,6 +247,25 @@ bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& 
     world.note = checkpointNote;
     out = std::move(world);
     return true;
+}
+
+std::string DescribeWorldOptions(const Directory& root) {
+    const std::pair<const char*, const char*> options[] = {
+        {"gangs", "GangsMode"},          {"staff-needs", "StaffNeeds"},
+        {"escape-plans", "EscapePlans"}, {"events", "EnabledEvents"},
+        {"continuous-intake", "EnabledIntake"},
+        {"fog-of-war", "EnabledVisibility"},
+        {"weather", "WeatherMode"},      {"unlimited-funds", "UnlimitedFunds"},
+    };
+    std::string out;
+    for (const auto& [name, key] : options) {
+        const DirectoryData* value = root.FindData(key);
+        const int32_t state = !value                              ? 0
+                              : value->type == DirectoryType::Int ? value->intValue
+                                                                  : (value->boolValue ? 1 : 0);
+        out += (out.empty() ? "" : " ") + std::string(name) + "=" + std::to_string(state);
+    }
+    return out;
 }
 
 std::filesystem::path CheckpointPathFor(const ServerConfig& config) {
