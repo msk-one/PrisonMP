@@ -71,10 +71,14 @@ function prisonmp.getConfig(key) end
 ---@param value boolean|integer|string
 function prisonmp.emit(event, value) end
 
----Server. Set the speed for the whole prison. Needs game.speed.
+---Server. Set the speed for the whole prison: 0 (paused), 1, 2 or 3. Needs game.speed.
 ---@param speed integer
 ---@return boolean
 function prisonmp.setGameSpeed(speed) end
+
+---Server. Read the prison's speed: 0 (paused), 1, 2 or 3.
+---@return integer
+function prisonmp.getGameSpeed() end
 
 ---Server. Send to one ready actor, or -1 for everyone ready.
 ---@param event string

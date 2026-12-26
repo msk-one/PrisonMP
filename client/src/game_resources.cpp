@@ -401,7 +401,7 @@ bool ClientResourceHost::OnEvent(const ResourceEvent& event, std::string& error)
     if (event.resource.empty() && event.kind == ResourceEventKind::Custom &&
         event.name == kResourceSpeedControlName) {
         if (event.value.type != ScriptValueType::Integer ||
-            (event.value.integerValue != 1 && event.value.integerValue != 2)) {
+            !IsRoomSpeed(event.value.integerValue)) {
             error = "invalid speed control value";
             return false;
         }
@@ -551,7 +551,7 @@ bool ClientResourceHost::OnEvent(const ResourceEvent& event, std::string& error)
     }
     if (event.name == kResourceSpeedControlName) {
         if (event.value.type != ScriptValueType::Integer ||
-            (event.value.integerValue != 1 && event.value.integerValue != 2)) {
+            !IsRoomSpeed(event.value.integerValue)) {
             error = "invalid speed control value";
             return false;
         }

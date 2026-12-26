@@ -50,6 +50,7 @@ page is the map.
 | 26 | ScriptEvent | both | resource events with table payloads |
 | 27 | StateBagChange | both | state bag updates |
 | 28-31 | ModManifestChunk, ModFileRequest, ModFileChunk, ModsInstalled | both | mod sync |
+| 32 | SpeedStatus | server to game | the room's speed (0 paused, 1, 2 or 3) and whether this player may change it, for games with that feature |
 
 Id 8 was a message until protocol 13 and is not used again.
 
@@ -132,11 +133,22 @@ May be added in a release without changing `kProtocolVersion`:
   has to work without them.
 - Values of the package and platform fields in Hello. An older server reads
   them as unknown.
-- An optional feature that both sides have said they know. The first one adds
-  a field of feature bits to the end of Hello and HelloAccepted. A game may
-  use the feature, new message types included, only when the server's
-  HelloAccepted has its bit, and a server only when the game's Hello has it.
+- An optional feature that both sides have said they know, as a new bit in the
+  feature bits. A game may use the feature, new message types included, only
+  when the server's HelloAccepted has its bit, and a server only when the
+  game's Hello has it.
 - Fields at the end of a Status, the reply to a server query.
+
+The feature bits are 32 bits at the end of Hello and HelloAccepted. 0.2.0
+sends none, which reads as no features, and later fields come after them.
+
+| Bit | Feature |
+|---:|---|
+| 0 | SpeedStatus, and the speeds 0 (paused) and 3 in it and in the server's speed control. The server sends it when the player is ready and when the speed or the player's `command.speed` permission changes. The game shows its speed buttons with it; a press is the chat line `/speed N`. |
+
+A game without bit 0 follows speeds 1 and 2 only. The server keeps the room at
+those while such a game is in it, and answers its SessionRequest with
+`ProtocolMismatch` while the room is at another speed.
 
 Needs a new `kProtocolVersion`:
 

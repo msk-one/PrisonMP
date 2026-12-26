@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -128,6 +129,10 @@ private:
         std::string displayName;
         TokenBucket chat;
         uint32_t chatDropped = 0;
+        // The optional protocol parts the game's Hello says it knows.
+        uint32_t features = 0;
+        // The last SpeedStatus of this session.
+        std::optional<SpeedStatus> speedStatus;
         TokenBucket scriptEvents;
         TokenBucket scriptBytes;
         TokenBucket simulatorEvents;
@@ -192,13 +197,15 @@ private:
         // The host's save count arrived: its events from here on are not in
         // the snapshot and are held for the joiner.
         bool hostSaveCut = false;
+        bool hostResumed = false;
+        bool joinerLoaded = false;
         // The server streams its own world as stock actor 1: no host game,
-        // one chunk per joiner ack, the way the stock send loop paces.
+        // one ack back per chunk.
         bool served = false;
         uint32_t chunksAcked = 0;
         bool servedLoaded = false;
-        // The server is the joiner (checkpoint actor): only the simulator is
-        // paused, its save is decoded into the server's world, nobody loads.
+        // The server is the joiner (checkpoint actor): nobody is paused, the
+        // simulator's save is decoded into the server's world, nobody loads.
         bool checkpoint = false;
         int32_t checkpointToken = 0;
         // What asked for the checkpoint (timer, console, shutdown, script).
@@ -294,7 +301,10 @@ private:
     bool HasReadyHost() const;
     void SendPause(const ClientState& client, uint16_t actorId, uint64_t gameplaySnapshot,
                    Channel channel = Channel::Control);
-    void SendResumeToLoadedClients();
+    void ReplayAuthorization();
+    void SendResume(uint16_t transportId);
+    void ResumeRoom();
+    void FinishJoinTransfer();
     void CompleteTransfer();
     void StartNextQueued();
     void AbortTransfer(DisconnectReason reason, uint16_t skipTransportId = 0);
@@ -350,6 +360,22 @@ private:
     bool ScriptQuery(const std::string& kind, const ScriptValue& argument, ScriptValue& out) const;
     std::vector<PresencePlayer> Roster() const;
     void BroadcastPresence(PresenceChange change, uint16_t actorId, DisconnectReason reason);
+    // Tells the ready games that know SpeedStatus the speed and what their
+    // player may do with it, where either changed.
+    void SendSpeedStatus();
+    // The room's speed from now on, also after a restart.
+    void StoreRoomSpeed(int32_t speed, const std::string& by);
+    // "paused since TIME by WHO", or empty while the game runs.
+    std::string PausedText() const;
+    // Why the room cannot run at this speed now, or empty: a game from before
+    // kFeatureSpeedStatus follows only 1 and 2.
+    std::string SpeedRefusal(int32_t speed) const;
+    // Turns such a game away from a room it cannot follow.
+    bool RefuseOlderGame(ClientState& client);
+    bool MayChangeSpeed(const ClientState& client) const;
+    // After an admin left a paused room: tells the others when nobody still
+    // here can resume it.
+    void TellWhoCanResume();
     void LogPlayers();
     // The identifiers of a player with a live session, or null.
     const std::vector<std::string>* IdentifiersOf(uint16_t actor) const;
@@ -398,7 +424,7 @@ private:
     // and restart, and /help for everyone. False when VERB is none of them
     // (resources get it).
     bool RunPlayerCommand(uint16_t actor, const std::string& line);
-    // 1 or 2. Applied now when a game simulates, else when one does.
+    // IsRoomSpeed. Applied now when a game simulates, else when one does.
     // Announced in chat; name (empty for the console) says who set it.
     bool SetServerSpeed(int32_t speed, const std::string& by, const std::string& name, std::string& error);
     bool Unban(const std::string& identifier);
@@ -421,7 +447,7 @@ private:
     // Authorized speed from a resource: only with a Ready host and no active
     // transfer; the control goes to the host first, then to every other
     // ready session, on the reliable Control channel.
-    bool ApplyResourceSpeed(const std::string& resource, int32_t speed);
+    bool ApplyResourceSpeed(const std::string& resource, int32_t speed, const std::string& by);
     // prisonmp.simulatorEval: sends the chunk to the ready simulator and
     // waits for its answer (OnSimulatorResult) or a failure (ExpireSimulatorEvals).
     bool RequestSimulatorEval(const std::string& resource, const std::string& source, const std::string& resultEvent);
@@ -474,7 +500,7 @@ private:
     std::map<uint16_t, ModUpload> modUploads_;
     // Game speed is fixed at 1x until a server resource with game.speed
     // changes it; joins resume at it and a new authority is set to it.
-    int32_t serverSpeed_ = 1;
+    RoomSpeed roomSpeed_;
     struct PendingSimulatorEval {
         uint32_t id = 0;
         std::string resource;
