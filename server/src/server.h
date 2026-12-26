@@ -403,6 +403,7 @@ private:
     void EndClientSession(ClientState& client, DisconnectReason reason);
     void EndWorldForHostLoss(uint16_t hostTransportId);
     void HandOverWorld(uint16_t hostTransportId);
+    void ReloadOtherPlayers(uint16_t hostTransportId, const char* why);
     // An actor 1 session exists that is not the ready simulator yet.
     bool SimulatorJoining() const;
     // Cleans up a transport that is gone (drop, timeout, post-disconnect
