@@ -283,14 +283,13 @@ void ScenarioCoordinatedSnapshotTransfer() {
                  "event=snapshot-auth-replay transfer=1", "server");
     RequireOrder(log, "event=snapshot-auth-replay transfer=1",
                  "event=snapshot-save-count transfer=1 chunks=3", "server");
-    RequireOrder(log, "event=snapshot-save-count transfer=1 chunks=3",
-                 "event=snapshot-loaded transfer=1", "server");
-    RequireOrder(log, "event=snapshot-loaded transfer=1",
-                 "event=snapshot-resume-sent transfer=1", "server");
-    RequireOrder(log, "event=snapshot-resume-sent transfer=1",
-                 "event=snapshot-resumed transfer=1", "server");
-    RequireOrder(log, "event=snapshot-resumed transfer=1", "event=session-ready session=2 actor=2",
-                 "server");
+    // The simulator plays on as soon as its save is cut, long before the
+    // joiner (which holds its Loaded report for 8 s) is done with it.
+    RequireSequence(log,
+                    {"event=snapshot-save-count transfer=1 chunks=3", "event=snapshot-resume-sent transfer=1 actor=1",
+                     "event=snapshot-resumed transfer=1", "event=snapshot-loaded transfer=1",
+                     "event=snapshot-resume-sent transfer=1 actor=2", "event=session-ready session=2 actor=2"},
+                    "server");
     // Queued transfer 2 runs only after transfer 1 completed.
     RequireOrder(log, "event=snapshot-complete transfer=1 actor=2",
                  "event=snapshot-begin transfer=2", "server");
@@ -1381,6 +1380,8 @@ void ScenarioServedWorldJoin() {
         "event=snapshot-pause-sent transfer=1 actor=1", count};
     for (uint32_t i = 0; i < chunks; ++i) {
         steps.push_back("event=snapshot-chunk transfer=1 index=" + std::to_string(i));
+    }
+    for (uint32_t i = 0; i < chunks; ++i) {
         steps.push_back("event=snapshot-ack transfer=1 actor=1 index=" + std::to_string(i));
     }
     RequireSequence(log, steps, "server");
@@ -1628,10 +1629,13 @@ void ScenarioSimulatorElection() {
                      "event=snapshot-auth-replay transfer=2 actor=2",
                      "event=snapshot-save-control transfer=2 rpc=4 actor=1",
                      "event=snapshot-save-count transfer=2 chunks=3",
-                     "event=snapshot-loaded transfer=2",
-                     "event=snapshot-resumed transfer=2",
                      "event=snapshot-complete transfer=2 actor=2"},
                     "server");
+    // The simulator resumes and the joiner loads side by side, in either order.
+    for (const char* step : {"event=snapshot-resumed transfer=2", "event=snapshot-loaded transfer=2"}) {
+        RequireSequence(log, {"event=snapshot-save-count transfer=2 chunks=3", step, "event=snapshot-complete transfer=2 actor=2"},
+                        "server");
+    }
     RequireAbsent(log, "event=snapshot-begin transfer=2 joiner-session=2 actor=2 source=world", "server");
     RequireAbsent(log, "event=snapshot-abort", "server");
     RequireAbsent(log, "event=reject", "server");
@@ -1863,15 +1867,11 @@ void ScenarioCheckpoint() {
         "event=snapshot-resumed transfer=1 source=world",
         "event=simulator-elected session=1 actor=1",
         "event=checkpoint-begin transfer=2 trigger=console simulator=1",
-        "event=snapshot-pause-sent transfer=2 actor=1",
-        "event=snapshot-paused transfer=2",
         "event=snapshot-auth-replay transfer=2 actor=100",
         "event=checkpoint-save-control transfer=2 rpc=4",
         "event=checkpoint-save-control transfer=2 rpc=8",
         "event=checkpoint-save-count transfer=2 chunks=" + playedChunks,
         "event=checkpoint-saved transfer=2 path=",
-        "event=snapshot-resume-sent transfer=2 actor=1",
-        "event=snapshot-resumed transfer=2",
         "event=handover-begin players=0 world=checkpoint",
         "event=snapshot-begin transfer=3 joiner-session=2 actor=1 source=world",
         "event=snapshot-served-count transfer=3 chunks=" + playedChunks,
@@ -1880,7 +1880,6 @@ void ScenarioCheckpoint() {
         "event=console-quit",
         "event=checkpoint-begin transfer=4 trigger=shutdown simulator=1",
         "event=checkpoint-saved transfer=4",
-        "event=snapshot-resumed transfer=4",
         "event=server-stopped"};
     RequireSequence(log, steps, "server");
     RequireContains(log, "sha256=" + played.sha256, "server");
@@ -1891,21 +1890,26 @@ void ScenarioCheckpoint() {
     RequireContains(log, "event=checkpoint-begin transfer=2 trigger=console simulator=1 credential=own", "server");
     RequireAbsent(log, "event=snapshot-abort", "server");
     RequireAbsent(log, "event=reject", "server");
-    RequireAbsent(log, "event=snapshot-resume-sent transfer=2 actor=100", "server");
+    // A save stops nobody.
+    for (const char* transfer : {"2", "4"}) {
+        RequireAbsent(log, std::string("event=snapshot-pause-sent transfer=") + transfer, "server");
+        RequireAbsent(log, std::string("event=snapshot-resume-sent transfer=") + transfer, "server");
+    }
     RequireAbsent(log, "event=snapshot-save-control transfer=2", "server");
 
     const std::string simLog = prisonmp::test::ReadTextFile(simOut);
     RequireSequence(simLog,
-                    {"event=role-changed session=1 actor=1 role=1", "event=snapshot-pause transfer=2",
+                    {"event=role-changed session=1 actor=1 role=1",
                      "event=auth-replay-received rpc=5 actor=100", "event=save-control-sent rpc=4 target=100",
-                     "event=save-acked-complete chunks=" + playedChunks, "event=snapshot-resume transfer=2"},
+                     "event=save-acked-complete chunks=" + playedChunks},
                     "simulator");
+    RequireAbsent(simLog, "event=snapshot-pause transfer=2", "simulator");
     RequireAbsent(simLog, "error=", "simulator");
     const std::string nextLog = prisonmp::test::ReadTextFile(nextOut);
     RequireSequence(nextLog,
                     {"event=snapshot-resume transfer=3", "event=auth-replay-received rpc=5 actor=100",
                      "event=save-acked-complete chunks=" + std::to_string(later.chunks.size()),
-                     "event=snapshot-resume transfer=4", "event=server-shutdown"},
+                     "event=server-shutdown"},
                     "next");
     RequireAbsent(nextLog, "error=", "next");
 

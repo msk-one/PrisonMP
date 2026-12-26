@@ -60,6 +60,8 @@ Server* g_interceptServer = nullptr;
 // explicit log - never an unbounded buffer.
 constexpr size_t kMaxHeldGameplayPerClient = 1024;
 constexpr size_t kMaxHeldGameplayBytesPerClient = 8u * 1024u * 1024u;
+// The room plays on while a joiner loads its world, a minute on a slow PC.
+constexpr size_t kMaxHeldGameplayForJoiner = 16384;
 constexpr size_t kMaxPendingJoiners = 7; // actors 2..8 minus the active joiner
 // World loads one connection may fail in a row before it is refused. Each
 // failed load of a live world pauses the room until it is aborted.
@@ -1205,7 +1207,8 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
     // it is in the save is unknowable here. Everyone is paused, so it waits
     // and is replayed in order right after the cut: post-save for the host,
     // held for the joiner.
-    if (hasTransfer_ && !transfer_.hostSaveCut && record->role != StockRole::Host) {
+    // A checkpoint has no joiner to keep in step, so nothing waits for it.
+    if (hasTransfer_ && !transfer_.checkpoint && !transfer_.hostSaveCut && record->role != StockRole::Host) {
         if (deferredNonHost_.size() >= kMaxHeldGameplayPerClient ||
             deferredNonHostBytes_ + packet->dataLength > kMaxHeldGameplayBytesPerClient) {
             Reject(client, DisconnectReason::TooLarge, "gameplay overflow during snapshot pause");
@@ -1550,8 +1553,13 @@ void Server::BeginServedTransfer(ClientState& client, const SessionRecord& recor
          "bytes=%zu sha256=%s",
          static_cast<unsigned long long>(progress.transferId), chunks, token,
          world_.contentMask, snapshot.block.size(), snapshot.sha256.c_str());
-    if (!SendServedChunk(client)) {
-        AbortTransfer(DisconnectReason::Malformed);
+    // Everything goes out at once: waiting for an ack per chunk costs a round
+    // trip each, and the joiner's transport keeps the order.
+    while (transfer_.chunksRelayed < chunks) {
+        if (!SendServedChunk(client)) {
+            AbortTransfer(DisconnectReason::Malformed);
+            return;
+        }
     }
 }
 
@@ -1583,7 +1591,6 @@ bool Server::SendServedChunk(ClientState& joiner) {
 }
 
 // A served join's RPC 2: exactly one ack per chunk sent, to actor 1, empty.
-// Each ack releases the next chunk until the whole world is out.
 void Server::HandleServedSaveAck(ClientState& client, const StockEvent& stock) {
     if (stock.targetCount != 1 || stock.targetActors[0] != 1) {
         Reject(client, DisconnectReason::Malformed, "save ack must target actor 1");
@@ -1597,12 +1604,6 @@ void Server::HandleServedSaveAck(ClientState& client, const StockEvent& stock) {
     Logf("event=snapshot-ack transfer=%llu actor=%u index=%u source=world",
          static_cast<unsigned long long>(transfer_.transferId), stock.sourceActor,
          transfer_.chunksAcked - 1);
-    if (transfer_.chunksRelayed < world_.snapshot.chunks.size()) {
-        if (!SendServedChunk(client)) {
-            AbortTransfer(DisconnectReason::Malformed);
-        }
-        return;
-    }
     if (transfer_.servedLoaded && transfer_.chunksAcked == transfer_.chunksRelayed) {
         FinishServedTransfer();
     }
@@ -1612,7 +1613,7 @@ void Server::HandleServedSaveAck(ClientState& client, const StockEvent& stock) {
 // confirms its own resume.
 void Server::FinishServedTransfer() {
     const uint64_t transferId = transfer_.transferId;
-    SendResumeToLoadedClients();
+    SendResume(transfer_.joinerTransport);
     coordinator_.Resumed(transferId, CurrentTimeMs());
     Logf("event=snapshot-resumed transfer=%llu source=world",
          static_cast<unsigned long long>(transferId));
@@ -1620,9 +1621,11 @@ void Server::FinishServedTransfer() {
 }
 
 // A checkpoint asks the simulator for its save the way a joiner does, as
-// stock actor kCheckpointActorId: the simulator alone pauses, drains and
-// gets the AuthoriseConnection replay; its stock save path streams RPC 4, 8,
-// 1 and 3 to that actor and the server acknowledges each chunk itself. The
+// stock actor kCheckpointActorId: the simulator gets an AuthoriseConnection
+// and its stock save path streams RPC 4, 8, 1 and 3 to that actor, and the
+// server acknowledges each chunk itself. The game writes its whole world in
+// one call on its own thread and compresses that copy on another, so the save
+// is one moment of the prison without a pause, and play goes on. The
 // decoded world replaces the server's and is written to the checkpoint file.
 // Only one transfer runs at a time, so a checkpoint asked for during a join
 // waits for it.
@@ -1685,7 +1688,23 @@ void Server::BeginCheckpoint(const char* reason) {
     Logf("event=checkpoint-begin transfer=%llu trigger=%s simulator=%u credential=%s",
          static_cast<unsigned long long>(progress.transferId), reason, hostRecord->actorId,
          own.empty() ? "empty" : "own");
-    SendPause(hostIt->second, hostRecord->actorId, transfer_.hostGameplaySnapshot);
+    if (!coordinator_.Paused(progress.transferId, roomSpeed_.speed, 1, now) ||
+        !coordinator_.Drain(progress.transferId, 2, now)) {
+        AbortTransfer(DisconnectReason::Aborted);
+        return;
+    }
+    ReplayAuthorization();
+}
+
+void Server::ReplayAuthorization() {
+    const auto hostIt = clients_.find(transfer_.hostTransport);
+    if (hostIt == clients_.end()) {
+        return;
+    }
+    Send(hostIt->second, Channel::Bulk, EncodeStockEvent(transfer_.authorization), true);
+    Logf("event=snapshot-auth-replay transfer=%llu actor=%u payload-size=%llu",
+         static_cast<unsigned long long>(transfer_.transferId), transfer_.authorization.sourceActor,
+         static_cast<unsigned long long>(transfer_.authorization.payload.size()));
 }
 
 void Server::HandleCheckpointSaveRpc(ClientState& host, const StockEvent& stock) {
@@ -1763,7 +1782,8 @@ void Server::FinishCheckpoint() {
              world_.snapshot.sha256.c_str(), world_.contentMask);
     }
     const std::string trigger = transfer_.checkpointTrigger;
-    SendResumeToLoadedClients();
+    coordinator_.Resumed(transferId, CurrentTimeMs());
+    CompleteTransfer();
     resources_.OnGameEvent("checkpoint_saved", {ScriptString(trigger)});
 }
 
@@ -2045,6 +2065,9 @@ void Server::HandleHostSaveRpc(ClientState& client, const StockEvent& stock) {
         Logf("event=snapshot-save-count transfer=%llu chunks=%u second=%u",
              static_cast<unsigned long long>(transferId), chunks, uncompressedSize);
         ReleaseDeferredNonHost();
+        // The save is complete, so the room plays on while it travels and
+        // loads. What happens meanwhile is held for the joiner.
+        ResumeRoom();
         return;
     }
     if (progress->state != SnapshotState::TransferringChunks) {
@@ -2130,15 +2153,7 @@ void Server::OnSnapshotControl(ClientState& client, const ENetPacket* packet) {
         // authorization through the stock host save path. The replay is
         // save-path traffic: it travels on the Bulk channel so it never
         // pollutes the gameplay sequence barrier.
-        const auto hostIt = clients_.find(transfer_.hostTransport);
-        if (hostIt != clients_.end()) {
-            Send(hostIt->second, Channel::Bulk, EncodeStockEvent(transfer_.authorization),
-                 true);
-            Logf("event=snapshot-auth-replay transfer=%llu actor=%u payload-size=%llu",
-                 static_cast<unsigned long long>(transferId),
-                 transfer_.authorization.sourceActor,
-                 static_cast<unsigned long long>(transfer_.authorization.payload.size()));
-        }
+        ReplayAuthorization();
         break;
     }
     case SnapshotPhase::Loaded: {
@@ -2170,7 +2185,9 @@ void Server::OnSnapshotControl(ClientState& client, const ENetPacket* packet) {
             }
             break;
         }
-        SendResumeToLoadedClients();
+        SendResume(transfer_.joinerTransport);
+        transfer_.joinerLoaded = true;
+        FinishJoinTransfer();
         break;
     }
     case SnapshotPhase::Resumed: {
@@ -2178,13 +2195,16 @@ void Server::OnSnapshotControl(ClientState& client, const ENetPacket* packet) {
             Logf("event=snapshot-reject transport=%u phase=6 reason=not-host", id);
             return;
         }
-        if (!coordinator_.Resumed(transferId, now)) {
+        // The simulator resumes long before the joiner has loaded, so its
+        // answer can outlive a transfer the joiner ended.
+        if (control.transferId != transferId || !transfer_.hostSaveCut || transfer_.hostResumed) {
             Logf("event=snapshot-reject transport=%u phase=6 reason=stale-transfer", id);
             return;
         }
         Logf("event=snapshot-resumed transfer=%llu",
              static_cast<unsigned long long>(transferId));
-        CompleteTransfer();
+        transfer_.hostResumed = true;
+        FinishJoinTransfer();
         break;
     }
     case SnapshotPhase::Abort: {
@@ -2212,43 +2232,46 @@ void Server::OnSnapshotControl(ClientState& client, const ENetPacket* packet) {
     }
 }
 
-void Server::SendResumeToLoadedClients() {
-    if (!hasTransfer_) {
+void Server::SendResume(uint16_t transportId) {
+    const auto it = clients_.find(transportId);
+    if (!hasTransfer_ || it == clients_.end()) {
         return;
     }
-    const auto* progress = coordinator_.Progress();
+    const SessionRecord* record = SessionFor(it->second);
     SnapshotControl resume{};
     resume.transferId = transfer_.transferId;
+    resume.actorId = record ? record->actorId : 0;
     resume.phase = SnapshotPhase::Resume;
-    resume.sequence = progress->sequence;
+    resume.sequence = coordinator_.Progress()->sequence;
     // The room's speed rather than what the simulator read as it stopped: a
     // change on its way to it then would leave the joiner at the old one.
     resume.previousSpeed = roomSpeed_.speed;
-    const auto sendResume = [&](uint16_t transportId) {
-        const auto it = clients_.find(transportId);
-        if (it == clients_.end()) {
-            return;
-        }
-        const SessionRecord* record = SessionFor(it->second);
-        resume.actorId = record ? record->actorId : 0;
-        Send(it->second, Channel::Control, EncodeSnapshotControl(resume), true);
-        Logf("event=snapshot-resume-sent transfer=%llu actor=%u prev-speed=%d",
-             static_cast<unsigned long long>(resume.transferId), resume.actorId,
-             resume.previousSpeed);
-    };
-    sendResume(transfer_.hostTransport);
-    sendResume(transfer_.joinerTransport);
-    if (transfer_.served || transfer_.checkpoint) {
-        return;
-    }
+    Send(it->second, Channel::Control, EncodeSnapshotControl(resume), true);
+    Logf("event=snapshot-resume-sent transfer=%llu actor=%u prev-speed=%d",
+         static_cast<unsigned long long>(resume.transferId), resume.actorId, resume.previousSpeed);
+}
+
+// Everyone who was playing when the join began: the simulator and the other
+// loaded games, not the joiner.
+void Server::ResumeRoom() {
+    SendResume(transfer_.hostTransport);
     for (auto& [otherId, other] : clients_) {
         if (otherId == transfer_.hostTransport || otherId == transfer_.joinerTransport) {
             continue;
         }
         const SessionRecord* otherRecord = SessionFor(other);
         if (otherRecord && otherRecord->state == SessionState::Ready) {
-            sendResume(otherId);
+            SendResume(otherId);
         }
+    }
+}
+
+// A join is over once the simulator plays again and the joiner has loaded,
+// whichever comes last.
+void Server::FinishJoinTransfer() {
+    if (transfer_.hostResumed && transfer_.joinerLoaded &&
+        coordinator_.Resumed(transfer_.transferId, CurrentTimeMs())) {
+        CompleteTransfer();
     }
 }
 
@@ -2481,7 +2504,7 @@ bool Server::HoldGameplayFor(uint16_t transportId, const std::vector<uint8_t>& e
         return true;
     }
     auto& held = heldGameplay_[transportId];
-    if (heldOverflowTransport_ == transportId || held.messages.size() >= kMaxHeldGameplayPerClient ||
+    if (heldOverflowTransport_ == transportId || held.messages.size() >= kMaxHeldGameplayForJoiner ||
         held.bytes + encoded.size() > kMaxHeldGameplayBytesPerClient) {
         // A dropped event would desync the joiner's world; FailHeldOverflow
         // fails the joiner once the caller's delivery loop ends.

@@ -1310,7 +1310,8 @@ private:
             Logf("event=checkpoint-refused rpc=7 target=%u", stock.sourceActor);
             return;
         }
-        if (options_.snapshotSimHost && stock.rpcId == 5 && !saveProduced_) {
+        if (options_.snapshotSimHost && stock.rpcId == 5 &&
+            (!saveProduced_ || stock.sourceActor == prisonmp::kCheckpointActorId)) {
             replayJoinerActor_ = stock.sourceActor;
             Logf("event=auth-replay-received rpc=%u actor=%u", stock.rpcId, stock.sourceActor);
             ProduceSyntheticSave();

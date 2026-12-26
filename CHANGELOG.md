@@ -3,6 +3,8 @@
 ## Unreleased
 
 Players:
+- The server's regular saves no longer stop the prison, and another player joining stops it only for a moment instead of until they have loaded.
+- When the player whose game runs the prison leaves, the others are back in it sooner.
 - The space under the clock is back in use in a session: it shows the game speed, or that the game is paused, and how many players are in the room.
 - In your own prison, after you leave a server, the clock has its speed and pause buttons again, and the speed and pause keys work.
 - The installer welcomes you: one page about what PrisonMP is, one button to install, then straight to the server list. What it changes on your PC is one line, with the [details](docs/troubleshooting.md#what-does-prisonmp-change-on-my-pc) a click away, also in the Start menu.
