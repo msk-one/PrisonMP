@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- Players who joined hear the prison now: deliveries, building, doors, fights, alarms and money. Until now only the player whose game runs the prison did. That player needs this release too.
+
 ## 0.2.1
 
 Players:
@@ -18,7 +23,6 @@ Players:
 - [What a name can be](docs/troubleshooting.md#how-do-i-change-my-name): up to 32 letters in any language, no invisible characters, nothing that reads like the server or an admin.
 - `install.bat` uses the name you picked as well.
 - The launcher refuses a join link that is followed by launcher options.
-- Players who joined hear the prison now: deliveries, building, doors, fights, alarms and money. Until now only the player whose game runs the prison did. That player needs this release too.
 
 Server owners:
 - Admins have speed buttons in the game. Players allowed `command.speed` get the game's own buttons under the clock, and pressing one sets the speed for everyone, like `/speed`. [How to allow it](docs/server-admin.md#game-speed).
