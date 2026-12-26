@@ -20,8 +20,9 @@ struct BuiltInCommand {
 const std::vector<BuiltInCommand>& BuiltInCommands();
 const BuiltInCommand* FindBuiltInCommand(std::string_view verb);
 
-// The game shows eight chat lines and cannot scroll back.
-constexpr size_t kHelpCommandsPerPage = 6;
+// The game shows eight chat lines while nobody types: these, the page note and
+// a line or two for commands of the player's own game.
+constexpr size_t kHelpCommandsPerPage = 5;
 
 // The chat lines /help answers with: one per command, then the page. entries
 // are the lines of the commands this player may use. A page that is not there

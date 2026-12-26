@@ -384,13 +384,14 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.adminTokenPath = std::string(value);
-        } else if (key == "identity_path" || key == "bans_path" || key == "ip_key_path") {
+        } else if (key == "identity_path" || key == "bans_path" || key == "ops_path" || key == "ip_key_path") {
             if (value.empty() || value.size() > 1024) {
                 error = LinePrefix(lineNumber) + std::string(key) + " must be a path of 1-1024 bytes";
                 return false;
             }
             (key == "identity_path" ? config.identityPath
              : key == "bans_path"   ? config.bansPath
+             : key == "ops_path"    ? config.opsPath
                                     : config.ipKeyPath) = std::string(value);
         } else if (key == "workshop_fetch") {
             if (value != "0" && value != "1") {

@@ -147,7 +147,7 @@ says whether the command is restricted, which section 10 explains.
 prisonmp.registerCommand('visits', showVisits, false, 'how often players came by')
 ```
 
-`/help` lists only what the player may use, six at a time, and `/help 2`
+`/help` lists only what the player may use, five at a time, and `/help 2`
 goes on. A resource that registers `help` itself answers instead.
 
 ## 7. Talking to other resources

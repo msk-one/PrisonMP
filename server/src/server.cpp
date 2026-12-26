@@ -3738,6 +3738,16 @@ void Server::RunConsoleLine(const std::string& rawLine) {
             Logf("event=console-error error=%s is not banned", command.text.c_str());
         }
         return;
+    case OperatorCommandKind::Op:
+    case OperatorCommandKind::Deop: {
+        std::string done;
+        if (SetOp(command.text, command.kind == OperatorCommandKind::Op, 0, "", done, error)) {
+            Logf("event=console-command result=ok detail=%s", done.c_str());
+        } else {
+            Logf("event=console-error error=%s", error.c_str());
+        }
+        return;
+    }
     case OperatorCommandKind::Speed:
         if (!SetServerSpeed(command.speed, "console", "", error)) {
             Logf("event=console-error error=%s", error.c_str());
@@ -3752,9 +3762,13 @@ void Server::RunConsoleLine(const std::string& rawLine) {
         return;
     case OperatorCommandKind::Aces: {
         const std::vector<std::string> lines = access_.Describe();
-        Logf("event=aces count=%zu", lines.size());
+        Logf("event=aces count=%zu", lines.size() + ops_.Entries().size());
         for (const std::string& line : lines) {
             Logf("event=ace %s", line.c_str());
+        }
+        for (const auto& [license, entry] : ops_.Entries()) {
+            Logf("event=ace add_principal identifier.%s %s source=op since=%llu name=%s", license.c_str(), kAdminGroup,
+                 static_cast<unsigned long long>(entry.unixSeconds), entry.reason.c_str());
         }
         return;
     }
@@ -4278,6 +4292,108 @@ bool Server::Unban(const std::string& identifier) {
     return true;
 }
 
+bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, const std::string& byName,
+                   std::string& done, std::string& error) {
+    const bool byLicense = ValidLicense(target);
+    if (!byLicense && ValidIdentifier(target)) {
+        error = "Only a license: identifier is proven. Use that one, the player's number or name.";
+        return false;
+    }
+    const bool byNumber = target.size() == 1 && target[0] >= '0' && target[0] <= '9';
+    std::string byWhom;
+    std::string license = byLicense ? target : std::string();
+    std::string name = target;
+    size_t matches = 0;
+    for (const auto& [id, client] : clients_) {
+        const SessionRecord* record = SessionFor(client);
+        if (!record || record->state == SessionState::Disconnected || client.rejected) {
+            continue;
+        }
+        std::string own;
+        for (const std::string& identifier : client.identifiers) {
+            if (ValidLicense(identifier)) {
+                own = identifier;
+            }
+        }
+        if (record->actorId == byActor) {
+            byWhom = own;
+        }
+        if (byLicense ? own == target
+                      : byNumber ? record->actorId == target[0] - '0' : client.displayName == target) {
+            ++matches;
+            license = own;
+            name = client.displayName + " (player " + std::to_string(record->actorId) + ")";
+        }
+    }
+    if (!byLicense && matches != 1) {
+        error = matches == 0 ? (byNumber ? "There is no player " : "Nobody here is called ") + target + "."
+                             : std::to_string(matches) + " players are called " + target + ". Use the player's number.";
+        return false;
+    }
+    if (license.empty()) {
+        error = name + " has no license, so the server could not know them again.";
+        return false;
+    }
+    const BanEntry* entry = ops_.Find(license);
+    const bool configured = access_.HasLink("identifier." + license, kAdminGroup);
+    if (grant) {
+        if (entry || configured) {
+            error = name + " is already an admin.";
+            return false;
+        }
+        if (!access_.GroupAllowsAnything(kAdminGroup)) {
+            error = "group.admin may do nothing yet. Add this line to server.conf: add_ace group.admin command allow";
+            return false;
+        }
+    } else {
+        if (byActor != 0 && license == byWhom) {
+            error = "You cannot take your own admin rights away. Another admin or the console can.";
+            return false;
+        }
+        if (!entry) {
+            error = configured ? name + " is an admin through add_principal. Take that line out of server.conf."
+                               : name + " is not an admin.";
+            return false;
+        }
+        if (matches == 0) {
+            name = entry->reason;
+        }
+    }
+    const uint64_t now = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count());
+    std::vector<uint16_t> told;
+    std::string plainName = "unknown";
+    for (const auto& [id, client] : clients_) {
+        const SessionRecord* record = SessionFor(client);
+        if (record && record->state != SessionState::Disconnected && !client.rejected &&
+            std::find(client.identifiers.begin(), client.identifiers.end(), license) != client.identifiers.end()) {
+            told.push_back(record->actorId);
+            plainName = client.displayName;
+        }
+    }
+    if (!(grant ? ops_.Add(license, now, plainName, error) : ops_.Remove(license, error))) {
+        Logf("event=ops-save-failed error=%s", error.c_str());
+        error = "Nothing changed: the server could not save its admin list. See its log.";
+        return false;
+    }
+    if (grant) {
+        access_.Grant(license);
+    } else {
+        access_.Revoke(license);
+    }
+    Logf("event=%s identifier=%s name=%s by=%s", grant ? "op-granted" : "op-revoked", license.c_str(), name.c_str(),
+         byActor == 0 ? "console" : ("actor:" + std::to_string(byActor)).c_str());
+    const std::string who = byName.empty() ? "The server" : byName;
+    for (const uint16_t actor : told) {
+        SendChatTo(actor, grant        ? who + " made you an admin."
+                          : configured ? who + " took back your op. You are still an admin through server.conf."
+                                       : who + " took your admin rights away.");
+    }
+    done = name + (grant ? " is now an admin." : configured ? " is still an admin through add_principal." : " is no longer an admin.");
+    return true;
+}
+
 bool Server::SetServerSpeed(int32_t speed, const std::string& by, const std::string& name, std::string& error) {
     if (speed != 1 && speed != 2) {
         error = "speed needs 1 or 2 (normal or fast)";
@@ -4372,6 +4488,10 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
             ok = Unban(command.text);
             error = command.text + " is not banned";
             done = "Unbanned " + command.text + ".";
+            break;
+        case OperatorCommandKind::Op:
+        case OperatorCommandKind::Deop:
+            ok = SetOp(command.text, command.kind == OperatorCommandKind::Op, actor, name, done, error);
             break;
         case OperatorCommandKind::Checkpoint:
             RequestCheckpoint("admin");
@@ -4531,8 +4651,19 @@ bool Server::LoadAccess() {
         Logf("error=bans detail=%s", error.c_str());
         return false;
     }
-    Logf("event=access identity=%s rules=%zu bans=%zu bans-path=%s", command_.config.identityPath.c_str(),
-         access_.Describe().size(), bans_.Entries().size(), command_.config.bansPath.c_str());
+    const std::filesystem::path opsPath = command_.config.opsPath.empty()
+                                              ? std::filesystem::path(command_.config.bansPath).parent_path() / "ops.txt"
+                                              : std::filesystem::path(command_.config.opsPath);
+    if (!ops_.Load(opsPath, error)) {
+        Logf("error=ops detail=%s", error.c_str());
+        return false;
+    }
+    for (const auto& [license, entry] : ops_.Entries()) {
+        access_.Grant(license);
+    }
+    Logf("event=access identity=%s rules=%zu bans=%zu bans-path=%s ops=%zu ops-path=%s",
+         command_.config.identityPath.c_str(), access_.Describe().size(), bans_.Entries().size(),
+         command_.config.bansPath.c_str(), ops_.Entries().size(), opsPath.u8string().c_str());
     return true;
 }
 

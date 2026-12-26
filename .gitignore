@@ -12,4 +12,5 @@ server.identity
 ip.key
 admin.token
 bans.txt
+ops.txt
 identity.key

@@ -13,6 +13,8 @@ const std::vector<BuiltInCommand>& BuiltInCommands() {
         {"kick", "ACTOR [REASON]", "remove a player"},
         {"ban", "ACTOR|IDENTIFIER [REASON]", "remove a player for good"},
         {"unban", "IDENTIFIER", "lift a ban"},
+        {"op", "PLAYER", "make a player an admin"},
+        {"deop", "PLAYER", "take a player's admin rights away"},
         {"checkpoint", "", "save the world now"},
         {"start", "NAME", "start a resource"},
         {"stop", "NAME", "stop a resource"},
