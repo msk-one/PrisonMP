@@ -36,7 +36,11 @@ Host (runs the server and the world)
    and delete worlds\default.prison.checkpoint. The prison cannot fail:
    the server switches the game's failure conditions off
    (failure_conditions=1 in server.conf keeps the prison's own setting).
-6. Game modes and tools are resources. The resources folder has samples:
+6. Game modes and tools are resources. To make your own, open PowerShell
+   here and run .\bin\prisonmp_server.exe --new-resource night_shift
+   See docs\resource-guide.md to try it without starting the game.
+   A zip update replaces sample files, so edit your own folder. Samples:
+   admin_tools (/money and /research for admins),
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
    warden_tablet (a tablet page on F6; players with the zip need the NUI
    download),
@@ -48,8 +52,9 @@ Host (runs the server and the world)
 7. Admins, kicks and bans: the server console takes players, kick N,
    ban N, unban and bans. To make someone an admin, copy their license:
    identifier from players into server.conf as shown in
-   docs\server-admin.md. Keep server.identity and bans.txt with your
-   backups.
+   docs\server-admin.md. That admin can then type /op and a player's name
+   in the game's chat to make others admins. Keep server.identity,
+   bans.txt and ops.txt with your backups.
 8. The admin panel: while the server runs, double-click admin-panel.bat.
    It opens players, kicks, bans, resources, the server log and a console
    in your browser. It only listens on this PC (127.0.0.1:40120).
@@ -75,8 +80,10 @@ In game
   page's own Close button gives them back.
 - Press Enter to chat, Enter again to send, Esc to cancel. Chat and join
   and leave notices show at the left edge of the game window.
-- Your name is your Steam name. The server shows "Name (2)" when two
-  players share one, and Player N when there is none.
+- Your name is the one you pick on hub.prison.mp or with change-name.bat.
+  Until you pick one it is your Steam name. The server shows "Name (2)" when
+  two players share one, and Player N when there is none or it reads like the
+  server or an admin. After changing it, run install.bat again if you use that.
 - Game speed is the same for everyone, and the speed and pause keys do
   nothing. The host sets it with "speed 0" (paused), "speed 1" (normal),
   "speed 2" (fast) or "speed 3" (fastest) in the server window or the admin

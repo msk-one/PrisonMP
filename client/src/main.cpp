@@ -238,6 +238,14 @@ struct Options {
     uint32_t floodPayloadBytes = 16;
     uint32_t floodRpc = 48;
     uint32_t floodExpectReason = 7;
+    // After ready: send each of these stock RPCs once to its target (actor 1
+    // by default) and expect to stay connected.
+    struct StockRpcToSend {
+        uint32_t rpc = 0;
+        uint32_t bytes = 0;
+        uint32_t target = 1;
+    };
+    std::vector<StockRpcToSend> stockRpcs;
     // Host: answer Resume with Resumed only after N ms, so a fast joiner's
     // SessionReady arrives first and is queued on the server.
     uint32_t snapshotResumedDelayMs = 0;
@@ -666,6 +674,29 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                     return false;
                 }
                 ++i;
+            } else if (arg == "--stock-rpcs" && i + 1 < argc) {
+                std::string_view list = argv[++i];
+                while (!list.empty()) {
+                    const std::string_view item = list.substr(0, list.find(','));
+                    list.remove_prefix(item.size());
+                    if (!list.empty()) {
+                        list.remove_prefix(1);
+                    }
+                    const size_t first = item.find(':');
+                    const size_t second = first == std::string_view::npos ? first : item.find(':', first + 1);
+                    Options::StockRpcToSend send;
+                    if (first == std::string_view::npos || !ParseUnsigned(item.substr(0, first), send.rpc) ||
+                        !ParseUnsigned(item.substr(first + 1, second == std::string_view::npos
+                                                                  ? std::string_view::npos
+                                                                  : second - first - 1),
+                                       send.bytes) ||
+                        (second != std::string_view::npos && !ParseUnsigned(item.substr(second + 1), send.target)) ||
+                        send.rpc > 0xFFFFu || send.bytes > prisonmp::kMaxStockPayloadBytes || send.target > 0xFFFFu) {
+                        std::cerr << "invalid value for: " << arg << '\n';
+                        return false;
+                    }
+                    options.stockRpcs.push_back(send);
+                }
             } else if (arg == "--snapshot-resumed-delay-ms" && i + 1 < argc) {
                 if (!ParseUnsigned(std::string_view(argv[i + 1]),
                                    options.snapshotResumedDelayMs)) {
@@ -855,6 +886,7 @@ public:
             DriveSoak(now);
             DriveFuzz(now);
             DriveFlood();
+            DriveStockRpcs();
         }
         Finish();
         enet_host_destroy(host_);
@@ -873,6 +905,11 @@ public:
                                       : rejected_ && static_cast<uint32_t>(disconnectReason_) ==
                                                          options_.floodExpectReason;
             return floodSent_ == options_.floodStock && expected ? 0 : 1;
+        }
+        if (!options_.stockRpcs.empty()) {
+            Logf("event=stock-rpcs-result sent=%zu rejected=%d reason=%u", stockRpcsSent_, rejected_ ? 1 : 0,
+                 static_cast<uint16_t>(disconnectReason_));
+            return stockRpcsSent_ == options_.stockRpcs.size() && !rejected_ ? 0 : 1;
         }
         const bool soakOk = ReportSoak();
 
@@ -1798,6 +1835,22 @@ private:
         Logf("event=flood-sent count=%u payload-bytes=%u", floodSent_, options_.floodPayloadBytes);
     }
 
+    void DriveStockRpcs() {
+        if (stockRpcsSent_ != 0 || !readySent_ || stop_ || rejected_) {
+            return;
+        }
+        for (const auto& send : options_.stockRpcs) {
+            prisonmp::StockEvent event;
+            event.rpcId = static_cast<uint16_t>(send.rpc);
+            event.sourceActor = actorId_;
+            event.targetCount = 1;
+            event.targetActors[0] = static_cast<int32_t>(send.target);
+            event.payload.assign(send.bytes, 0x46);
+            Send(prisonmp::Channel::Gameplay, prisonmp::EncodeStockEvent(event), true);
+            ++stockRpcsSent_;
+        }
+    }
+
     void DriveFuzz(uint64_t now) {
         if (fuzzSent_ >= options_.fuzzAfterReady || !readySent_ || now < nextFuzzAtMs_ || stop_ ||
             rejected_) {
@@ -2702,6 +2755,7 @@ private:
     uint32_t fuzzSent_ = 0;
     uint64_t nextFuzzAtMs_ = 0;
     uint32_t floodSent_ = 0;
+    size_t stockRpcsSent_ = 0;
 };
 
 // Malformed input before any session: each round opens a fresh connection,
@@ -3279,6 +3333,7 @@ int main(int argc, char** argv) {
                      "[--resource-set-hash HEX] [--resource-protocol N] "
                      "[--corrupt-resource-chunk] [--resource-fault duplicate|total-size|ready-hash] "
                      "[--abort-after-chunk N] [--resource-dump-dir DIR] "
+                     "[--stock-rpcs ID:BYTES[:ACTOR],...] "
                      "[--soak-events N] [--soak-interval-ms N] [--fuzz-after-ready N] "
                      "[--fuzz-rounds N] [--fuzz-seed N] [--chat TEXT] [--chat-count N] [--chat-invalid] "
                      "[--expect-chat N] [--bind IP] [--squat N [--half-open]] [--reconnect-rounds N] "

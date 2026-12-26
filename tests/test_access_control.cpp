@@ -188,7 +188,9 @@ PRISONMP_TEST(ip_identifiers_hide_the_address_under_the_server_key) {
     prisonmp::ServerConfig config;
     Check(prisonmp::ParseServerConfig("config_version=1\n", config, error) && config.ipKeyPath == "ip.key");
     Check(prisonmp::ParseServerConfig("config_version=1\nip_key_path=data/ip.key\n", config, error));
-    Check(config.ipKeyPath == "data/ip.key");
+    Check(config.ipKeyPath == "data/ip.key" && config.opsPath.empty());
+    Check(prisonmp::ParseServerConfig("config_version=1\nops_path=data/ops.txt\n", config, error));
+    Check(config.opsPath == "data/ops.txt");
 }
 
 PRISONMP_TEST(ace_rules_follow_groups_and_the_most_specific_object) {
@@ -255,6 +257,78 @@ PRISONMP_TEST(ban_list_persists_through_its_file) {
     Check(!broken.Load(dir / "broken.txt", error) && error.find(":1:") != std::string::npos);
     std::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+PRISONMP_TEST(op_list_makes_admins_and_persists) {
+    const fs::path dir = TempPath("ops");
+    const fs::path file = dir / "ops.txt";
+    std::string error;
+    {
+        prisonmp::OpList ops;
+        Check(ops.Load(file, error) && ops.Entries().empty());
+        Check(ops.Add(kPlayer, 1700000000, "Warden Alpha", error));
+        Check(!ops.Add(kSteam, 1700000000, "claimed", error));
+        Check(!ops.Remove(kAdmin, error));
+        Check(ops.Entries().size() == 1);
+    }
+    prisonmp::OpList ops;
+    Check(ops.Load(file, error));
+    const prisonmp::BanEntry* entry = ops.Find(kPlayer);
+    Check(entry != nullptr && entry->reason == "Warden Alpha" && entry->unixSeconds == 1700000000);
+    Check(ops.Remove(kPlayer, error) && ops.Find(kPlayer) == nullptr);
+    prisonmp::OpList emptied;
+    Check(emptied.Load(file, error) && emptied.Entries().empty());
+
+    // Rights are never read from a claimed identifier.
+    std::ofstream(dir / "steam.txt") << kSteam << " 1700000000 claimed\n";
+    prisonmp::OpList claimed;
+    Check(!claimed.Load(dir / "steam.txt", error));
+    // A list that cannot be written keeps what it had.
+    fs::create_directories(dir / "blocked.txt" / "inside");
+    prisonmp::OpList blocked;
+    std::string ignored;
+    blocked.Load(dir / "blocked.txt", ignored);
+    Check(!blocked.Add(kPlayer, 1, "x", error) && blocked.Entries().empty());
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+PRISONMP_TEST(op_grants_the_rights_of_the_admin_group) {
+    AccessControl access;
+    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup));
+    Check(Apply(access, "add_ace group.admin command.quit deny"));
+    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup));
+    Check(Apply(access, "add_principal group.admin group.mod"));
+    Check(Apply(access, "add_ace group.mod command allow"));
+    Check(access.GroupAllowsAnything(prisonmp::kAdminGroup));
+
+    access.Grant(kPlayer);
+    Check(access.IsAllowed({kPlayer}, "command.op") && !access.IsAllowed({kPlayer}, "command.quit"));
+    Check(!access.IsAllowed({kAdmin}, "command.op"));
+    Check(!access.HasLink("identifier." + kPlayer, prisonmp::kAdminGroup));
+    access.Revoke(kPlayer);
+    Check(!access.IsAllowed({kPlayer}, "command.op"));
+
+    Check(Apply(access, "add_principal identifier." + kAdmin + " group.admin"));
+    Check(access.HasLink("identifier." + kAdmin, prisonmp::kAdminGroup));
+    access.Revoke(kAdmin);
+    Check(access.IsAllowed({kAdmin}, "command.op"));
+}
+
+PRISONMP_TEST(console_parses_op_and_deop) {
+    OperatorCommand command;
+    std::string error;
+    Check(prisonmp::ParseOperatorCommand("op 2", command, error));
+    Check(command.kind == OperatorCommandKind::Op && command.text == "2");
+    Check(prisonmp::ParseOperatorCommand("deop Warden Alpha (2)", command, error));
+    Check(command.kind == OperatorCommandKind::Deop && command.text == "Warden Alpha (2)");
+    Check(prisonmp::ParseOperatorCommand("op " + kPlayer, command, error) && command.text == kPlayer);
+    for (const char* bad : {"op", "deop", "op  ", "op 0", "op 9", "op 12"}) {
+        Check(!prisonmp::ParseOperatorCommand(bad, command, error));
+        Check(error.find("needs a player number 1-8") != std::string::npos);
+    }
+    Check(!prisonmp::ParseOperatorCommand("op " + std::string(33, 'x'), command, error));
+    Check(!prisonmp::ParseOperatorCommand("operator 2", command, error) && error.find("unknown command") == 0);
 }
 
 PRISONMP_TEST(config_reads_permission_lines_and_admin_paths) {

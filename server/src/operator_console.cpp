@@ -118,6 +118,22 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         out.text = std::string(identifier);
         return true;
     }
+    if (text.rfind("op ", 0) == 0 || text.rfind("deop ", 0) == 0 || text == "op" || text == "deop") {
+        const bool grant = text[0] == 'o';
+        const size_t verbBytes = grant ? 2 : 4;
+        const std::string_view target = Trim(text.substr(verbBytes));
+        const bool number = !target.empty() && std::all_of(target.begin(), target.end(),
+                                                           [](char c) { return c >= '0' && c <= '9'; });
+        const bool actor = target.size() == 1 && target[0] >= '1' && target[0] <= static_cast<char>('0' + kMaxActorId);
+        if (number ? !actor : !ValidLicense(target) && (target.size() > kMaxPlayerNameBytes || !ValidChatText(target))) {
+            error = std::string(grant ? "op" : "deop") + " needs a player number 1-" + std::to_string(kMaxActorId) +
+                    " (see players), a player's exact name or a license: identifier";
+            return false;
+        }
+        out.kind = grant ? OperatorCommandKind::Op : OperatorCommandKind::Deop;
+        out.text = std::string(target);
+        return true;
+    }
     if (text.rfind("speed", 0) == 0 && (text.size() == 5 || text[5] == ' ')) {
         if (text.size() != 7 || !IsRoomSpeed(text[6] - '0')) {
             error = "speed needs " + RoomSpeedChoices();
@@ -154,8 +170,8 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         kind = OperatorCommandKind::Restart;
     } else {
         error = "unknown command (expected status, players, world, world save PATH, checkpoint, say TEXT, start NAME, "
-                "stop NAME, restart NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, aces, add_ace, "
-                "add_principal, speed N or quit)";
+                "stop NAME, restart NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, op PLAYER, deop PLAYER, aces, "
+                "add_ace, add_principal, speed N or quit)";
         return false;
     }
     if (space == std::string_view::npos) {

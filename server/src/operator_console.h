@@ -30,6 +30,8 @@ enum class OperatorCommandKind {
     Aces,
     Ace,
     Speed,
+    Op,
+    Deop,
 };
 
 struct OperatorCommand {
@@ -42,6 +44,7 @@ struct OperatorCommand {
     std::string identifier;
     // add_ace, remove_ace, add_principal, remove_principal.
     AceCommand ace;
+    // op and deop: text holds the player number, name or license: identifier.
     // speed: IsRoomSpeed.
     int32_t speed = 0;
 };
@@ -50,7 +53,8 @@ struct OperatorCommand {
 // NAME" with single spaces, "say TEXT" where TEXT follows the chat text
 // rules, or "world save PATH" (PATH in text, 1-260 printable bytes). Admin:
 // "kick ACTOR [REASON]", "ban ACTOR|IDENTIFIER [REASON]", "unban IDENTIFIER", "bans",
-// "aces", "speed N" and the ACE lines of access_control.h.
+// "aces", "op|deop ACTOR|NAME|LICENSE", "speed N" and the ACE lines of
+// access_control.h.
 // Surrounding whitespace and a trailing CR are ignored.
 bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::string& error);
 

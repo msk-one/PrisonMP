@@ -1,4 +1,5 @@
 #include "server.h"
+#include "resource_starter.h"
 
 #include <atomic>
 #include <csignal>
@@ -20,9 +21,21 @@ void SignalHandler(int) {
 int main(int argc, char** argv) {
     prisonmp::ServerCommandLine command;
     std::string error;
+    if (argc == 3 && std::string(argv[1]) == "--new-resource") {
+        const std::string name = argv[2];
+        if (!prisonmp::CreateResource(".", "resources", name, error)) {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        std::cout << "Created resources/" << name << ". Open that folder in your editor.\n"
+                  << "Add " << name << " to resources= in server.conf (resource_root=resources).\n"
+                  << "Start the server and type hi_" << name << " in its console or /hi_" << name << " in chat.\n";
+        return 0;
+    }
     if (!prisonmp::ParseServerCommandLine(argc, argv, command, error)) {
         std::cerr << error << '\n';
-        std::cerr << "usage: prisonmp_server [--config PATH] [--write-contract PATH] "
+        std::cerr << "usage: prisonmp_server --new-resource NAME\n"
+                     "       prisonmp_server [--config PATH] [--write-contract PATH] "
                      "[--duration-seconds N] [--listen-host HOST] [--listen-port N] "
                      "[--max-players N] [--server-name NAME] [--log-path PATH] "
                      "[--test-tokens-base N] [--test-reconnect-grace-ms N]\n";

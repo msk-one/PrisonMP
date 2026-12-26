@@ -47,7 +47,8 @@ PRISONMP_TEST(resource_api_registry_has_narrow_surface) {
         "prisonmp.spawnObject",       "prisonmp.deleteObject", "prisonmp.getObject",     "prisonmp.getObjectProperty",
         "prisonmp.setObjectProperty", "prisonmp.moveObject",   "prisonmp.navigateObject", "prisonmp.findObjects",
         "prisonmp.getCell",           "prisonmp.setCellMaterial", "prisonmp.getMoney",      "prisonmp.setMoney",
-        "prisonmp.getGameTime",       "prisonmp.getObjectPosition"};
+        "prisonmp.getGameTime",       "prisonmp.getObjectPosition", "prisonmp.getResearch",
+        "prisonmp.completeResearch",  "prisonmp.completeAllResearch"};
     const std::set<std::string> server = {
         "prisonmp.log",           "prisonmp.on",             "prisonmp.getConfig",    "prisonmp.emit",
         "prisonmp.setGameSpeed",  "prisonmp.triggerClient",  "prisonmp.trigger",      "prisonmp.setGlobalState",
@@ -60,7 +61,8 @@ PRISONMP_TEST(resource_api_registry_has_narrow_surface) {
         "prisonmp.registerCommand", "prisonmp.spawnObject", "prisonmp.deleteObject", "prisonmp.getObject",
         "prisonmp.getObjectProperty", "prisonmp.setObjectProperty", "prisonmp.moveObject", "prisonmp.navigateObject",
         "prisonmp.findObjects", "prisonmp.getCell", "prisonmp.setCellMaterial", "prisonmp.getMoney", "prisonmp.setMoney",
-        "prisonmp.getGameTime", "prisonmp.getObjectPosition", "prisonmp.export", "prisonmp.callExport",
+        "prisonmp.getGameTime", "prisonmp.getObjectPosition", "prisonmp.getResearch", "prisonmp.completeResearch",
+        "prisonmp.completeAllResearch", "prisonmp.export", "prisonmp.callExport",
         "prisonmp.setKvp", "prisonmp.getKvp", "prisonmp.deleteKvp", "prisonmp.getKvpKeys",
         "prisonmp.getPlayerIdentifiers", "prisonmp.isAllowed", "prisonmp.kickPlayer", "prisonmp.banPlayer",
         "resource_start", "resource_stop",         "player_ready",

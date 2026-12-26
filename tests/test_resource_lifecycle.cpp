@@ -196,6 +196,7 @@ void ScenarioConsoleLifecycle() {
 
     SendLine(server, "restart world_rules");
     WaitFor(log, "event=console-command command=restart resource=world_rules result=ok", "restart");
+    WaitFor(log, "code loaded at server startup", "restart explains which code runs");
     WaitForCount(hostOut, "event=resource-client-stopped resource=world_rules", 2, "restart stops client");
     WaitForCount(hostOut, "event=resource-speed-control resource=world_rules speed=2", 3, "restart reapplies");
     WaitForCount(hostOut, "message=server speed policy 2", 3, "restart client policy");
