@@ -55,6 +55,10 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // if !+0x7C0 { MessageQueue start (0x15F7A0) on +0x540; +0x750 = 1;
     // +0x7C0 = 1 }. Standalone joiners skip Start, so the proxy replays it.
     {"ManagerStartSaveQueue", 0x3C3DF0u, "80 BF C0 07 00 00 00 75 1A 48 8D 8F 40 05 00 00 E8 ? ? ? ? C6 87 50 07 00 00 01 C6 87 C0 07 00 00 01"},
+    // Last block of stock manager Start: registers the NetworkSoundSystem at
+    // +0x930 (call at +7, 0x3E7510: manager slot 0x20 by name, then the sound
+    // system's +0x28 = 1), so world updates carry its "SEs" list.
+    {"ManagerStartSharedSounds", 0x3C3E13u, "48 8D 8F 30 09 00 00 E8 ? ? ? ? 48 8B 5C 24 30 C6 47 08 01 48 83 C4 20"},
     // Stock close-map routine ("CLOSING MAP..."). The pattern runs through its
     // network Leave call, so the Leave return address is CloseMap + 0x7E.
     {"CloseMap", 0x1844D0u, "40 53 48 83 EC 40 48 8B D9 84 D2 74 71 48 8B 89 78 0F 00 00 48 8B 01 FF 50 40 84 C0 74 4B 41 B8 12 00 00 00 48 C7 44 24 38 0F 00 00 00 48 8D 15 ? ? ? ? 48 C7 44 24 30 00 00 00 00 48 8D 4C 24 20 C6 44 24 20 00 E8 ? ? ? ? 4C 8B 44 24 38 49 83 F8 10 72 12 48 8B 54 24 20 48 8D 4C 24 20 49 FF C0 E8 ? ? ? ? 48 8B 8B 78 0F 00 00 45 33 C0 33 D2 48 8B 01 FF 90 90 00 00 00"},

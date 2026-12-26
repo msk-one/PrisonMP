@@ -37,6 +37,8 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     // replays both.
     "ManagerStartDirectoryQueue",
     "ManagerStartSaveQueue",
+    // The block after them: the shared sounds, registered in every game.
+    "ManagerStartSharedSounds",
     "ManagerConstructor",
     // A PrisonMP session builds its own network interface in the buffer the
     // manager hands this constructor.

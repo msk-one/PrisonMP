@@ -3448,6 +3448,28 @@ bool StartStockManagerQueue(uint8_t* manager, const char* site, size_t callOffse
     return true;
 }
 
+// The last block of stock manager Start: registers the game's shared sounds
+// (NetworkSoundSystem, manager +0x930) with the world updates. Without it the
+// simulator collects the sounds of its world in a list nobody sends or
+// empties, and the other games play only sounds of their own. Every game
+// registers it once; +0x28 of the sound system says it is registered.
+void EnsureSharedSounds(uint8_t* manager) {
+    constexpr size_t kSharedSounds = 0x930;
+    constexpr size_t kRegistered = 0x28;
+    if (manager[kSharedSounds + kRegistered] != 0) {
+        return;
+    }
+    const auto site = g_addresses.find("ManagerStartSharedSounds");
+    if (site == g_addresses.end()) {
+        Postf("event=shared-sounds-failed reason=missing-site");
+        return;
+    }
+    using RegisterFn = void(__fastcall*)(void*);
+    reinterpret_cast<RegisterFn>(RelativeCallTarget(reinterpret_cast<uintptr_t>(site->second) + 0x7))(
+        manager + kSharedSounds);
+    Postf("event=shared-sounds-started ok=%d", manager[kSharedSounds + kRegistered] != 0 ? 1 : 0);
+}
+
 // Mirrors the queue blocks of stock manager Start in stock order: the RPC9
 // DirectoryData queue (0x3C3DDD: start +0x1C8, then +0x3D8 = 1) and the save
 // queue (0x3C3DF0: start +0x540, then +0x750 and +0x7C0 = 1).
@@ -3474,6 +3496,7 @@ void EnsureJoinerManagerQueues(prisonmp::StockRole role) {
         manager[0x7C0] = 1;
         Postf("event=save-queue-started tid=%lu", GetCurrentThreadId());
     }
+    EnsureSharedSounds(manager);
 }
 
 void WireSnapshotDependencies() {
