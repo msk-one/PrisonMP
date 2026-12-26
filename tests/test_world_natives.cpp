@@ -49,6 +49,7 @@ local function resolve(h)
 end
 Object = {
   Spawn = function(kind, x, y)
+    if kind == 'Nonsense' then return nil end
     world.size = world.size + 1
     world.unique = world.unique + 7
     local o = {u = world.unique, kind = kind, x = x, y = y}
@@ -115,6 +116,34 @@ world.research = world.research or {Warden = 1, Cctv = 0.25}
 world.queued = world.queued or {Cctv = true}
 completions = {}
 if not world.old then
+  PrisonMP.SetLockdown = function(on)
+    if world.stuck == 'lockdown' then return 0 end
+    world.lockdown = on == 1
+    return 1
+  end
+  PrisonMP.CalmRiot = function()
+    local calmed = world.rioting or 0
+    world.rioting = 0
+    return calmed
+  end
+  PrisonMP.RunClockTo = function(minute)
+    if world.paused then return 0 end
+    world.clock = minute
+    return 1
+  end
+  PrisonMP.ObjectsNear = function(x, y, radius)
+    local found = {}
+    for i = 1, world.size do
+      local o = world.slots[i]
+      local distance = o and math.sqrt((o.x - x) ^ 2 + (o.y - y) ^ 2)
+      if o and distance <= radius then found[#found + 1] = {distance, o} end
+    end
+    table.sort(found, function(a, b) return a[1] < b[1] end)
+    for i, f in ipairs(found) do
+      found[i] = string.format('%d %d', f[2].u, (f[2].kind == 'Guard' or f[2].kind == 'Prisoner') and 1 or 0)
+    end
+    return table.concat(found, ',')
+  end
   PrisonMP.ResearchItem = function(i)
     local r = tree[i]
     if r then return r[1], world.research[r[1]] or 0, world.queued[r[1]] and 1 or 0, r[2], r[3] end
@@ -127,6 +156,7 @@ if not world.old then
     return 1
   end
 end
+function FakeWorld() return world end
 function FakeCheckpoint()
   local parts = {}
   for i = 1, world.size do
@@ -508,6 +538,16 @@ struct AdminTools {
         };
         // Player 2 is the admin.
         actions.query = [](const std::string& kind, const ScriptValue& argument, ScriptValue& value) {
+            if (kind == "players") {
+                value.type = ScriptValueType::Table;
+                value.tableKeys = {prisonmp::ScriptInteger(1), prisonmp::ScriptInteger(2)};
+                value.tableValues = value.tableKeys;
+                return true;
+            }
+            if (kind == "playerName") {
+                value = prisonmp::ScriptString(argument.integerValue == 1 ? "Ada Lovelace" : "Bo");
+                return true;
+            }
             if (kind != "isAllowed") {
                 return false;
             }
@@ -532,11 +572,28 @@ struct AdminTools {
     std::string Type(uint16_t actor, const std::string& line) {
         sent.clear();
         manager->OnCommand(actor, line);
+        return Pump();
+    }
+
+    // A player's game tells where its mouse or camera is.
+    std::string Here(uint16_t actor, const std::string& what, ScriptValue x, ScriptValue y) {
+        sent.clear();
+        prisonmp::ScriptEvent event;
+        event.name = "admin_tools:here";
+        event.args = {prisonmp::ScriptString(what), std::move(x), std::move(y)};
+        Check(manager->OnClientEvent(actor, event));
+        return Pump();
+    }
+
+    std::string Pump() {
         manager->Tick();
         while (answered < evals.size()) {
             const auto request = evals[answered++];
             manager->OnSimulatorResult(request.second, game.Run(request.first));
             manager->Tick();
+        }
+        if (manager->State("admin_tools") != prisonmp::ResourceRunState::Running) {
+            std::printf("admin_tools stopped: %s\n", logs.empty() ? "" : logs.back().c_str());
         }
         Check(manager->State("admin_tools") == prisonmp::ResourceRunState::Running);
         return sent.empty() ? "" : sent.back();
@@ -573,7 +630,7 @@ PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
 
     // Both commands tell /help what they do, and that they are for admins.
     const std::vector<prisonmp::CommandInfo> commands = tools.manager->Commands();
-    Check(commands.size() == 2 && commands[0].name == "money" && commands[1].name == "research");
+    Check(commands.size() == 8 && commands[0].name == "money" && commands[1].name == "research");
     for (const prisonmp::CommandInfo& command : commands) {
         Check(command.restricted && !command.description.empty());
     }
@@ -609,7 +666,69 @@ PRISONMP_TEST(admin_tools_research_lists_and_completes) {
                to + "Reading the research failed: the player whose game runs the prison has to update PrisonMP");
 }
 
-// The bridge offers research to the simulator's chunks only.
+PRISONMP_TEST(admin_tools_spawn_and_remove_at_the_mouse) {
+    AdminTools tools("{size = 1, unique = 100, slots = {[1] = {u = 90, kind = 'Guard', x = 10, y = 12}}}");
+    const std::string to = "2 admin_tools:notice ";
+    const auto at = [](int64_t value) { return prisonmp::ScriptInteger(value); };
+    tools.Expect(2, "spawn", to + "Use /spawn TYPE, such as /spawn Bed");
+    tools.Expect(2, "spawn Bed') os.exit() --", to + "Use /spawn TYPE, such as /spawn Bed");
+    // An answer nobody asked for does nothing.
+    Check(tools.Here(2, "mouse", at(5), at(5)).empty() && tools.Here(1, "mouse", at(5), at(5)).empty());
+    Check(tools.evals.empty());
+    tools.Expect(2, "spawn Bed", "2 admin_tools:where mouse");
+    Check(tools.Here(1, "mouse", at(5), at(5)).empty());
+    Check(tools.Here(2, "mouse", at(10), at(11)) == to + "Spawned Bed at 10, 11");
+    Check(tools.Here(2, "mouse", at(10), at(11)).empty());
+    tools.Expect(2, "spawn Nonsense", "2 admin_tools:where mouse");
+    Check(tools.Here(2, "mouse", at(10), at(11)) == to + "The game has no object called Nonsense");
+    tools.Expect(2, "spawn Bed", "2 admin_tools:where mouse");
+    Check(tools.Here(2, "mouse", prisonmp::ScriptNil(), prisonmp::ScriptNil()) == to + "Point at the prison with your mouse");
+    // The guard is nearer than the bed, and stays.
+    tools.Expect(2, "remove", "2 admin_tools:where mouse");
+    Check(tools.Here(2, "mouse", at(10), at(12)) == to + "Removed Bed");
+    tools.Expect(2, "remove", "2 admin_tools:where mouse");
+    Check(tools.Here(2, "mouse", at(10), at(12)) == to + "There is no object under your mouse");
+    tools.Expect(0, "remove", "");
+    // Player 1 may do none of it.
+    const size_t before = tools.evals.size();
+    for (const char* line : {"spawn Bed", "remove", "goto Bo", "lockdown on", "calm", "time 8"}) {
+        tools.Expect(1, line, "");
+    }
+    Check(tools.evals.size() == before);
+}
+
+PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
+    AdminTools tools("{size = 0, unique = 1, slots = {}, rioting = 12}");
+    const std::string to = "2 admin_tools:notice ";
+    tools.Expect(2, "goto nobody", to + "Use /goto PLAYER with a name or number of somebody here");
+    tools.Expect(2, "goto ada lovelace", "1 admin_tools:where camera");
+    Check(tools.Here(1, "camera", prisonmp::ScriptInteger(40), prisonmp::ScriptInteger(41)) ==
+          to + "Looking where Ada Lovelace looks");
+    Check(tools.sent.size() == 2 && tools.sent[0].rfind("2 admin_tools:look", 0) == 0);
+    tools.Expect(2, "goto 1", "1 admin_tools:where camera");
+
+    tools.Expect(2, "lockdown", to + "Use /lockdown on or /lockdown off");
+    tools.Expect(2, "lockdown on", to + "Lockdown: every door is locked");
+    tools.Expect(2, "lockdown off", to + "The lockdown is over");
+    tools.Expect(2, "calm", to + "12 prisoners gave up. They may riot again if the cause is still there");
+    tools.Expect(2, "calm", to + "Nobody is rioting");
+    tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");
+    tools.Expect(2, "time 21:30", to + "The clock runs ahead to 21:30");
+    const std::vector<ScriptValue> clock = tools.game.Run("return FakeWorld().clock");
+    Check(clock.size() == 2 && clock[1].integerValue == 21 * 60 + 30);
+    for (const char* bad : {"time", "time 24", "time 8:60", "time noon", "time -1", "time 8:"}) {
+        tools.Type(2, bad);
+    }
+    tools.Expect(2, "time 24", to + "Use /time HH or /time HH:MM");
+
+    AdminTools paused("{size = 0, unique = 1, slots = {}, paused = true, stuck = 'lockdown'}");
+    paused.Expect(2, "time 8", to + "The clock failed: the game is paused");
+    paused.Expect(2, "lockdown on", to + "The lockdown failed: the game did not change the lockdown");
+    AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
+    old.Expect(2, "calm", to + "Calming failed: the player whose game runs the prison has to update PrisonMP");
+}
+
+// The bridge offers research and orders to the simulator's chunks only.
 PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     std::ifstream in(std::string(PRISONMP_SOURCE_ROOT) + "/client/src/game_lua.cpp", std::ios::binary);
     const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -617,7 +736,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);

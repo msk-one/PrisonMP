@@ -348,7 +348,7 @@ Read the samples in `resources/`:
 |---|---|
 | `hello` | this guide: events, state, panels, keys, storage, an export |
 | `world_rules` | typed config and a permission (`game.speed`) |
-| `admin_tools` | restricted commands for admins: the money and research natives, private answers |
+| `admin_tools` | restricted commands for admins: natives, private answers, asking a player's game for its mouse and camera |
 | `quiet_shift` | a co-op game mode: game events, money natives, threads |
 | `warden_duel` | a competitive mode split across the map |
 | `warden_tablet` | an HTML page (NUI) with callbacks |

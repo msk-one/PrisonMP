@@ -4,8 +4,14 @@
 --   /research           what is researched and what is left
 --   /research NAME      finish one item, and whatever it requires
 --   /research all       finish everything
--- Every command is restricted: a player needs command.money or
--- command.research (add_ace in server.conf). The console may use them too.
+--   /spawn TYPE         an object under your mouse, such as /spawn Bed
+--   /remove             the object under your mouse, never a person
+--   /goto PLAYER        look where that player looks (name or number)
+--   /lockdown on|off    lock every door, or end it
+--   /calm               every rioting prisoner gives up
+--   /time HH or HH:MM   run the clock ahead to that time
+-- Every command is restricted: a player needs command.money for /money and so
+-- on (add_ace in server.conf). The console may use those that need no mouse.
 -- Only the one who typed a command sees its answer. The text at the end of
 -- each registerCommand is what /help shows to players who may use it.
 
@@ -114,3 +120,105 @@ prisonmp.registerCommand('research', function(source, args)
     end
   end)
 end, true, 'show the research; NAME finishes one item, all finishes everything')
+-- Only a player's own game knows where the mouse and the camera are, so the
+-- server asks it and goes on when the answer comes. waiting[actor] is what to
+-- do with it; an answer nobody asked for does nothing.
+local waiting = {}
+
+local function askPlace(actor, what, go)
+  waiting[actor] = waiting[actor] or {}
+  waiting[actor][what] = go
+  prisonmp.triggerClient('admin_tools:where', actor, what)
+end
+
+prisonmp.on('admin_tools:here', function(actor, what, x, y)
+  local go = waiting[actor] and waiting[actor][what]
+  if not go then return end
+  waiting[actor][what] = nil
+  if type(x) ~= 'number' or type(y) ~= 'number' or x < 0 or y < 0 or x > 1024 or y > 1024 then
+    x, y = nil, nil
+  end
+  go(x, y)
+end)
+
+prisonmp.on('player_left', function(actor) waiting[actor] = nil end)
+
+local function atMouse(source, go)
+  if source == 0 then return tell(source, 'This command needs a player\'s mouse') end
+  askPlace(source, 'mouse', function(x, y)
+    if not x then return tell(source, 'Point at the prison with your mouse') end
+    prisonmp.thread(function() go(x, y) end)
+  end)
+end
+
+prisonmp.registerCommand('spawn', function(source, args)
+  local kind = args[1]
+  if not kind or not kind:match('^[%w_]+$') or #kind > 64 then return tell(source, 'Use /spawn TYPE, such as /spawn Bed') end
+  atMouse(source, function(x, y)
+    local ok, id = prisonmp.spawnObject(kind, x, y)
+    if not ok then return refused(source, 'Spawning', id) end
+    if not id then return tell(source, 'The game has no object called ' .. kind) end
+    tell(source, string.format('Spawned %s at %d, %d', kind, math.floor(x), math.floor(y)))
+  end)
+end, true, 'put an object under your mouse, such as /spawn Bed')
+
+prisonmp.registerCommand('remove', function(source)
+  atMouse(source, function(x, y)
+    local ok, near = prisonmp.findObjectsAt(x, y, 1.5)
+    if not ok then return refused(source, 'Looking', near) end
+    for _, object in ipairs(near) do
+      if not object.person then
+        local done, gone = prisonmp.deleteObject(object.id)
+        if not done then return refused(source, 'Removing', gone) end
+        return tell(source, 'Removed ' .. object.type)
+      end
+    end
+    tell(source, 'There is no object under your mouse')
+  end)
+end, true, 'remove the object under your mouse')
+
+local function findPlayer(text)
+  for _, actor in ipairs(prisonmp.getPlayers()) do
+    if tostring(actor) == text or (prisonmp.getPlayerName(actor) or ''):lower() == text:lower() then return actor end
+  end
+end
+
+prisonmp.registerCommand('goto', function(source, args)
+  if source == 0 then return tell(source, 'This command needs a player\'s camera') end
+  local target = #args > 0 and findPlayer(table.concat(args, ' '))
+  if not target then return tell(source, 'Use /goto PLAYER with a name or number of somebody here') end
+  askPlace(target, 'camera', function(x, y)
+    if x then prisonmp.triggerClient('admin_tools:look', source, x, y) end
+    tell(source, x and 'Looking where ' .. prisonmp.getPlayerName(target) .. ' looks' or 'That player has no view yet')
+  end)
+end, true, 'look where a player looks')
+
+prisonmp.registerCommand('lockdown', function(source, args)
+  local on = args[1] == 'on'
+  if not on and args[1] ~= 'off' then return tell(source, 'Use /lockdown on or /lockdown off') end
+  prisonmp.thread(function()
+    local ok, why = prisonmp.setLockdown(on)
+    if not ok then return refused(source, 'The lockdown', why) end
+    tell(source, on and 'Lockdown: every door is locked' or 'The lockdown is over')
+  end)
+end, true, 'on locks every door, off ends it')
+
+prisonmp.registerCommand('calm', function(source)
+  prisonmp.thread(function()
+    local ok, calmed = prisonmp.calmRiot()
+    if not ok then return refused(source, 'Calming', calmed) end
+    tell(source, calmed == 0 and 'Nobody is rioting'
+      or calmed .. ' prisoners gave up. They may riot again if the cause is still there')
+  end)
+end, true, 'make every rioting prisoner give up')
+
+prisonmp.registerCommand('time', function(source, args)
+  local hour, minute = (args[1] or ''):match('^(%d%d?):?(%d?%d?)$')
+  hour, minute = tonumber(hour), minute == '' and 0 or tonumber(minute)
+  if not hour or not minute or hour > 23 or minute > 59 then return tell(source, 'Use /time HH or /time HH:MM') end
+  prisonmp.thread(function()
+    local ok, why = prisonmp.setTimeOfDay(hour, minute)
+    if not ok then return refused(source, 'The clock', why) end
+    tell(source, string.format('The clock runs ahead to %02d:%02d', hour, minute))
+  end)
+end, true, 'run the clock ahead, such as /time 8 or /time 21:30')
