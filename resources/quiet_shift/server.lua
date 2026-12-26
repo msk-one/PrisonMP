@@ -111,4 +111,4 @@ prisonmp.registerCommand('shift', function(source, args)
   local text = string.format('score %d, today %d incidents (%+d), quiet hours %d, last %s', score, today, dayPoints,
     quiet, last)
   if source > 0 then prisonmp.triggerClient('quiet_shift:notice', source, text) else prisonmp.log(text) end
-end)
+end, false, 'the score of this shift')

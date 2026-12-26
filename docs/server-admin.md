@@ -139,6 +139,9 @@ sees. A player without the permission gets "You are not allowed to use
 and the panel. A resource command with the same name as one of these never
 runs from the game's chat.
 
+`/help` lists the commands a player may use, the resources' and the
+server's, so a player without rights sees none of these.
+
 The sample resource `admin_tools` adds two more. Turn it on with
 `resources=admin_tools`:
 

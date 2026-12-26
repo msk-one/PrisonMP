@@ -1,6 +1,7 @@
 #include "prisonmp/lua_runtime.h"
 
 #include "prisonmp/access_control.h"
+#include "prisonmp/chat.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/simulator_eval.h"
 
@@ -44,6 +45,7 @@ struct LuaRuntimeState {
     std::vector<std::pair<std::string, int>> commands;
     // Commands registered as restricted: a player needs command.<name>.
     std::vector<std::string> restrictedCommands;
+    std::vector<std::pair<std::string, std::string>> commandDescriptions;
     std::vector<std::pair<std::string, int>> nuiCallbacks;
     std::vector<std::pair<std::string, int>> exports;
     // Calls in progress on this VM; an export into a busy VM is a cycle.
@@ -1764,9 +1766,17 @@ bool ValidCommandName(std::string_view name) noexcept {
     });
 }
 
-bool SetCommand(State& state, const char* name, size_t size, int ref, bool restricted, int& previous) noexcept {
+bool SetCommand(State& state, const char* name, size_t size, int ref, bool restricted, const char* description,
+                int& previous) noexcept {
     try {
         const std::string_view view(name, size);
+        auto& descriptions = state.commandDescriptions;
+        descriptions.erase(std::remove_if(descriptions.begin(), descriptions.end(),
+                                          [view](const auto& entry) { return entry.first == view; }),
+                           descriptions.end());
+        if (description != nullptr) {
+            descriptions.emplace_back(std::string(view), description);
+        }
         auto& restrictedList = state.restrictedCommands;
         restrictedList.erase(std::remove(restrictedList.begin(), restrictedList.end(), view), restrictedList.end());
         if (restricted) {
@@ -1803,10 +1813,18 @@ int ApiRegisterCommand(lua_State* lua) {
     if (restricted && state->side != ResourceSide::Server) {
         return luaL_error(lua, "registerCommand: only server commands can be restricted");
     }
-    lua_settop(lua, 2);
+    size_t descriptionSize = 0;
+    const char* description = luaL_optlstring(lua, 4, nullptr, &descriptionSize);
+    if (description != nullptr && (descriptionSize > kMaxLuaCommandDescriptionBytes ||
+                                   !ValidChatText(std::string_view(description, descriptionSize)))) {
+        return luaL_error(lua, "registerCommand: the description must be one line of 1-%d bytes",
+                          static_cast<int>(kMaxLuaCommandDescriptionBytes));
+    }
+    // The handler goes to the registry; the strings stay on the stack.
+    lua_pushvalue(lua, 2);
     const int ref = luaL_ref(lua, LUA_REGISTRYINDEX);
     int previous = LUA_NOREF;
-    if (!SetCommand(*state, name, size, ref, restricted, previous)) {
+    if (!SetCommand(*state, name, size, ref, restricted, description, previous)) {
         luaL_unref(lua, LUA_REGISTRYINDEX, ref);
         return luaL_error(lua, "registerCommand: out of memory");
     }
@@ -2542,6 +2560,7 @@ void Close(State& state) {
     state.handlers.clear();
     state.commands.clear();
     state.restrictedCommands.clear();
+    state.commandDescriptions.clear();
     state.nuiCallbacks.clear();
     state.exports.clear();
     state.timers.clear();
@@ -2917,6 +2936,26 @@ bool LuaRuntime::Call(const std::string& event, const std::vector<ScriptValue>& 
     }
     lua_settop(state.lua, 0);
     return true;
+}
+
+std::vector<CommandInfo> LuaRuntime::Commands() const {
+    std::vector<CommandInfo> out;
+    if (!state_ || !state_->running) {
+        return out;
+    }
+    for (const auto& command : state_->commands) {
+        CommandInfo info;
+        info.name = command.first;
+        info.restricted = std::find(state_->restrictedCommands.begin(), state_->restrictedCommands.end(),
+                                    command.first) != state_->restrictedCommands.end();
+        for (const auto& entry : state_->commandDescriptions) {
+            if (entry.first == command.first) {
+                info.description = entry.second;
+            }
+        }
+        out.push_back(std::move(info));
+    }
+    return out;
 }
 
 bool LuaRuntime::RunCommand(const std::string& line, int32_t source, bool& handled, std::string& error) {

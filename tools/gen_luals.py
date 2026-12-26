@@ -74,7 +74,7 @@ HELP = {
     "thread": ("integer", "Start a coroutine that can wait for time or answers."),
     "wait": ("", "Yield a thread for this many milliseconds."),
     "now": ("integer", "Read the clock in milliseconds."),
-    "registerCommand": ("", "Server: handler(source, args, raw), source 0 for console. Restricted needs command.<name>. Client: handler(args, raw)."),
+    "registerCommand": ("", "Server: handler(source, args, raw), source 0 for console. Restricted needs command.<name>. Client: handler(args, raw). The description is one line for /help."),
     "export": ("", "Offer a function to other resources on this side."),
     "callExport": ("any", "Call an export on this side. Returns the function's results."),
     "setKvp": ("", "Store a value across restarts. Pass nil to delete it."),

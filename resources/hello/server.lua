@@ -31,7 +31,7 @@ prisonmp.registerCommand('visits', function(source)
   else
     prisonmp.triggerClient('hello:greet', source, text)
   end
-end)
+end, false, 'how often players came by')
 
 prisonmp.export('visits', function()
   return visits

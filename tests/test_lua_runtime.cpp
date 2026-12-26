@@ -740,6 +740,26 @@ PRISONMP_TEST(lua_commands_run_with_source_and_args) {
     Check(clientRuntime.RunCommand("hud off now", 0, handled, error));
     Check(handled && local.logs.back() == "off off now");
 
+    Captured listed;
+    LuaRuntime described = MakeRuntime(
+        "prisonmp.registerCommand('warp', function() end, true, 'go somewhere')\n"
+        "prisonmp.registerCommand('visits', function() end)\n"
+        "prisonmp.registerCommand('wave', function() end, false, 'old')\n"
+        "prisonmp.registerCommand('wave', function() end, false, 'say hello')\n",
+        listed);
+    Check(described.Commands().empty());
+    Check(described.Start(error));
+    const std::vector<prisonmp::CommandInfo> commands = described.Commands();
+    Check(commands.size() == 3);
+    Check(commands[0].name == "warp" && commands[0].description == "go somewhere" && commands[0].restricted);
+    Check(commands[1].name == "visits" && commands[1].description.empty() && !commands[1].restricted);
+    Check(commands[2].name == "wave" && commands[2].description == "say hello");
+    Check(described.RunCommand("wave", 1, handled, error) && handled);
+    for (const char* bad : {"''", "'two\\nlines'", "string.rep('x', 121)"}) {
+        Check(Contains(StartError(std::string("prisonmp.registerCommand('a', function() end, false, ") + bad + ")"),
+                       "description"));
+    }
+
     Check(Contains(StartError("prisonmp.registerCommand('Bad Name', function() end)"), "registerCommand"));
     Check(Contains(StartError("for i = 1, 40 do prisonmp.registerCommand('c' .. i, function() end) end"),
                    "too many commands"));

@@ -395,7 +395,8 @@ private:
     void RunConsoleLine(const std::string& rawLine);
     // A player's "/VERB ..." for the built-in commands an ACE can grant
     // (command.VERB): speed, say, kick, ban, unban, checkpoint, start, stop
-    // and restart. False when VERB is none of them (resources get it).
+    // and restart, and /help for everyone. False when VERB is none of them
+    // (resources get it).
     bool RunPlayerCommand(uint16_t actor, const std::string& line);
     // 1 or 2. Applied now when a game simulates, else when one does.
     // Announced in chat; name (empty for the console) says who set it.

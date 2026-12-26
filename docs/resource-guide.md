@@ -204,6 +204,17 @@ A server command runs for `/visits` in chat (source is the player's actor)
 and for `visits` on the operator console (source 0). A client command of
 the same name wins on that player's game.
 
+Players find commands with `/help`. Give yours a line there: the fourth
+argument of `registerCommand`, on the server and on the client. The third
+says whether the command is restricted, which section 10 explains.
+
+```lua
+prisonmp.registerCommand('visits', showVisits, false, 'how often players came by')
+```
+
+`/help` lists only what the player may use, seven at a time, and `/help 2`
+goes on. A resource that registers `help` itself answers instead.
+
 ## 7. Talking to other resources
 
 ```lua
@@ -274,12 +285,12 @@ prisonmp.registerCommand('finish', function(source, args)
       prisonmp.triggerClient('my_tools:notice', source, text)
     end
   end)
-end, true)
+end, true, 'finish one research item')
 ```
 
-- `true` at the end makes the command restricted. Only the console and
-  players allowed `command.finish` can run it. `add_ace` in server.conf
-  decides who that is, see [server-admin.md](server-admin.md).
+- `true` makes the command restricted. Only the console and players allowed
+  `command.finish` can run it, and only they see it in `/help`. `add_ace`
+  in server.conf decides who that is, see [server-admin.md](server-admin.md).
 - World natives need `permissions=world.edit` in resource.conf. Inside
   `prisonmp.thread` they wait for the answer of the game that runs the
   prison.

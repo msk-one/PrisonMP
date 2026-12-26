@@ -33,7 +33,7 @@ end)
 
 prisonmp.registerCommand('locate', function()
   prisonmp.triggerServer('quiet_shift:locate')
-end)
+end, false, 'look at the last incident (F7)')
 prisonmp.bindKey('F7', 'locate')
 
 prisonmp.on('quiet_shift:goto', function(x, y, prisoner, when)

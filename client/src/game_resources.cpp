@@ -256,6 +256,16 @@ bool ClientResourceHost::RunCommand(const std::string& line) {
     return handled;
 }
 
+std::vector<CommandInfo> ClientResourceHost::Commands() const {
+    std::vector<CommandInfo> out;
+    for (const auto& [name, runtime] : runtimes_) {
+        for (CommandInfo& command : runtime.Commands()) {
+            out.push_back(std::move(command));
+        }
+    }
+    return out;
+}
+
 bool ClientResourceHost::OnNuiCallback(const std::string& resource, const std::string& name, const ScriptValue& data,
                                        int64_t id) {
     const auto it = runtimes_.find(resource);

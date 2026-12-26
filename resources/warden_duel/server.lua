@@ -121,4 +121,4 @@ prisonmp.registerCommand('duel', function(source, args)
   local text = string.format('West %+d (%d wins), East %+d (%d wins), split at x %d%s', sides.west.day,
     sides.west.wins, sides.east.day, sides.east.wins, split, winner and (', winner ' .. winner) or '')
   if source > 0 then prisonmp.triggerClient('warden_duel:notice', source, text) else prisonmp.log(text) end
-end)
+end, false, 'the score of the duel')
