@@ -6,21 +6,6 @@ body:
     id: idea
     attributes:
       label: What would you like?
+      description: And what were you doing when you missed it? That often says more than a detailed plan.
     validations:
       required: true
-  - type: textarea
-    id: why
-    attributes:
-      label: What would it let you do?
-      description: The situation you were in when you missed it says more than a detailed design.
-    validations:
-      required: true
-  - type: dropdown
-    id: who
-    attributes:
-      label: Who is it for?
-      multiple: true
-      options:
-        - Players
-        - Server owners
-        - People who write resources

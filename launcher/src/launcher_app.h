@@ -11,6 +11,12 @@
 
 namespace prisonmp::launcher {
 
+struct OtherLauncher {
+    std::filesystem::path path;
+    // Empty when that copy is from before 0.2.1.
+    std::string release;
+};
+
 class Platform {
 public:
     virtual ~Platform() = default;
@@ -36,6 +42,10 @@ public:
                             std::string& error) = 0;
     virtual bool RegisterProtocol() = 0;
     virtual void UnregisterProtocol() = 0;
+    // The other copy of the launcher that prisonmp:// links start, if there is
+    // one and its file still exists.
+    virtual OtherLauncher LinkOwner() { return {}; }
+    virtual void OpenUrl(const std::string&) {}
     // Settings and logs live here.
     virtual std::filesystem::path DataDir() = 0;
     virtual std::filesystem::path BundledProxy() = 0;

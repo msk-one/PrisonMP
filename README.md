@@ -27,7 +27,9 @@ Get the [latest release](https://github.com/msk-one/PrisonMP/releases/latest):
 
 **`PrisonMP-Setup-<version>.exe` is all you need.** It installs for your
 Windows user, without administrator rights, and sets up join links and HTML
-pages. Choose "Play and host a server" in it to run your own server too.
+pages. Tick "I also want to run a server on this PC" in it to host too.
+[What it changes on your PC](docs/troubleshooting.md#what-does-prisonmp-change-on-my-pc)
+is one file of the game, and uninstalling puts that back.
 
 Without an installer, for example for a server PC:
 
@@ -44,7 +46,8 @@ launcher.
 ## Playing
 
 1. [Download](#download) the installer and run it.
-2. Pick a server on [hub.prison.mp](https://hub.prison.mp) and press Join.
+2. Pick a server on [hub.prison.mp](https://hub.prison.mp) and press Join. Next
+   time, **PrisonMP** on your desktop or in the Start menu takes you there.
 
 PrisonMP finds the game, checks it is the supported build, installs itself
 into it and starts the game straight into the session. Uninstalling it in the
@@ -83,8 +86,8 @@ Security problems go [here](SECURITY.md) instead.
 
 ## Hosting
 
-Choose "Play and host a server" in the installer, open **Set up and start my
-server** in the Start menu and forward UDP port 27150. With the zip, run
+Tick "I also want to run a server on this PC" in the installer, press **Set up
+my server** at its end and forward UDP port 27150. With the zip, run
 `start-server.bat`. It asks whether players need a password. You can
 [switch](docs/hosting.md#password-or-open) between a password and an open
 server later. Everything else, from worlds and checkpoints to mods,
@@ -121,7 +124,7 @@ ctest --test-dir build -C Release -LE slow -j 6 --output-on-failure
 `NAME-nui.zip` next to it when the optional HTML page host is built. That
 host needs CEF: `tools/fetch_cef.ps1`, then configure `build-nui` with
 `-DPRISONMP_CEF_ROOT=...` and build `prisonmp_nui`. With the host built and
-[Inno Setup 6](https://jrsoftware.org/isinfo.php) on the PC it builds the
+[Inno Setup 6.7](https://jrsoftware.org/isinfo.php) or later on the PC it builds the
 installer too, from `package/installer/PrisonMP.iss`. CI builds all three on
 every push and pull request. The version is set once, in `CMakeLists.txt`.
 Pushing the tag `v` plus that version publishes the installer, both zips and

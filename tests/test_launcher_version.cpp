@@ -2,6 +2,7 @@
 #include "launcher_core.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/server_query.h"
+#include "prisonmp/version.h"
 #include "prisonmp/version_notice.h"
 
 #include "test_support.h"
@@ -24,7 +25,7 @@ class RecordingPlatform : public prisonmp::launcher::Platform {
 public:
     explicit RecordingPlatform(fs::path base) : base_(std::move(base)) {}
     void ShowError(const std::string& message) override { errors.push_back(message); }
-    void ShowInfo(const std::string&) override {}
+    void ShowInfo(const std::string& message) override { infos.push_back(message); }
     void OfferDownload(const std::string& message, const std::string& url) override {
         offers.push_back(message);
         offeredUrl = url;
@@ -57,11 +58,16 @@ public:
     fs::path DataDir() override { return base_; }
     fs::path BundledProxy() override { return bundled; }
     bool SupportedGame(const fs::path&) override { return true; }
+    prisonmp::launcher::OtherLauncher LinkOwner() override { return other; }
+    void OpenUrl(const std::string& url) override { opened.push_back(url); }
 
+    prisonmp::launcher::OtherLauncher other;
+    std::vector<std::string> opened;
     fs::path bundled;
     int changes = 0;
 
     std::vector<std::string> errors;
+    std::vector<std::string> infos;
     std::vector<std::string> offers;
     std::string offeredUrl;
     std::vector<std::string> questions;
@@ -252,6 +258,68 @@ PRISONMP_TEST(launcher_dry_run_changes_nothing) {
     Check(log.find("event=dry-run would=start-game proxy=unknown-dll") != std::string::npos);
     Check(log.find("event=dry-run would=register") != std::string::npos);
     Check(log.find("event=dry-run would=uninstall") != std::string::npos);
+    fs::remove_all(base, ec);
+}
+
+PRISONMP_TEST(launcher_compares_releases) {
+    using prisonmp::launcher::NewerRelease;
+    Check(NewerRelease("0.2.1", "0.2.0") && NewerRelease("0.10.0", "0.9.9") && NewerRelease("1.0", "0.99.99"));
+    Check(!NewerRelease("0.2.0", "0.2.0") && !NewerRelease("0.2.0", "0.2.1") && !NewerRelease("", "0.2.1"));
+    Check(!NewerRelease("x", "0.2.1") && !NewerRelease("99999999999999999999.0.0", "0.2.1"));
+}
+
+// An old copy that somebody starts must not get the join links back.
+PRISONMP_TEST(launcher_leaves_the_links_of_a_newer_copy_alone) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-links";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    RecordingPlatform platform(base);
+
+    platform.other = {"C:/other/PrisonMP Launcher.exe", "999.0.0"};
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(prisonmp::launcher::RunLauncher(platform, {"--register", "--quiet"}) == 0);
+    Check(platform.changes == 0 && platform.infos.size() == 1);
+    Check(platform.infos[0].find("PrisonMP 999.0.0") != std::string::npos);
+
+    // An older one, or one that did not say what it is, gives way.
+    for (const char* release : {"0.0.1", "", prisonmp::kVersion}) {
+        platform.changes = 0;
+        platform.other.release = release;
+        Check(prisonmp::launcher::RunLauncher(platform, {"--register", "--quiet"}) == 0);
+        Check(platform.changes == 1);
+    }
+
+    // Taking this copy out does not break another one's links.
+    platform.changes = 0;
+    Check(prisonmp::launcher::RunLauncher(platform, {"--unregister"}) == 0);
+    Check(prisonmp::launcher::RunLauncher(platform, {"--uninstall", "--quiet"}) == 0);
+    Check(platform.changes == 0);
+    platform.other = {};
+    Check(prisonmp::launcher::RunLauncher(platform, {"--unregister"}) == 0);
+    Check(platform.changes == 1);
+    fs::remove_all(base, ec);
+}
+
+// What the PrisonMP entry on the desktop and in the Start menu does.
+PRISONMP_TEST(launcher_from_the_installer_opens_the_server_list) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-open";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base / "app" / "proxy");
+    std::ofstream(base / "app" / "version.txt") << prisonmp::kVersion;
+    std::ofstream(base / "app" / "proxy" / "pops_api.dll") << "proxy";
+    RecordingPlatform platform(base / "data");
+    platform.bundled = base / "app" / "proxy" / "pops_api.dll";
+
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.opened.empty() && platform.infos.size() == 1 && platform.changes == 1);
+
+    std::ofstream(base / "app" / "unins000.exe") << "x";
+    Check(prisonmp::launcher::RunLauncher(platform, {"--register", "--quiet"}) == 0);
+    Check(platform.opened.empty());
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.opened == std::vector<std::string>{"https://hub.prison.mp/#names"});
+    Check(platform.infos.size() == 1 && platform.changes == 3 && platform.errors.empty());
     fs::remove_all(base, ec);
 }
 
