@@ -1,11 +1,12 @@
-# Draws the installer's pictures into $Out: the icon, and the wizard images in the
-# size every Windows display scale asks for, so none of them is stretched.
-# package.ps1 runs it before ISCC. The colors are those of hub.prison.mp.
+# Draws the installer's wizard images into $Out, in the size every Windows display
+# scale asks for, so none of them is stretched. logo.png and mark.png are the
+# PrisonMP logo and its short form. package.ps1 runs this before ISCC. The colors
+# are those of hub.prison.mp.
 param([Parameter(Mandatory = $true)][string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
-$back = '#101317'; $panel = '#181c22'; $line = '#262c35'; $text = '#ece9e3'; $accent = '#ff7a1a'
+$back = '#101317'; $panel = '#181c22'; $accent = '#ff7a1a'
 $wall = '#3b4450'; $item = '#2c343e'
 # Up to eight players, so eight pointers.
 $players = '#5fd08a', '#f2c14e', '#6cb4f5', '#ea6fa3', '#b794f6', '#57d3cf', '#ef6a5b'
@@ -20,29 +21,11 @@ function Box($g, [string]$hex, [single]$x, [single]$y, [single]$w, [single]$h, [
     $brush.Dispose()
 }
 
-function Rounded([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
-    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $path.AddArc($x, $y, 2 * $r, 2 * $r, 180, 90)
-    $path.AddArc($x + $w - 2 * $r, $y, 2 * $r, 2 * $r, 270, 90)
-    $path.AddArc($x + $w - 2 * $r, $y + $h - 2 * $r, 2 * $r, 2 * $r, 0, 90)
-    $path.AddArc($x, $y + $h - 2 * $r, 2 * $r, 2 * $r, 90, 90)
-    $path.CloseFigure()
-    , $path
-}
-
-# The mark of the server list: three bars on an orange tile, on a 32 unit grid.
-function Mark($g, [single]$x, [single]$y, [single]$size) {
-    $state = $g.Save()
-    $g.TranslateTransform($x, $y)
-    $g.ScaleTransform($size / 32, $size / 32)
-    $path = Rounded 0 0 32 32 7
-    $brush = New-Object System.Drawing.SolidBrush (Color $accent)
-    $g.FillPath($brush, $path)
-    $pen = New-Object System.Drawing.Pen (Color $back), 3.2
-    $pen.StartCap = $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-    foreach ($bar in 9, 16, 23) { $g.DrawLine($pen, [single]$bar, [single]6, [single]$bar, [single]26) }
-    $path.Dispose(); $brush.Dispose(); $pen.Dispose()
-    $g.Restore($state)
+# A picture file as wide as $width, with its top left corner at $x, $y.
+function Logo($g, [string]$name, [single]$x, [single]$y, [single]$width) {
+    $image = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot $name))
+    $g.DrawImage($image, $x, $y, $width, $width * $image.Height / $image.Width)
+    $image.Dispose()
 }
 
 function Pointer($g, [string]$hex, [single]$x, [single]$y, [single]$scale = 1) {
@@ -68,7 +51,7 @@ function Canvas([int]$width, [int]$height) {
     $g = [System.Drawing.Graphics]::FromImage($bitmap)
     $g.SmoothingMode = 'AntiAlias'
     $g.PixelOffsetMode = 'HighQuality'
-    $g.TextRenderingHint = 'AntiAliasGridFit'
+    $g.InterpolationMode = 'HighQualityBicubic'
     $bitmap, $g
 }
 
@@ -84,14 +67,7 @@ function Draw-Side([int]$width, [int]$height, [string]$file) {
     for ($x = 0; $x -lt 202; $x += 26) { $g.FillRectangle($fade, [single]$x, [single]0, [single]3, [single]386) }
     $fade.Dispose()
 
-    Mark $g 20 24 34
-    $font = New-Object System.Drawing.Font 'Segoe UI', 21, ([System.Drawing.FontStyle]::Bold), ([System.Drawing.GraphicsUnit]::Pixel)
-    $format = [System.Drawing.StringFormat]::GenericTypographic
-    $light = New-Object System.Drawing.SolidBrush (Color $text)
-    $orange = New-Object System.Drawing.SolidBrush (Color $accent)
-    $g.DrawString('Prison', $font, $light, 64, 26, $format)
-    $g.DrawString('MP', $font, $orange, 64 + $g.MeasureString('Prison', $font, 200, $format).Width, 26, $format)
-    $font.Dispose(); $light.Dispose(); $orange.Dispose()
+    Logo $g 'logo.png' 20 28 162
 
     # Floors, then walls with a door in every room.
     Box $g $panel 20 92 162 264
@@ -136,43 +112,12 @@ function Draw-Side([int]$width, [int]$height, [string]$file) {
     $bitmap.Dispose()
 }
 
-function Draw-Mark([int]$size, [single]$margin, [string]$file) {
+function Draw-Mark([int]$size, [string]$file) {
     $bitmap, $g = Canvas $size $size
-    Mark $g ($size * $margin) ($size * $margin) ($size * (1 - 2 * $margin))
+    Logo $g 'mark.png' 0 ($size * 0.24) $size
     $g.Dispose()
-    if ($file) { $bitmap.Save($file, [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose() }
-    else { , $bitmap }
-}
-
-# One icon file with a picture per size: bitmaps, and a PNG for the largest.
-function Write-Icon([int[]]$sizes, [string]$file) {
-    $images = foreach ($size in $sizes) {
-        $bitmap = Draw-Mark $size 0 ''
-        $stream = New-Object System.IO.MemoryStream
-        if ($size -ge 256) { $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png) }
-        else {
-            $writer = New-Object System.IO.BinaryWriter $stream
-            $mask = [int][math]::Ceiling($size / 32) * 4 * $size
-            foreach ($value in 40, $size, (2 * $size)) { $writer.Write([int]$value) }
-            $writer.Write([int16]1); $writer.Write([int16]32)
-            foreach ($value in 0, (4 * $size * $size + $mask), 0, 0, 0, 0) { $writer.Write([int]$value) }
-            for ($y = $size - 1; $y -ge 0; $y--) { for ($x = 0; $x -lt $size; $x++) { $writer.Write($bitmap.GetPixel($x, $y).ToArgb()) } }
-            $writer.Write((New-Object byte[] $mask))
-        }
-        $bitmap.Dispose()
-        , $stream.ToArray()
-    }
-    $writer = New-Object System.IO.BinaryWriter ([System.IO.File]::Create($file))
-    foreach ($value in 0, 1, $sizes.Count) { $writer.Write([int16]$value) }
-    $offset = 6 + 16 * $sizes.Count
-    for ($i = 0; $i -lt $sizes.Count; $i++) {
-        $side = [byte]($sizes[$i] % 256)
-        $writer.Write([byte[]]($side, $side, 0, 0)); $writer.Write([int16]1); $writer.Write([int16]32)
-        $writer.Write([int]$images[$i].Length); $writer.Write([int]$offset)
-        $offset += $images[$i].Length
-    }
-    foreach ($image in $images) { $writer.Write([byte[]]$image) }
-    $writer.Dispose()
+    $bitmap.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
 }
 
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
@@ -182,5 +127,4 @@ $Out = (New-Item -ItemType Directory -Force -Path $Out).FullName
 foreach ($size in (202, 386), (269, 515), (336, 643), (403, 772), (430, 824), (498, 953), (534, 1022)) {
     Draw-Side $size[0] $size[1] (Join-Path $Out "side-$($size[0]).png")
 }
-foreach ($size in 58, 77, 97, 116, 124, 143, 159) { Draw-Mark $size 0.16 (Join-Path $Out "mark-$size.png") }
-Write-Icon (16, 20, 24, 32, 40, 48, 64, 256) (Join-Path $Out 'PrisonMP.ico')
+foreach ($size in 58, 77, 97, 116, 124, 143, 159) { Draw-Mark $size (Join-Path $Out "mark-$size.png") }

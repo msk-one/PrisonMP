@@ -7,7 +7,7 @@ Players:
 - **PrisonMP** on your desktop and in the Start menu opens the server list. It is there when the installer is done, and it takes the place of the Start menu entry "PrisonMP server list". Delete the icon and it stays away.
 - Join always starts the newest PrisonMP. An older copy, like one from a zip, took the join links back whenever you opened it, and servers then said that your version does not match. That no longer happens, also with copies of 0.1.x and 0.2.0 you still have.
 - Running a newer installer over your version greets you as an update: it says which version you have, what is new and that your settings stay.
-- The installer and the uninstaller have the dark look of hub.prison.mp and stay sharp at every display scale.
+- PrisonMP has its logo: on the installer, and as the icon of the launcher and its entries. The installer and the uninstaller have the dark look of hub.prison.mp and stay sharp at every display scale.
 - [Reporting a problem](https://github.com/msk-one/PrisonMP/issues/new/choose) takes one box, what happened, and a place to drop the log zip. Suggestions are one box too.
 - Pick your name for the game on [hub.prison.mp](https://hub.prison.mp). Join takes it along, PrisonMP asks once whether to play as that name, and remembers it. Chat, join and leave notices, the player list and the server's log and admin panel all show it. Your Steam name is only used until you pick one.
 - Change it without the hub: **Change my player name** in the Start menu, or `change-name.bat` with the zip.

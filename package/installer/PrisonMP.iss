@@ -26,7 +26,7 @@ AppUpdatesURL={#Repo}/releases/latest
 VersionInfoVersion={#Version}
 UninstallDisplayName=PrisonMP
 UninstallDisplayIcon={uninstallexe}
-SetupIconFile={#Art}\PrisonMP.ico
+SetupIconFile=PrisonMP.ico
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -86,7 +86,6 @@ Type: filesandordirs; Name: "{localappdata}\PrisonMP\nui"
 Type: files; Name: "{group}\PrisonMP server list.url"
 
 [Files]
-Source: "{#Art}\PrisonMP.ico"; DestDir: "{app}"; Flags: ignoreversion; Components: game
 ; install.bat and uninstall.bat are for the zip: here the launcher sets up the
 ; game and Windows uninstalls.
 Source: "{#Package}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Components: game; Excludes: "\install.bat,\uninstall.bat,\scripts\install.ps1,\scripts\uninstall.ps1,\start-server.bat,\scripts\start-server.ps1,\admin-panel.bat,\scripts\admin-panel.ps1,\server.conf.example,\bin,\resources,\worlds"
@@ -122,8 +121,8 @@ Root: HKCU; Subkey: "Software\Classes\PrisonMP.Link\shell\open\command"; ValueTy
 [Icons]
 ; The one thing to open for a player: the launcher takes the join links back if
 ; an older copy has them, and opens the server list.
-Name: "{group}\PrisonMP"; Filename: "{app}\PrisonMP Launcher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\PrisonMP.ico"; Comment: "Open the server list"
-Name: "{autodesktop}\PrisonMP"; Filename: "{app}\PrisonMP Launcher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\PrisonMP.ico"; Comment: "Open the server list"; Check: WantsDesktopIcon
+Name: "{group}\PrisonMP"; Filename: "{app}\PrisonMP Launcher.exe"; WorkingDir: "{app}"; Comment: "Open the server list"
+Name: "{autodesktop}\PrisonMP"; Filename: "{app}\PrisonMP Launcher.exe"; WorkingDir: "{app}"; Comment: "Open the server list"; Check: WantsDesktopIcon
 Name: "{group}\Change my player name"; Filename: "{app}\PrisonMP Launcher.exe"; Parameters: "--name"; WorkingDir: "{app}"
 Name: "{group}\Troubleshooting"; Filename: "{#Docs}"
 Name: "{group}\What PrisonMP changes on my PC"; Filename: "{#Changes}"
