@@ -2619,16 +2619,21 @@ void WatchGameClock(ENetPeer* server) {
     if (previous < 0 || hour < previous || hour - previous > 48) {
         return;
     }
-    const int64_t day = hour / 24 + 1;
-    const int64_t hourOfDay = hour % 24;
-    SendControl(server, prisonmp::EncodeScriptEvent(prisonmp::MakeSimulatorGameEvent(
-                            "hour_changed", {prisonmp::ScriptInteger(day), prisonmp::ScriptInteger(hourOfDay)})));
-    if (hourOfDay == 0) {
-        SendControl(server, prisonmp::EncodeScriptEvent(
-                                prisonmp::MakeSimulatorGameEvent("day_changed", {prisonmp::ScriptInteger(day)})));
+    // Every hour the clock passed since the last sample gets its event, in
+    // order: a clock that runs ahead (3x, or an admin moving the time) crosses
+    // several hours, and midnight, between two samples.
+    for (int64_t passed = previous + 1; passed <= hour; ++passed) {
+        const int64_t day = passed / 24 + 1;
+        const int64_t hourOfDay = passed % 24;
+        SendControl(server, prisonmp::EncodeScriptEvent(prisonmp::MakeSimulatorGameEvent(
+                                "hour_changed", {prisonmp::ScriptInteger(day), prisonmp::ScriptInteger(hourOfDay)})));
+        if (hourOfDay == 0) {
+            SendControl(server, prisonmp::EncodeScriptEvent(
+                                    prisonmp::MakeSimulatorGameEvent("day_changed", {prisonmp::ScriptInteger(day)})));
+        }
+        Postf("event=game-clock-event day=%lld hour=%lld time-index=%.3f", static_cast<long long>(day),
+              static_cast<long long>(hourOfDay), time);
     }
-    Postf("event=game-clock-event day=%lld hour=%lld time-index=%.3f", static_cast<long long>(day),
-          static_cast<long long>(hourOfDay), time);
 }
 
 void PollKeyBindings() {
