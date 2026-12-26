@@ -190,6 +190,27 @@ bool ShowTextPrompt(const wchar_t* windowName, TextPrompt& prompt) {
     return prompt.accepted;
 }
 
+// Asks each window of a running game to close, as its close button does.
+BOOL CALLBACK CloseGameWindow(HWND window, LPARAM) {
+    if (!IsWindowVisible(window) || GetWindow(window, GW_OWNER) != nullptr) {
+        return TRUE;
+    }
+    DWORD id = 0;
+    GetWindowThreadProcessId(window, &id);
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (process == nullptr) {
+        return TRUE;
+    }
+    wchar_t path[MAX_PATH] = {};
+    DWORD size = MAX_PATH;
+    if (QueryFullProcessImageNameW(process, 0, path, &size) &&
+        _wcsicmp(fs::path(path).filename().c_str(), Widen(kGameExeName).c_str()) == 0) {
+        PostMessageW(window, WM_CLOSE, 0, 0);
+    }
+    CloseHandle(process);
+    return TRUE;
+}
+
 class WindowsPlatform : public Platform {
 public:
     void ShowError(const std::string& message) override {
@@ -319,6 +340,18 @@ public:
         }
         CloseHandle(snapshot);
         return running;
+    }
+
+    CloseGameResult OfferToCloseGame(const std::string& message) override {
+        if (MessageBoxW(nullptr, Widen(message).c_str(), kTitle,
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES) {
+            return CloseGameResult::Declined;
+        }
+        EnumWindows(CloseGameWindow, 0);
+        for (int waited = 0; waited < 200 && GameRunning(); ++waited) {
+            Sleep(100);
+        }
+        return GameRunning() ? CloseGameResult::StillRunning : CloseGameResult::Closed;
     }
 
     // Starts the EXE directly with the Steam app id in its environment, then

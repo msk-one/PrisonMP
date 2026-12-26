@@ -97,7 +97,10 @@ PrisonMP keeps that model and moves ownership to the server:
   pause the room over and over. A game that was in the room and loses its
   session to a server restart, a lost link or a refused reclaim keeps its
   prison on screen and joins again on its own once the server answers,
-  for up to five minutes.
+  for up to fifteen minutes, with a panel saying so. Removed by a kick or
+  anything else that is not retried, or after those fifteen minutes, it
+  says why in a panel with **Rejoin** and **Quit game** that stays until
+  the player answers.
 - **Desync probes.** Every `sync_check_seconds` each game reports a digest
   of the stream it received, its game speed and object count; persistent
   differences are logged as `desync-suspect`.

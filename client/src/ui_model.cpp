@@ -210,6 +210,12 @@ void UiModel::RemoveResource(const std::string& resource) {
     }
 }
 
+void UiModel::SetOwnPanel(UiPanel panel) {
+    auto key = std::make_pair(panel.resource, panel.id);
+    panels_[std::move(key)] = std::move(panel);
+    ++revision_;
+}
+
 bool UiModel::Notify(const std::string& resource, const std::string& text, int32_t seconds, uint64_t nowMs,
                      std::string& error) {
     ScriptValue value = ScriptString(text);

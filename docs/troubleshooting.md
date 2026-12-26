@@ -72,7 +72,8 @@ PrisonMP version (protocol 14)". The answer is the same: update.
    With the zip, run `PrisonMP Launcher.exe` once instead, and again whenever
    you move the folder.
 2. When the browser asks whether to open PrisonMP, allow it.
-3. Close Prison Architect if it is running, and start Steam.
+3. Start Steam. If Prison Architect is open, the launcher asks before it closes
+   it and joins.
 4. Look for a PrisonMP window behind the browser, such as the password
    prompt.
 
@@ -105,6 +106,18 @@ The server is off, or something between you and it blocks UDP.
 - Try another server on [hub.prison.mp](https://hub.prison.mp). If that one
   works, the problem is on the host's side.
 - If none works, a firewall or VPN on your PC or network may block UDP.
+
+## I was removed, or lost the server
+
+The panel over the prison says what happened.
+
+- **The server is restarting** or **Lost the connection**: leave the game
+  open. It joins again by itself and keeps trying for fifteen minutes.
+- Removed or kicked, or the wait ran out: press **Rejoin**. There is no need
+  to close the game or press Join on the website again.
+- Banned, or the server runs another version: only **Quit game** is offered.
+- If a join failed, for example on a wrong password, press Join again. The
+  launcher offers to close the open game first.
 
 ## I host, and friends cannot join
 

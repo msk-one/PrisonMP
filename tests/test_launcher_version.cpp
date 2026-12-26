@@ -47,8 +47,15 @@ public:
     fs::path PromptGameDir() override { return {}; }
     std::vector<fs::path> GameDirCandidates() override { return {}; }
     std::vector<fs::path> SteamLoginUserFiles() override { return {base_ / "loginusers.vdf"}; }
-    bool GameRunning() override { return false; }
-    bool LaunchGame(const fs::path&, const std::vector<std::string>&, std::string&) override { return false; }
+    bool GameRunning() override { return running; }
+    CloseGameResult OfferToCloseGame(const std::string& message) override {
+        closeOffers.push_back(message);
+        return closeResult;
+    }
+    bool LaunchGame(const fs::path&, const std::vector<std::string>&, std::string&) override {
+        ++launches;
+        return false;
+    }
     bool RegisterProtocol() override {
         ++changes;
         return true;
@@ -60,6 +67,10 @@ public:
 
     fs::path bundled;
     int changes = 0;
+    bool running = false;
+    CloseGameResult closeResult = CloseGameResult::Unavailable;
+    std::vector<std::string> closeOffers;
+    int launches = 0;
 
     std::vector<std::string> errors;
     std::vector<std::string> offers;
@@ -265,6 +276,38 @@ PRISONMP_TEST(launcher_tells_installer_and_zip_apart) {
     Check(prisonmp::launcher::DetectPackage(base) == "zip");
     std::ofstream(base / "unins000.exe") << "x";
     Check(prisonmp::launcher::DetectPackage(base) == "installer");
+    fs::remove_all(base, ec);
+}
+
+// A game left open after a failed join: the launcher asks before it closes it,
+// and only for a server that would take the player.
+PRISONMP_TEST(launcher_closes_a_running_game_only_when_asked) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-running";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    const fs::path game = base / "game";
+    fs::create_directories(game);
+    std::ofstream(game / prisonmp::launcher::kGameExeName) << "exe";
+    FakeServer server([](const uint8_t* data, size_t size) {
+        return AnswerStatus(Info(prisonmp::kProtocolVersion, prisonmp::kVersion), data, size);
+    });
+    const std::vector<std::string> args = {"--game-dir", game.u8string(),
+                                           "prisonmp://127.0.0.1:" + std::to_string(server.port)};
+    using Result = prisonmp::launcher::Platform::CloseGameResult;
+
+    RecordingPlatform declined(base);
+    declined.running = true;
+    declined.closeResult = Result::Declined;
+    Check(prisonmp::launcher::RunLauncher(declined, args) == 1);
+    Check(declined.closeOffers.size() == 1 && declined.closeOffers[0].find("join Yard?") != std::string::npos);
+    Check(declined.errors.empty() && declined.launches == 0);
+
+    RecordingPlatform stuck(base);
+    stuck.running = true;
+    stuck.closeResult = Result::StillRunning;
+    Check(prisonmp::launcher::RunLauncher(stuck, args) == 1);
+    Check(stuck.errors.size() == 1 && stuck.errors[0].find("already running") != std::string::npos);
+    Check(stuck.launches == 0);
     fs::remove_all(base, ec);
 }
 

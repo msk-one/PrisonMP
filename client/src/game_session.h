@@ -88,16 +88,27 @@ constexpr uint64_t kIdleReconnectMaxDelayMs = 15000;
 // again on the next connection, this many times.
 constexpr uint32_t kFirstJoinRetries = 3;
 
+// What the game tells its player about the connection while it is in a
+// server's prison. Stopped waits for the player: nothing joins again until
+// they ask.
+enum class ConnectionState { Ok, Reconnecting, Stopped };
+
+struct ConnectionStatus {
+    ConnectionState state = ConnectionState::Ok;
+    DisconnectReason reason = DisconnectReason::None;
+    bool canRejoin = false;
+};
+
 // A game that was in the room and lost its session to something that clears
 // on its own (the server restarted, the link dropped for longer than a
 // reclaim lasts, the reclaim was refused, the room was full for a moment)
 // joins again without the player, the way it does after a handover. Each
 // attempt starts its delay after the transport is back; the game gives up
-// kRejoinWindowMs after the first failure and only then shows the failure.
+// kRejoinWindowMs after the first failure and only then stops and says why.
 // While it tries, a lost transport is retried at most every
 // kRejoinReconnectMaxDelayMs.
 constexpr uint64_t kRejoinDelaysMs[] = {1000, 2000, 4000, 8000, 15000};
-constexpr uint64_t kRejoinWindowMs = 5 * 60 * 1000;
+constexpr uint64_t kRejoinWindowMs = 15 * 60 * 1000;
 constexpr uint64_t kRejoinReconnectMaxDelayMs = 4000;
 
 // True for the session failures a game retries on its own. Anything that
@@ -211,6 +222,9 @@ enum class SessionPhase : uint8_t {
 // version. Servers up to 0.1.2 cannot read a newer Hello and call it
 // malformed. Asking again would get the same answer.
 bool RefusesVersion(DisconnectReason reason, bool helloAccepted);
+// True for a refusal the game shows once and then stops asking: another
+// version, or an address banned before the hello was answered.
+bool RefusesForGood(DisconnectReason reason, bool helloAccepted);
 
 // How the game shows such a refusal in its own failure popup.
 enum class RefusalStep : uint8_t {
@@ -371,6 +385,10 @@ public:
     // True from the failure that started a rejoin until the world is loaded
     // again, the player leaves, or the game gives up.
     bool Rejoining() const;
+    ConnectionStatus Status() const;
+    // The player asked to join again from a stopped game. False when there is
+    // nothing to rejoin.
+    bool RequestRejoin();
     // True while no session or reclaim owns the transport: idle, or a first
     // host/join request (no token) still waiting to reach the server.
     bool WantsIdleTransport() const;
@@ -435,6 +453,8 @@ private:
     // The world of this server was loaded at least once and the player has
     // not left since.
     bool inRoom_ = false;
+    bool stopped_ = false;
+    DisconnectReason stoppedReason_ = DisconnectReason::None;
     bool rejoining_ = false;
     bool rejoinPending_ = false;
     bool rejoinDueArmed_ = false;

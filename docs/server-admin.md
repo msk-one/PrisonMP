@@ -93,6 +93,10 @@ bans
 unban steam:76561197960287930
 ```
 
+A kicked player keeps the prison on screen under a panel with your reason
+and two buttons, **Rejoin** and **Quit game**. A banned one only gets
+**Quit game**.
+
 A ban covers every identifier the player had, the `ip:` one included, so
 it also stops a new identity from the same address. If that hits
 someone else behind the same router, `unban ip:...` lifts just that

@@ -111,6 +111,9 @@ public:
     // the resource has too many panels.
     bool SetPanel(const std::string& resource, const std::string& id, const ScriptValue& spec, std::string& error);
     bool RemovePanel(const std::string& resource, const std::string& id);
+    // A panel of the proxy itself, under the reserved resource "prisonmp".
+    // Unlike SetPanel it takes a built panel and checks nothing.
+    void SetOwnPanel(UiPanel panel);
     void RemoveResource(const std::string& resource);
     bool Notify(const std::string& resource, const std::string& text, int32_t seconds, uint64_t nowMs,
                 std::string& error);
