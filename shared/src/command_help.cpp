@@ -8,7 +8,7 @@ namespace prisonmp {
 
 const std::vector<BuiltInCommand>& BuiltInCommands() {
     static const std::vector<BuiltInCommand> commands = {
-        {"speed", "1|2", "set the game speed for everyone"},
+        {"speed", "0|1|2|3", "set the game speed for everyone, 0 pauses"},
         {"say", "TEXT", "say something as the server"},
         {"kick", "ACTOR [REASON]", "remove a player"},
         {"ban", "ACTOR|IDENTIFIER [REASON]", "remove a player for good"},

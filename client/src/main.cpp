@@ -220,6 +220,8 @@ struct Options {
     // Test-only: append this many bytes to Hello and SessionRequest, as a
     // later release with more fields would.
     uint32_t addedFieldBytes = 0;
+    // The feature bits of the Hello; 0 sends the one a 0.2.0 game sends.
+    uint32_t features = prisonmp::kFeatures;
     // Test-only: answer the join challenge of another connection.
     bool staleJoinProof = false;
     // Writes each verified client entry to DIR/<resource>.client.lua.
@@ -641,6 +643,12 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                     return false;
                 }
                 ++i;
+            } else if (arg == "--features" && i + 1 < argc) {
+                if (!ParseUnsigned(std::string_view(argv[i + 1]), options.features)) {
+                    std::cerr << "invalid value for: " << arg << '\n';
+                    return false;
+                }
+                ++i;
             } else if (arg == "--stale-join-proof") {
                 options.staleJoinProof = true;
             } else if (arg == "--abort-after-chunk" && i + 1 < argc) {
@@ -798,6 +806,7 @@ std::vector<uint8_t> HelloBytes(const Options& options, uint32_t nonce) {
         hello.package = prisonmp::PackageKind::Installer;
         hello.platform = prisonmp::ClientPlatform::Windows;
     }
+    hello.features = options.features;
     std::vector<uint8_t> bytes = prisonmp::EncodeHello(hello);
     bytes.resize(bytes.size() + options.addedFieldBytes, 0x5A);
     return bytes;
@@ -1167,6 +1176,18 @@ private:
             Logf("event=chat-received actor=%u text=%s", chat.actorId, chat.text.c_str());
             break;
         }
+        case prisonmp::MessageType::SpeedStatus: {
+            prisonmp::SpeedStatus status;
+            if ((options_.features & prisonmp::kFeatureSpeedStatus) == 0 ||
+                !prisonmp::DecodeSpeedStatus(packet->data, packet->dataLength, status)) {
+                Logf("error=invalid-speed-status");
+                protocolError_ = true;
+                stop_ = true;
+                return;
+            }
+            Logf("event=speed-status speed=%d may-change=%d", status.speed, status.mayChange ? 1 : 0);
+            break;
+        }
         case prisonmp::MessageType::RoleChanged: {
             prisonmp::RoleChanged changed;
             if (!prisonmp::DecodeRoleChanged(packet->data, packet->dataLength, changed) ||
@@ -1289,7 +1310,8 @@ private:
             Logf("event=checkpoint-refused rpc=7 target=%u", stock.sourceActor);
             return;
         }
-        if (options_.snapshotSimHost && stock.rpcId == 5 && !saveProduced_) {
+        if (options_.snapshotSimHost && stock.rpcId == 5 &&
+            (!saveProduced_ || stock.sourceActor == prisonmp::kCheckpointActorId)) {
             replayJoinerActor_ = stock.sourceActor;
             Logf("event=auth-replay-received rpc=%u actor=%u", stock.rpcId, stock.sourceActor);
             ProduceSyntheticSave();
@@ -3319,7 +3341,7 @@ int main(int argc, char** argv) {
                      "[--join-rounds N] [--slow-game-load-ms N --slow-game-join-ms N] "
                      "[--query | --query-first-format | --query-flood SECONDS] "
                      "[--listen-heartbeats PORT [--check-delay-ms N]] [--unknown-message TYPE] "
-                     "[--launcher-release R] [--added-field-bytes N] [--stale-join-proof]\n";
+                     "[--launcher-release R] [--added-field-bytes N] [--features BITS] [--stale-join-proof]\n";
         return 1;
     }
     if (options.fuzzRounds != 0) {
