@@ -430,6 +430,11 @@ private:
     void Send(const ClientState& client, Channel channel, const std::vector<uint8_t>& payload,
               bool reliable);
     void Reject(ClientState& client, DisconnectReason reason, const std::string& message);
+    void LogStockRefusal(const ClientState& client, const StockEvent& stock, const char* verdict,
+                         const char* action);
+    // Logs the refused message, tells the player in the chat area and rejects.
+    void RejectStockEvent(ClientState& client, const StockEvent& stock, const char* verdict,
+                          DisconnectReason reason, const std::string& message, const std::string& playerText);
 
     ServerCommandLine command_;
     const std::atomic<bool>& stopRequested_;
