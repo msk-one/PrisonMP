@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- What is left of a fire that firemen put out, and gang graffiti, now come only from the game that runs the prison. Other games no longer add their own, which could put them out of step and end in a synchronisation error.
+
 ## 0.2.1
 
 Players:

@@ -43,8 +43,12 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "InterfaceConstructor",
     // Observed (hook calls the original): reports the stock desync cause.
     "SynchronisationError",
-    // Read-only layout pin for the sampled object count (never called).
+    // Layout pin for the sampled object count, and hooked to name objects a
+    // game that is not the simulator creates by itself.
     "WorldAddObject",
+    // Only the simulator puts out fires and sprays graffiti.
+    "FirePutOut",
+    "GangGraffitiUpdate",
     // Direct-call addresses (no hook/trampoline; resolved from the table).
     "RoomJoinCallback",
     "RoomStartCallback",
