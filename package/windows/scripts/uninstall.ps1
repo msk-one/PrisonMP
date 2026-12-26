@@ -17,7 +17,12 @@ if (Test-Path $original) {
     Remove-Item -LiteralPath $original
 }
 Remove-Item -LiteralPath (Join-Path $GameDir 'prisonmp.ini') -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath 'HKCU:\Software\Classes\prisonmp' -Recurse -ErrorAction SilentlyContinue
+# Links that another copy of PrisonMP opens stay.
+$links = 'HKCU:\Software\Classes\PrisonMP.Link'
+$owner = "$((Get-ItemProperty -LiteralPath $links -ErrorAction SilentlyContinue).Launcher)"
+if (-not $owner -or -not (Test-Path -LiteralPath $owner) -or $owner -eq (Join-Path $PackageRoot 'PrisonMP Launcher.exe')) {
+    Remove-Item -LiteralPath 'HKCU:\Software\Classes\prisonmp', $links -Recurse -ErrorAction SilentlyContinue
+}
 foreach ($folder in 'nui', 'nui-cache', 'nui-files') {
     Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA "PrisonMP\$folder") -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -77,6 +77,7 @@ add_library(prisonmp_shared STATIC
     shared/src/server_query.cpp
     shared/src/version_notice.cpp
     shared/src/chat.cpp
+    shared/src/command_help.cpp
     shared/src/player_name.cpp
     shared/src/resource_manifest.cpp
     shared/src/fuzz_corpus.cpp
@@ -120,8 +121,7 @@ target_link_libraries(prisonmp_game_session PUBLIC prisonmp_shared prisonmp_clie
 
 add_executable(prisonmp_server server/src/main.cpp server/src/server.cpp server/src/resource_manager.cpp
     server/src/resource_starter.cpp
-    server/src/operator_console.cpp server/src/world_store.cpp server/src/admin_web.cpp server/src/admin_page.cpp
-    server/src/command_help.cpp)
+    server/src/operator_console.cpp server/src/world_store.cpp server/src/admin_web.cpp server/src/admin_page.cpp)
 target_include_directories(prisonmp_server PRIVATE "${enet_SOURCE_DIR}/include")
 target_link_libraries(prisonmp_server PRIVATE prisonmp_shared prisonmp_resources enet)
 
@@ -147,7 +147,7 @@ add_library(prisonmp_launcher_app STATIC launcher/src/launcher_app.cpp)
 target_link_libraries(prisonmp_launcher_app PUBLIC prisonmp_launcher_core prisonmp_query_client prisonmp_shared enet)
 
 if(WIN32)
-    add_executable(prisonmp_launcher WIN32 launcher/src/main_windows.cpp)
+    add_executable(prisonmp_launcher WIN32 launcher/src/main_windows.cpp launcher/src/launcher.rc)
     target_compile_definitions(prisonmp_launcher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     target_link_libraries(prisonmp_launcher PRIVATE prisonmp_launcher_app advapi32 shell32 ole32 user32 gdi32)
 else()
@@ -237,7 +237,6 @@ if(BUILD_TESTING)
         server/src/resource_manager.cpp
         server/src/resource_starter.cpp
         server/src/operator_console.cpp
-        server/src/command_help.cpp
         tests/test_command_help.cpp
         server/src/world_store.cpp
         server/src/admin_web.cpp

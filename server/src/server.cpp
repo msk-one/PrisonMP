@@ -1,8 +1,7 @@
 #include "server.h"
 
-#include "command_help.h"
-
 #include "prisonmp/chat.h"
+#include "prisonmp/command_help.h"
 #include "prisonmp/crypto.h"
 #include "prisonmp/log_time.h"
 #include "prisonmp/resource_api.h"
@@ -4455,7 +4454,7 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
                 entries.push_back(HelpEntry(command.verb, command.arguments, command.description));
             }
         }
-        for (const std::string& text : HelpLines(entries, HelpPage(line))) {
+        for (const std::string& text : HelpLines(entries, ParseHelpRequest(line))) {
             SendChatTo(actor, text);
         }
         return true;

@@ -5,60 +5,18 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for telling us. Short is fine, and one problem per report is easiest to follow.
-        Everything here is public, so leave out passwords and addresses.
+        Use the title to say what happened, like "The game closed when I joined". Reports are public, so leave out passwords and addresses.
   - type: textarea
     id: happened
     attributes:
       label: What happened?
-      description: What you did, what you saw, and about when (with your time zone). Screenshots help.
+      description: What you did and what you saw. A few words are fine.
     validations:
       required: true
-  - type: textarea
-    id: expected
+  - type: upload
+    id: files
     attributes:
-      label: What did you expect?
+      label: Log zip and screenshots
+      description: Optional, and a big help. **Collect logs for a report** in the Start menu under PrisonMP puts one zip on your Desktop, without passwords, keys or addresses.
     validations:
-      required: true
-  - type: dropdown
-    id: role
-    attributes:
-      label: Were you playing or hosting?
-      options:
-        - Playing on someone else's server
-        - Hosting the server and playing
-        - Hosting the server only
-    validations:
-      required: true
-  - type: dropdown
-    id: joined
-    attributes:
-      label: How did you join?
-      options:
-        - Join button on hub.prison.mp
-        - A prisonmp:// link from someone
-        - install.bat, then Steam
-        - I did not get that far
-    validations:
-      required: true
-  - type: textarea
-    id: logs
-    attributes:
-      label: Log zip
-      description: |
-        Soon after the problem, open **Collect logs for a report** in the Start menu under PrisonMP, or run `collect-logs.bat` in your PrisonMP folder if you use the zip. It puts one zip on your Desktop: drag it in here.
-        It takes out passwords, keys and addresses. If your release has no `collect-logs.bat`, attach the newest files from `%LOCALAPPDATA%\PrisonMP\logs`, and look through them first.
-  - type: input
-    id: version
-    attributes:
-      label: PrisonMP version
-      description: The number in the name of the file you downloaded. Windows shows it too, under Apps.
-      placeholder: "0.2.0"
-    validations:
-      required: true
-  - type: input
-    id: build
-    attributes:
-      label: Game build
-      description: "In Steam: right-click Prison Architect, Properties, Updates, Build ID. The log zip has it too."
-      placeholder: "10630057"
+      required: false

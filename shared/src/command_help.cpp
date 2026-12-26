@@ -1,4 +1,4 @@
-#include "command_help.h"
+#include "prisonmp/command_help.h"
 
 #include "prisonmp/chat.h"
 
@@ -43,30 +43,57 @@ std::string HelpEntry(std::string_view name, std::string_view arguments, std::st
     return TruncateUtf8(line, kMaxChatBytes);
 }
 
-size_t HelpPage(std::string_view line) {
-    const size_t space = line.find(' ');
-    const std::string_view word = space == std::string_view::npos ? std::string_view() : line.substr(space + 1);
+namespace {
+
+// The number of 1 to 3 digits at the start of text, which then starts after
+// it; 0 and an empty text for anything else.
+size_t TakeNumber(std::string_view& text) {
+    const size_t space = text.find(' ');
+    const std::string_view word = text.substr(0, space);
+    text = space == std::string_view::npos ? std::string_view() : text.substr(space + 1);
     if (word.empty() || word.size() > 3 ||
         !std::all_of(word.begin(), word.end(), [](char c) { return c >= '0' && c <= '9'; })) {
-        return 1;
+        text = {};
+        return 0;
     }
-    size_t page = 0;
+    size_t number = 0;
     for (const char c : word) {
-        page = page * 10 + static_cast<size_t>(c - '0');
+        number = number * 10 + static_cast<size_t>(c - '0');
     }
-    return (std::max<size_t>)(page, 1);
+    return number;
 }
 
-std::vector<std::string> HelpLines(const std::vector<std::string>& entries, size_t page) {
-    if (entries.empty()) {
+} // namespace
+
+HelpRequest ParseHelpRequest(std::string_view line) {
+    const size_t space = line.find(' ');
+    std::string_view rest = space == std::string_view::npos ? std::string_view() : line.substr(space + 1);
+    HelpRequest request;
+    request.page = (std::max<size_t>)(TakeNumber(rest), 1);
+    request.local = TakeNumber(rest);
+    return request;
+}
+
+std::vector<std::string> LocalHelpLines(const std::vector<std::string>& entries, size_t page) {
+    const size_t first = (std::min)((page - 1) * kHelpCommandsPerPage, entries.size());
+    const size_t last = (std::min)(first + kHelpCommandsPerPage, entries.size());
+    return std::vector<std::string>(entries.begin() + static_cast<std::ptrdiff_t>(first),
+                                    entries.begin() + static_cast<std::ptrdiff_t>(last));
+}
+
+std::vector<std::string> HelpLines(const std::vector<std::string>& entries, const HelpRequest& request) {
+    const size_t total = request.local + entries.size();
+    if (total == 0) {
         return {"The server has no commands for you."};
     }
-    const size_t pages = (entries.size() + kHelpCommandsPerPage - 1) / kHelpCommandsPerPage;
-    page = std::clamp<size_t>(page, 1, pages);
-    const size_t first = (page - 1) * kHelpCommandsPerPage;
-    const size_t last = (std::min)(first + kHelpCommandsPerPage, entries.size());
-    std::vector<std::string> lines(entries.begin() + static_cast<std::ptrdiff_t>(first),
-                                   entries.begin() + static_cast<std::ptrdiff_t>(last));
+    const size_t pages = (total + kHelpCommandsPerPage - 1) / kHelpCommandsPerPage;
+    const size_t page = std::clamp<size_t>(request.page, 1, pages);
+    std::vector<std::string> lines;
+    for (size_t i = (page - 1) * kHelpCommandsPerPage; i < total && i < page * kHelpCommandsPerPage; ++i) {
+        if (i >= request.local) {
+            lines.push_back(entries[i - request.local]);
+        }
+    }
     if (pages > 1) {
         std::string note = "Page " + std::to_string(page) + " of " + std::to_string(pages) + ".";
         if (page < pages) {
