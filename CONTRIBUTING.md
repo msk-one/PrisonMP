@@ -19,6 +19,9 @@ for how the pieces fit together.
   servers and headless test clients (`prisonmp_connector`) on localhost.
 - **Slow suites** (snapshots, handover, soak) for changes to snapshots,
   checkpoints, handover or transport: drop `-LE slow`.
+- **On GitHub** a pull request gets the build and the unit tests. To run every
+  suite on a pushed branch, a maintainer starts the "suites" workflow for it:
+  `gh workflow run suites.yml --ref BRANCH`.
 - One scenario of the snapshot suite:
   `PRISONMP_SCENARIO=NAME build/bin/Release/prisonmp_integration.exe snapshot_transport_suite`
   (`session_transport_suite` takes it too).
