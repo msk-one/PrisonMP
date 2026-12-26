@@ -80,8 +80,10 @@ In game
   page's own Close button gives them back.
 - Press Enter to chat, Enter again to send, Esc to cancel. Chat and join
   and leave notices show at the left edge of the game window.
-- Your name is your Steam name. The server shows "Name (2)" when two
-  players share one, and Player N when there is none.
+- Your name is the one you pick on hub.prison.mp or with change-name.bat.
+  Until you pick one it is your Steam name. The server shows "Name (2)" when
+  two players share one, and Player N when there is none or it reads like the
+  server or an admin. After changing it, run install.bat again if you use that.
 - Game speed is the same for everyone, and the speed and pause keys do
   nothing. The host sets it with "speed 0" (paused), "speed 1" (normal),
   "speed 2" (fast) or "speed 3" (fastest) in the server window or the admin

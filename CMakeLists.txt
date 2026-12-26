@@ -77,6 +77,7 @@ add_library(prisonmp_shared STATIC
     shared/src/server_query.cpp
     shared/src/version_notice.cpp
     shared/src/chat.cpp
+    shared/src/player_name.cpp
     shared/src/resource_manifest.cpp
     shared/src/fuzz_corpus.cpp
     shared/src/world_directory.cpp
@@ -204,6 +205,7 @@ if(BUILD_TESTING)
         tests/test_sync_check.cpp
         tests/test_server_query.cpp
         tests/test_chat.cpp
+        tests/test_player_name.cpp
         tests/test_chat_model.cpp
         tests/test_ui_model.cpp
         tests/test_speed_strip.cpp

@@ -3,6 +3,7 @@
 #include "launcher_core.h"
 #include "prisonmp/crypto.h"
 #include "prisonmp/mod_sync.h"
+#include "prisonmp/player_name.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/version.h"
 #include "prisonmp/version_notice.h"
@@ -22,6 +23,12 @@ namespace fs = std::filesystem;
 namespace prisonmp::launcher {
 
 namespace {
+
+#ifdef _WIN32
+constexpr const char* kChangeName = "change-name.bat";
+#else
+constexpr const char* kChangeName = "./prisonmp-launcher --name";
+#endif
 
 class Log {
 public:
@@ -147,21 +154,78 @@ struct Session {
         return {};
     }
 
-    void SaveGameDir(const fs::path& dir) {
+    std::string SettingsText() {
+        std::ifstream settings(SettingsPath());
+        return std::string((std::istreambuf_iterator<char>(settings)), std::istreambuf_iterator<char>());
+    }
+
+    bool SaveSettings(const fs::path& dir, const std::string& name) {
         std::error_code error;
         fs::create_directories(platform.DataDir(), error);
-        std::ofstream(SettingsPath(), std::ios::trunc) << WriteSettingsGameDir(dir);
+        std::ofstream settings(SettingsPath(), std::ios::trunc);
+        settings << WriteSettings(dir, name);
+        settings.close();
+        return settings.good();
+    }
+
+    void SaveGameDir(const fs::path& dir) { SaveSettings(dir, SavedName()); }
+
+    std::string SavedName() { return ReadSettingsPlayerName(SettingsText()); }
+
+    bool SaveName(const std::string& name) {
+        const bool saved = SaveSettings(ReadSettingsGameDir(SettingsText()).value_or(fs::path()), name);
+        log("event=name-saved picked=%d ok=%d", name.empty() ? 0 : 1, saved ? 1 : 0);
+        return saved;
+    }
+
+    // The name to play as: the one the player picked, else their Steam name.
+    // A link can bring another one. It only counts once the player says yes,
+    // because anyone can make a link.
+    std::string PlayerName(const JoinTarget& target, const std::string& steamName) {
+        const std::string saved = SavedName();
+        if (target.nameRefused) {
+            log("event=link-name-refused");
+        }
+        if (!target.playerName.empty() && target.playerName != saved) {
+            const std::string current = saved.empty() ? steamName : saved;
+            const bool accepted =
+                !quiet && platform.AskYesNo("Play as " + target.playerName + "?\n\nEveryone on a server sees this name. "
+                                            "PrisonMP remembers it for the next time." +
+                                            (current.empty() ? "" : "\n\nNo keeps your name: " + current));
+            log("event=link-name accepted=%d", accepted ? 1 : 0);
+            if (accepted) {
+                SaveName(target.playerName);
+                return target.playerName;
+            }
+        }
+        return saved.empty() ? steamName : saved;
+    }
+
+    int ChangeName() {
+        const std::string steamName = PlayerAccount().name;
+        const std::string prompt = "Your name in the game. Everyone on a server sees it.\n" +
+                                   (steamName.empty() ? "Leave it empty to play without one."
+                                                      : "Leave it empty to use your Steam name, " + steamName + ".");
+        std::string name = SavedName();
+        std::string problem;
+        for (;;) {
+            if (!platform.PromptName(prompt + (problem.empty() ? "" : "\n\n" + problem), name)) {
+                return 0;
+            }
+            const size_t first = name.find_first_not_of(' ');
+            name = first == std::string::npos ? "" : name.substr(first, name.find_last_not_of(' ') - first + 1);
+            const PlayerNameProblem check = name.empty() ? PlayerNameProblem::None : CheckPlayerName(name);
+            if (check == PlayerNameProblem::None) {
+                return SaveName(name) ? 0 : Fail("Could not save your name in " + SettingsPath().u8string() + ".");
+            }
+            problem = PlayerNameProblemText(check);
+        }
     }
 
     fs::path DetectGameDir() {
-        std::ifstream settings(SettingsPath());
-        if (settings) {
-            std::stringstream text;
-            text << settings.rdbuf();
-            const auto saved = ReadSettingsGameDir(text.str());
-            if (saved && HasGameExe(*saved)) {
-                return *saved;
-            }
+        const auto saved = ReadSettingsGameDir(SettingsText());
+        if (saved && HasGameExe(*saved)) {
+            return *saved;
         }
         for (const auto& candidate : platform.GameDirCandidates()) {
             if (HasGameExe(candidate)) {
@@ -218,6 +282,8 @@ struct Session {
             return action == ProxyAction::UnknownDll ? 1 : 0;
         }
         SaveGameDir(gameDir);
+        const SteamAccount account = PlayerAccount();
+        const std::string name = PlayerName(target, account.name);
         std::string password;
         if ((info.flags & kServerInfoPassword) && !platform.PromptPassword(info.name, password)) {
             log("event=join-cancelled reason=password");
@@ -234,12 +300,12 @@ struct Session {
         std::string nuiError;
         const std::string nui = EnsureNui(BundledNui(bundled), platform.DataDir() / "nui", nuiError);
         log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
-        const SteamAccount account = PlayerAccount();
-        log("event=player-name found=%d steam-id=%d", account.name.empty() ? 0 : 1, account.steamId.empty() ? 0 : 1);
+        log("event=player-name found=%d picked=%d steam-id=%d", name.empty() ? 0 : 1, SavedName().empty() ? 0 : 1,
+            account.steamId.empty() ? 0 : 1);
         const fs::path proxyDir = bundled.parent_path();
         const std::string package =
             DetectPackage(proxyDir.filename() == "proxy" ? proxyDir.parent_path() : proxyDir);
-        auto arguments = GameArguments(target, password, account.name, account.steamId, package);
+        auto arguments = GameArguments(target, password, name, account.steamId, package);
         std::fill(password.begin(), password.end(), '\0');
         const bool started = platform.LaunchGame(gameDir, arguments, error);
         for (auto& argument : arguments) {
@@ -348,8 +414,13 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
     bool registerOnly = args.empty();
     bool unregister = false;
     bool uninstall = false;
+    bool changeName = false;
     for (size_t i = 0; i < args.size(); ++i) {
-        if (args[i] == "--dry-run" || args[i] == "--quiet") {
+        if (!uri.empty()) {
+            // A link comes last. Whatever follows it was in the link, behind a
+            // quote that ended the argument.
+            return session.Fail("That join link is not valid.");
+        } else if (args[i] == "--dry-run" || args[i] == "--quiet") {
             continue;
         } else if (args[i] == "--game-running") {
             return platform.GameRunning() ? 2 : 0;
@@ -359,9 +430,11 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
             unregister = true;
         } else if (args[i] == "--uninstall") {
             uninstall = true;
+        } else if (args[i] == "--name") {
+            changeName = true;
         } else if (args[i] == "--game-dir" && i + 1 < args.size()) {
             gameDir = fs::u8path(args[++i]);
-        } else if (uri.empty() && args[i].rfind("prisonmp:", 0) == 0) {
+        } else if (args[i].rfind("prisonmp:", 0) == 0) {
             uri = args[i];
         } else {
             return session.Fail("Unknown launcher argument.");
@@ -376,7 +449,10 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         }
     }
     if (session.dryRun && uri.empty()) {
-        session.log("event=dry-run would=%s", uninstall ? "uninstall" : unregister ? "unregister" : "register");
+        session.log("event=dry-run would=%s", uninstall    ? "uninstall"
+                                                 : unregister ? "unregister"
+                                                 : changeName ? "change-name"
+                                                              : "register");
         return 0;
     }
     if (uninstall) {
@@ -416,6 +492,9 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         session.log("event=protocol-unregistered");
         return 0;
     }
+    if (changeName) {
+        return session.ChangeName();
+    }
     if (!uri.empty()) {
         const auto target = ParseJoinUri(uri);
         if (!target) {
@@ -441,7 +520,11 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         session.log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
         const bool nuiOn = nui == "installed" || nui == "up-to-date" || nui == "earlier";
         if (!session.quiet) {
+            const std::string picked = session.SavedName();
+            const std::string name = picked.empty() ? session.PlayerAccount().name : picked;
             platform.ShowInfo(std::string("PrisonMP ") + kVersion + " is ready. Pick a server on hub.prison.mp and press Join.\n\n" +
+                              (name.empty() ? "" : "Your name in the game: " + name + (picked.empty() ? " (from Steam)" : "") +
+                                                       ". Pick another one on hub.prison.mp or with " + kChangeName + ".\n\n") +
                               (nuiOn             ? std::string("HTML pages (NUI) are on.")
                                : nui == "failed" ? "HTML pages (NUI) could not be set up (" + nuiError +
                                                        "). Close Prison Architect and run the launcher again."

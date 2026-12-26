@@ -30,9 +30,23 @@ public:
         offeredUrl = url;
     }
     bool PromptPassword(const std::string&, std::string&) override { return false; }
+    bool PromptName(const std::string& message, std::string& name) override {
+        namePrompts.push_back(message);
+        shownNames.push_back(name);
+        if (typedNames.empty()) {
+            return false;
+        }
+        name = typedNames.front();
+        typedNames.erase(typedNames.begin());
+        return true;
+    }
+    bool AskYesNo(const std::string& question) override {
+        questions.push_back(question);
+        return answer;
+    }
     fs::path PromptGameDir() override { return {}; }
     std::vector<fs::path> GameDirCandidates() override { return {}; }
-    std::vector<fs::path> SteamLoginUserFiles() override { return {}; }
+    std::vector<fs::path> SteamLoginUserFiles() override { return {base_ / "loginusers.vdf"}; }
     bool GameRunning() override { return false; }
     bool LaunchGame(const fs::path&, const std::vector<std::string>&, std::string&) override { return false; }
     bool RegisterProtocol() override {
@@ -50,6 +64,11 @@ public:
     std::vector<std::string> errors;
     std::vector<std::string> offers;
     std::string offeredUrl;
+    std::vector<std::string> questions;
+    bool answer = true;
+    std::vector<std::string> namePrompts;
+    std::vector<std::string> shownNames;
+    std::vector<std::string> typedNames;
 
 private:
     fs::path base_;
@@ -247,4 +266,118 @@ PRISONMP_TEST(launcher_tells_installer_and_zip_apart) {
     std::ofstream(base / "unins000.exe") << "x";
     Check(prisonmp::launcher::DetectPackage(base) == "installer");
     fs::remove_all(base, ec);
+}
+
+namespace {
+
+// A folder with a game in it, a Steam account named Corp Laptop and a server
+// to join, up to the point where the launcher would install the proxy.
+class NameFixture {
+public:
+    explicit NameFixture(const char* name)
+        : base(fs::temp_directory_path() / (std::string("prisonmp-launcher-") + name)), platform(base / "data"),
+          server([](const uint8_t* data, size_t size) {
+              return AnswerStatus(Info(prisonmp::kProtocolVersion, prisonmp::kVersion), data, size);
+          }) {
+        std::error_code ec;
+        fs::remove_all(base, ec);
+        fs::create_directories(base / "game");
+        fs::create_directories(base / "data");
+        std::ofstream(base / "game" / "Prison Architect64.exe") << "game";
+        std::ofstream(base / "data" / "loginusers.vdf")
+            << "\"users\" { \"76561190000000001\" { \"PersonaName\" \"Corp Laptop\" \"MostRecent\" \"1\" } }";
+    }
+    ~NameFixture() {
+        std::error_code ec;
+        fs::remove_all(base, ec);
+    }
+
+    void Join(const std::string& parameters, const std::vector<std::string>& options = {}) {
+        std::vector<std::string> args = options;
+        args.insert(args.end(), {"--game-dir", (base / "game").u8string(),
+                                 "prisonmp://127.0.0.1:" + std::to_string(server.port) + parameters});
+        prisonmp::launcher::RunLauncher(platform, args);
+    }
+
+    std::string Settings() const {
+        std::ifstream in(base / "data" / "launcher.ini", std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    std::string SavedName() const { return prisonmp::launcher::ReadSettingsPlayerName(Settings()); }
+
+    fs::path base;
+    RecordingPlatform platform;
+    FakeServer server;
+};
+
+} // namespace
+
+PRISONMP_TEST(launcher_remembers_a_name_from_a_link) {
+    NameFixture run("name-link");
+    run.Join("");
+    Check(run.platform.questions.empty() && run.SavedName().empty());
+    run.Join("/?name=Warden%20Alpha");
+    Check(run.platform.questions.size() == 1 && run.SavedName() == "Warden Alpha");
+    Check(run.platform.questions[0].find("Play as Warden Alpha?") == 0);
+    Check(run.platform.questions[0].find("Corp Laptop") != std::string::npos);
+    Check(prisonmp::launcher::ReadSettingsGameDir(run.Settings()) == run.base / "game");
+    // The same name again, or none, asks nothing and changes nothing.
+    run.Join("/?name=Warden%20Alpha");
+    run.Join("");
+    Check(run.platform.questions.size() == 1 && run.SavedName() == "Warden Alpha");
+    run.Join("/?name=Bravo");
+    Check(run.platform.questions.size() == 2 && run.SavedName() == "Bravo");
+    Check(run.platform.questions[1].find("No keeps your name: Warden Alpha") != std::string::npos);
+}
+
+PRISONMP_TEST(launcher_link_cannot_rename_a_player_who_says_no) {
+    NameFixture run("name-no");
+    run.Join("/?name=Warden");
+    run.platform.answer = false;
+    run.Join("/?name=Rude");
+    Check(run.platform.questions.size() == 2 && run.SavedName() == "Warden");
+    run.platform.answer = true;
+    // Nobody can be asked without windows, and a dry run changes nothing.
+    run.Join("/?name=Rude", {"--quiet"});
+    run.Join("/?name=Rude", {"--dry-run"});
+    // A name that is not allowed is not worth a question. The join goes on.
+    run.Join("/?name=Server");
+    Check(run.platform.questions.size() == 2 && run.SavedName() == "Warden");
+    std::ifstream in(run.base / "data" / "logs" / "launcher.log");
+    const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Check(log.find("event=link-name-refused") != std::string::npos);
+}
+
+// The link arrives as "%1", so a quote in it ends the argument.
+PRISONMP_TEST(launcher_ignores_options_behind_a_link) {
+    NameFixture run("name-options");
+    const std::string link = "prisonmp://127.0.0.1:" + std::to_string(run.server.port) + "/?name=Bob";
+    for (const std::vector<std::string>& args :
+         {std::vector<std::string>{link, "--uninstall"}, std::vector<std::string>{link, "--unregister"},
+          std::vector<std::string>{link, "--game-dir", (run.base / "game").u8string()},
+          std::vector<std::string>{link, "--name"}, std::vector<std::string>{link, "--game-running"},
+          std::vector<std::string>{link, "--quiet"}, std::vector<std::string>{link, link}}) {
+        Check(prisonmp::launcher::RunLauncher(run.platform, args) == 1);
+    }
+    Check(run.platform.changes == 0 && run.platform.questions.empty() && run.platform.namePrompts.empty());
+    Check(run.Settings().empty());
+}
+
+PRISONMP_TEST(launcher_changes_the_name_without_a_link) {
+    NameFixture run("name-window");
+    const auto change = [&run](std::vector<std::string> typed) {
+        run.platform.namePrompts.clear();
+        run.platform.shownNames.clear();
+        run.platform.typedNames = std::move(typed);
+        return prisonmp::launcher::RunLauncher(run.platform, {"--name"});
+    };
+    Check(change({"  Zo\xC3\xAB  "}) == 0 && run.SavedName() == "Zo\xC3\xAB");
+    Check(run.platform.namePrompts[0].find("Corp Laptop") != std::string::npos);
+    // A name that is not allowed comes back with the reason.
+    Check(change({"Server", "Bravo"}) == 0 && run.SavedName() == "Bravo");
+    Check(run.platform.shownNames[0] == "Zo\xC3\xAB" && run.platform.shownNames[1] == "Server");
+    Check(run.platform.namePrompts[1].find("reads like the server") != std::string::npos);
+    // Closing the window keeps the name, an empty one goes back to Steam's.
+    Check(change({}) == 0 && run.SavedName() == "Bravo");
+    Check(change({" "}) == 0 && run.SavedName().empty());
 }
