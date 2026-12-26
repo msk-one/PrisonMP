@@ -51,6 +51,7 @@ struct CommandInfo {
 constexpr size_t kMaxNativeWordBytes = 64;
 constexpr double kMaxNativeCoordinate = 1024;
 constexpr double kMaxNativeRadius = 256;
+constexpr double kMaxNativeNearRadius = 16;
 constexpr size_t kMaxNativeFoundObjects = 256;
 constexpr double kMaxNativeMoney = 100000000;
 // Client key bindings (prisonmp.bindKey): a command line per key.

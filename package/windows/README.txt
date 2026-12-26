@@ -40,7 +40,7 @@ Host (runs the server and the world)
    here and run .\bin\prisonmp_server.exe --new-resource night_shift
    See docs\resource-guide.md to try it without starting the game.
    A zip update replaces sample files, so edit your own folder. Samples:
-   admin_tools (/money and /research for admins),
+   admin_tools (chat commands for admins),
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
    warden_tablet (a tablet page on F6; players with the zip need the NUI
    download),

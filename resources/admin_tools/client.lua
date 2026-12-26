@@ -17,3 +17,14 @@ end)
 prisonmp.on('admin_tools:ui', function()
   prisonmp.uiRemove('research')
 end)
+
+-- The server asks where this player points or looks, for /spawn, /remove and
+-- /goto. Outside the prison there is no place to tell.
+prisonmp.on('admin_tools:where', function(what)
+  local place = what == 'mouse' and prisonmp.getCursor() or what == 'camera' and prisonmp.getCamera() or nil
+  prisonmp.triggerServer('admin_tools:here', what, place and place.x, place and place.y)
+end)
+
+prisonmp.on('admin_tools:look', function(x, y)
+  prisonmp.setCamera(x, y)
+end)
