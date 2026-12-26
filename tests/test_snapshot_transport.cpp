@@ -2820,6 +2820,63 @@ void ScenarioHandoverRejoinsAreFree() {
     RequireAbsent(server.output, "event=address-limited", "server");
 }
 
+// Scenario: a land purchase. A simulates for B, and A's game buys land: it
+// loads the bigger prison and tells every other game so (RPC 10), which makes
+// a stock game wait for the host's whole save. A PrisonMP server never passes
+// that on. It ends B's session with SimulatorChanged on its open transport,
+// B asks for a new session in place and loads A's world again, and A stays
+// the simulator throughout.
+void ScenarioLandPurchaseReloadsTheOthers() {
+    const std::filesystem::path worldDir = WriteServedWorld("land-source");
+    ServerGuard server;
+    StartRunningServer(server, "land", 8, {},
+                       "sync_check_seconds=0\nworld=" + (worldDir / "world.prison").string() +
+                           "\ncheckpoint_seconds=0\n");
+    ExpectServerLog(server, "event=world source=file", 5000);
+    WriteSimulatorBlock(worldDir / "a.block", 4500);
+    WriteSimulatorBlock(worldDir / "b.block", 4600);
+
+    std::filesystem::path aOut;
+    std::vector<std::string> aArgs = SimulatorArgs(45, "a", "1", worldDir / "a.block");
+    aArgs.push_back("--land-purchase-on-ready");
+    prisonmp::test::ChildProcess a = StartLongConnector(server.dir, "a", aArgs, aOut);
+    ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 30000);
+
+    std::filesystem::path bOut;
+    std::vector<std::string> bArgs = SimulatorArgs(30, "b", "2", worldDir / "b.block");
+    bArgs.push_back("--handover-rejoin");
+    prisonmp::test::ChildProcess b = StartLongConnector(server.dir, "b", bArgs, bOut);
+    ExpectServerLog(server, "event=world-reload players=1 reason=land-purchased", 30000);
+    ExpectServerLog(server, "event=handover-rejoined", 20000);
+    ExpectServerLogCount(server, "event=session-ready ", 3, 30000);
+    ExpectProcessExit(b, "b", bOut, 60000);
+    ExpectProcessExit(a, "a", aOut, 60000);
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireSequence(log,
+                    {"event=session-ready session=2 actor=2",
+                     "event=session-ended session=2 actor=2 reason=17",
+                     "event=world-reload players=1 reason=land-purchased",
+                     "event=session-assigned session=3 actor=2",
+                     "event=snapshot-begin transfer=",
+                     "event=snapshot-pause-sent transfer=",
+                     "event=session-ready session=3 actor=2"},
+                    "server");
+    Check(prisonmp::test::CountOccurrences(log, "event=simulator-elected") == 1);
+    RequireAbsent(log, "event=reject", "server");
+    RequireAbsent(log, "event=snapshot-abort", "server");
+    RequireAbsent(log, "event=world-cleared", "server");
+    RequireAbsent(log, "event=handover-begin players=1", "server");
+    const std::string aText = prisonmp::test::ReadTextFile(aOut);
+    RequireContains(aText, "event=land-purchased-sent actor=1", "a");
+    RequireAbsent(aText, "error=", "a");
+    const std::string bText = prisonmp::test::ReadTextFile(bOut);
+    RequireSequence(bText, {"event=handover-rejoin", "event=session-accepted", "event=snapshot-resume"}, "b");
+    RequireAbsent(bText, "event=land-purchased-received", "b");
+    RequireAbsent(bText, "error=", "b");
+}
+
 struct NamedScenario {
     const char* name;
     void (*run)();
@@ -2870,6 +2927,7 @@ const NamedScenario kSnapshotScenarios[] = {
     {"failed-load-refused-after-three-attempts", ScenarioFailedLoadIsRefusedAfterThreeAttempts},
     {"events-before-authorization-dropped", ScenarioEventsBeforeAuthorizationDropped},
     {"handover-rejoins-are-free", ScenarioHandoverRejoinsAreFree},
+    {"land-purchase-reloads-the-others", ScenarioLandPurchaseReloadsTheOthers},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so
