@@ -215,10 +215,12 @@ LRESULT CALLBACK ChatMouse(int code, WPARAM message, LPARAM param);
 void TrackHistory(bool open) {
     if (open && !g_state.mouse) {
         g_state.mouse = SetWindowsHookExW(WH_MOUSE_LL, ChatMouse, GetModuleHandleW(nullptr), 0);
+        g_state.presented = false;
     } else if (!open && g_state.mouse) {
         UnhookWindowsHookEx(g_state.mouse);
         g_state.mouse = nullptr;
         g_state.history = {};
+        g_state.presented = false;
     }
 }
 
