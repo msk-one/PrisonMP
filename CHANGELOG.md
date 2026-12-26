@@ -3,6 +3,8 @@
 ## Unreleased
 
 Players:
+- The space under the clock is back in use in a session: it shows the game speed, or that the game is paused, and how many players are in the room.
+- In your own prison, after you leave a server, the clock has its speed and pause buttons again, and the speed and pause keys work.
 - The installer welcomes you: one page about what PrisonMP is, one button to install, then straight to the server list. What it changes on your PC is one line, with the [details](docs/troubleshooting.md#what-does-prisonmp-change-on-my-pc) a click away, also in the Start menu.
 - **PrisonMP** on your desktop and in the Start menu opens the server list. It is there when the installer is done, and it takes the place of the Start menu entry "PrisonMP server list". Delete the icon and it stays away.
 - Join always starts the newest PrisonMP. An older copy, like one from a zip, took the join links back whenever you opened it, and servers then said that your version does not match. That no longer happens, also with copies of 0.1.x and 0.2.0 you still have.
@@ -16,6 +18,12 @@ Players:
 - The launcher refuses a join link that is followed by launcher options.
 
 Server owners:
+- Admins have speed buttons in the game. Players allowed `command.speed` get the game's own buttons under the clock, and pressing one sets the speed for everyone, like `/speed`. [How to allow it](docs/server-admin.md#game-speed).
+- Two new speeds for the whole room: paused and 3x, from the buttons, the console (`speed 0` to `speed 3`), the web panel, `/speed` and resources.
+- A pause holds until someone sets another speed, also after the admin left and after a restart. `status` and the panel say since when and by whom. The other speeds are kept over a restart too.
+- Resources can read the speed with `prisonmp.getGameSpeed()`.
+- A joining player no longer resets the speed on servers with the `world_rules` sample. It sets its speed once after a server start and leaves a pause or a speed an admin chose alone. Update your copy if you use it.
+- Games and servers from 0.2.0 still play together with this release at normal and fast speed. A 0.2.0 game cannot follow a pause or 3x: with one in the room they are refused, and a room that is paused or at 3x turns it away with the reason. The buttons need this release on both sides.
 - A newer installer no longer replaces a sample resource or the default prison you changed. It leaves them as they are and tells you at the end, and still updates the samples you never touched. Uninstalling leaves your changed ones too. It does not matter which version you come from.
 - Hosting is a checkbox on the installer's first page. When it is done, one button sets up your server, or starts it if you already have one.
 - The server applies the same rules to every name. It leaves out what is not allowed, and a player whose name reads like the server or an admin shows as Player N.

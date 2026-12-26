@@ -57,15 +57,16 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     // Frees each send payload the interface is handed.
     "GameStringDestroy",
     // Fixed game speed: the authority check hook and the four speed
-    // control call sites it answers false for, and the clock window build
-    // that drops the speed buttons.
+    // control call sites it answers false for, and the clock window's
+    // buttons, which show the speed strip instead.
     "ManagerIsAuthority",
     "SpeedButtonAuthorityCheck",
     "SpeedKeyAuthorityCheck",
     "PauseKeyAuthorityCheck",
     "ResumeKeyAuthorityCheck",
-    "ClockWindowCreate",
-    "WindowRemoveButton",
+    "ClockButtonRender",
+    "ClockButtonEvent",
+    "DrawCentredText",
     // PrisonMP joins through its launcher and links: the stock online
     // entries go from the main menu.
     "MainMenuBuild",
