@@ -8,6 +8,16 @@
 - The console, admin panel and chat now explain that restarting a resource
   uses the code loaded at server startup. Restart the server to pick up edits.
 
+Players:
+- Pick your name for the game on [hub.prison.mp](https://hub.prison.mp). Join takes it along, PrisonMP asks once whether to play as that name, and remembers it. Chat, join and leave notices, the player list and the server's log and admin panel all show it. Your Steam name is only used until you pick one.
+- Change it without the hub: `change-name.bat` in the PrisonMP folder, or `PrisonMP Launcher.exe --name`.
+- [What a name can be](docs/troubleshooting.md#how-do-i-change-my-name): up to 32 letters in any language, no invisible characters, nothing that reads like the server or an admin.
+- `install.bat` uses the name you picked as well.
+- The launcher refuses a join link that is followed by launcher options.
+
+Server owners:
+- The server applies the same rules to every name. It leaves out what is not allowed, and a player whose name reads like the server or an admin shows as Player N.
+
 ## 0.2.0
 
 **Everyone has to update.** Games and servers from 0.1.x and 0.2.0 cannot play together, because this release changes the messages between them. Run the new installer over the old version; settings, player identity and a server's prison stay.
