@@ -67,7 +67,7 @@ function Initialize-ServerConfig([switch]$Open) {
         '# Optional resources, comma-separated. Samples in the resources folder: quiet_shift (co-op score),',
         '# admin_tools (/money and /research for admins),',
         '# warden_duel (two teams), warden_tablet (an HTML tablet, F6; players with the zip need the NUI download) and',
-        '# world_rules (forces the game speed below whenever a player is ready) and hello (docs\resource-guide.md).',
+        '# world_rules (the game speed the server starts with, below) and hello (docs\resource-guide.md).',
         'resources=',
         '# world_rules.speed=1',
         '# Admins (docs\server-admin.md): copy a player''s license: identifier from the console''s players list.',
@@ -134,7 +134,7 @@ function Find-GameDir {
 }
 
 # The Steam persona name of the most recent account in loginusers.vdf, or
-# $null. The game shows it to the other players.
+# $null.
 function Get-SteamPersonaName {
     $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
     if (-not $steam) { return $null }
@@ -151,6 +151,17 @@ function Get-SteamPersonaName {
         if (-not $first) { $first = $value }
     }
     return $first
+}
+
+# The name the player picked on the hub or in the launcher, which keeps it in
+# launcher.ini, else their Steam name.
+function Get-PlayerName([string]$Settings = "$env:LOCALAPPDATA\PrisonMP\launcher.ini") {
+    if (Test-Path -LiteralPath $Settings) {
+        foreach ($line in [System.IO.File]::ReadAllLines($Settings)) {
+            if ($line -match '^name=(.+)$') { return $Matches[1].Trim() }
+        }
+    }
+    return Get-SteamPersonaName
 }
 
 # prisonmp.ini as UTF-8 without a byte order mark, so names keep their accents.

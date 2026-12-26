@@ -8,12 +8,12 @@ from source).
 
 ## Quick start (Windows)
 
-1. Run the installer and choose **Play and host a server**. Or unpack the
-   zip somewhere it can stay.
-2. Open **Set up and start my server** in the Start menu under PrisonMP, or
-   run `start-server.bat` from the zip. The first time it asks whether
-   players need a password (the default, it makes one up) or anyone can
-   join, and writes `server.conf`.
+1. Run the installer and tick **I also want to run a server on this PC**. Or
+   unpack the zip somewhere it can stay.
+2. Press **Set up my server** at the end of the installer, or open **Set up
+   and start my server** in the Start menu under PrisonMP. With the zip, run
+   `start-server.bat`. The first time it asks whether players need a password
+   (the default, it makes one up) or anyone can join, and writes `server.conf`.
 3. Keep the window open. It prints the join password if there is one.
 4. Forward UDP port 27150 on your router to this PC, or play over a LAN or
    VPN.
@@ -30,9 +30,11 @@ panel** in the Start menu, or `admin-panel.bat`, opens the web admin panel
 **My server's folder** in the Start menu opens the folder with
 `server.conf`, the `worlds` and the `resources`:
 `%LOCALAPPDATA%\Programs\PrisonMP`. A newer installer keeps your
-`server.conf`, saves, bans and your own resources and worlds, and replaces
-the samples, so change a copy of a sample under another name. Uninstalling
-leaves your server's own files there.
+`server.conf`, saves, bans and your own resources and worlds. It updates the
+samples, except those you changed: they stay as they are and miss the update,
+so better change a copy under another name. Unpacking a newer zip over the old
+folder replaces every sample. Uninstalling leaves your server's own files
+there, and the samples you changed.
 
 ## Updating
 
@@ -72,9 +74,10 @@ If your own game joins through `install.bat`, run it again after a switch.
 - The server checkpoints the live prison every `checkpoint_seconds`
   (default 300), when you type `checkpoint`, and when it stops. The file is
   the world path plus `.checkpoint` unless `checkpoint_path=` says
-  otherwise; the previous one is kept as `.prev`.
+  otherwise; the previous one is kept as `.prev`. The game speed is kept
+  beside it as `.speed`.
 - At start a readable checkpoint wins over `world=`. To start over from
-  the world file, delete the checkpoint.
+  the world file, delete the checkpoint. The game speed stays what it was.
 - The game's failure conditions are off in the prison the server serves,
   whatever the save says, so a riot, deaths or bankruptcy cannot end it.
   A world or checkpoint that has already failed starts playable again: the
@@ -94,10 +97,15 @@ If your own game joins through `install.bat`, run it again after a switch.
 
 ## Game speed
 
-Speed is the same for everyone. Players' own speed and pause buttons are
-removed in a session. Set it with `speed 1` or `speed 2` on the console,
-the 1x and 2x buttons in the panel, or `/speed` in chat for players with
-the `command.speed` permission.
+Speed is the same for everyone: paused, normal, fast or fastest. Set it with
+`speed 0` to `speed 3` on the console or the buttons in the panel. Players
+with the `command.speed` permission have the game's own buttons under the
+clock, and `/speed` in chat; everyone else sees the speed and the number of
+players there. To give yourself the buttons, see
+[server-admin.md](server-admin.md#game-speed).
+
+A paused prison stays paused, also when everyone has left and after a
+restart. `status` and the panel say since when and by whom.
 
 ## Resources and mods
 
@@ -121,7 +129,7 @@ the `command.speed` permission.
 | `status` | server summary |
 | `players` | players with their identifiers; addresses print to this window only |
 | `say TEXT` | a chat line from the server |
-| `speed 1` / `speed 2` | normal or fast game speed |
+| `speed 0`, `speed 1`, `speed 2`, `speed 3` | paused, normal, fast or fastest game speed |
 | `checkpoint` | save the live prison now |
 | `world` / `world save PATH` | describe the world / write it to a `.prison` file |
 | `start NAME`, `stop NAME`, `restart NAME` | control a resource using the code loaded at server startup. Restart the server to pick up edits |

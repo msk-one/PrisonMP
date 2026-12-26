@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # The one place the version lives: logs, the launcher and the admin panel show
 # it, and a release tag has to be "v" plus this version.
-project(PrisonMP VERSION 0.2.0 LANGUAGES C CXX)
+project(PrisonMP VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -77,6 +77,7 @@ add_library(prisonmp_shared STATIC
     shared/src/server_query.cpp
     shared/src/version_notice.cpp
     shared/src/chat.cpp
+    shared/src/player_name.cpp
     shared/src/resource_manifest.cpp
     shared/src/fuzz_corpus.cpp
     shared/src/world_directory.cpp
@@ -112,6 +113,7 @@ add_library(prisonmp_game_session STATIC
     client/src/game_resources.cpp
     client/src/chat_model.cpp
     client/src/ui_model.cpp
+    client/src/speed_strip.cpp
     client/src/lab_control_file.cpp
 )
 target_include_directories(prisonmp_game_session PUBLIC client/src)
@@ -145,7 +147,7 @@ add_library(prisonmp_launcher_app STATIC launcher/src/launcher_app.cpp)
 target_link_libraries(prisonmp_launcher_app PUBLIC prisonmp_launcher_core prisonmp_query_client prisonmp_shared enet)
 
 if(WIN32)
-    add_executable(prisonmp_launcher WIN32 launcher/src/main_windows.cpp)
+    add_executable(prisonmp_launcher WIN32 launcher/src/main_windows.cpp launcher/src/launcher.rc)
     target_compile_definitions(prisonmp_launcher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     target_link_libraries(prisonmp_launcher PRIVATE prisonmp_launcher_app advapi32 shell32 ole32 user32 gdi32)
 else()
@@ -203,8 +205,10 @@ if(BUILD_TESTING)
         tests/test_sync_check.cpp
         tests/test_server_query.cpp
         tests/test_chat.cpp
+        tests/test_player_name.cpp
         tests/test_chat_model.cpp
         tests/test_ui_model.cpp
+        tests/test_speed_strip.cpp
         tests/test_lab_control_file.cpp
         tests/test_launcher_core.cpp
         tests/test_game_session.cpp

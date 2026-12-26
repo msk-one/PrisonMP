@@ -44,7 +44,7 @@ if ($Mode -eq 'host') {
     $ini = @(Get-ConnectIni $Server $Password)
 }
 Copy-Item -LiteralPath (Join-Path $PackageRoot 'proxy\pops_api.dll') -Destination $pops -Force
-$playerName = Get-SteamPersonaName
+$playerName = Get-PlayerName
 if ($playerName) { $ini += "name=$playerName" }
 Write-ProxyIni (Join-Path $GameDir 'prisonmp.ini') (@('# Written by PrisonMP install. mode=off plays stock.') + $ini)
 

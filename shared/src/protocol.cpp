@@ -119,6 +119,11 @@ bool Reader::FinishSkippingAdded() const {
     return size_ - offset_ <= kMaxAddedFieldBytes;
 }
 
+bool Reader::Features(uint32_t& value) {
+    value = 0;
+    return Finish() || U32(value);
+}
+
 uint64_t CurrentTimeMs() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -208,6 +213,9 @@ std::vector<uint8_t> EncodeHello(const Hello& message) {
     writer.String(message.gameSha256);
     writer.String(message.clientName);
     writer.U32(message.nonce);
+    if (message.features != 0) {
+        writer.U32(message.features);
+    }
     return writer.Finish();
 }
 
@@ -222,7 +230,7 @@ bool DecodeHello(const uint8_t* data, size_t size, Hello& message) {
         (!decoded.launcherRelease.empty() && !IsReleaseText(decoded.launcherRelease)) || !reader.U8(package) ||
         !reader.U8(platform) || !reader.String(decoded.gameSha256, 64) ||
         !reader.String(decoded.clientName, kMaxClientNameBytes) || !reader.U32(decoded.nonce) ||
-        !reader.FinishSkippingAdded()) {
+        !reader.Features(decoded.features) || !reader.FinishSkippingAdded()) {
         return false;
     }
     decoded.protocolVersion = version.protocolVersion;
@@ -248,6 +256,9 @@ std::vector<uint8_t> EncodeHelloAccepted(const HelloAccepted& message) {
     writer.String(message.serverName);
     writer.Bytes(message.serverId.data(), message.serverId.size());
     writer.Bytes(message.joinChallenge.data(), message.joinChallenge.size());
+    if (message.features != 0) {
+        writer.U32(message.features);
+    }
     return writer.Finish();
 }
 
@@ -263,7 +274,8 @@ bool DecodeHelloAccepted(const uint8_t* data, size_t size, HelloAccepted& messag
         !reader.U16(decoded.clientId) || !reader.U64(decoded.serverTimeMs) ||
         !reader.String(decoded.serverName, kMaxServerNameBytes) ||
         !reader.Bytes(serverId, decoded.serverId.size()) ||
-        !reader.Bytes(joinChallenge, decoded.joinChallenge.size()) || !reader.FinishSkippingAdded()) {
+        !reader.Bytes(joinChallenge, decoded.joinChallenge.size()) || !reader.Features(decoded.features) ||
+        !reader.FinishSkippingAdded()) {
         return false;
     }
     std::copy(serverId.begin(), serverId.end(), decoded.serverId.begin());
@@ -1250,6 +1262,35 @@ std::vector<uint8_t> EncodeChat(const Chat& message) {
     writer.U16(message.actorId);
     writer.String(message.text);
     return writer.Finish();
+}
+
+std::string RoomSpeedChoices() {
+    return "0 (paused), 1, 2 or " + std::to_string(kFastestSpeed);
+}
+
+std::vector<uint8_t> EncodeSpeedStatus(const SpeedStatus& message) {
+    if (!IsRoomSpeed(message.speed)) {
+        return {};
+    }
+    Writer writer;
+    writer.U8(static_cast<uint8_t>(MessageType::SpeedStatus));
+    writer.U8(static_cast<uint8_t>(message.speed));
+    writer.U8(message.mayChange ? 1 : 0);
+    return writer.Finish();
+}
+
+bool DecodeSpeedStatus(const uint8_t* data, size_t size, SpeedStatus& message) {
+    Reader reader(data, size);
+    uint8_t type = 0;
+    uint8_t speed = 0;
+    uint8_t mayChange = 0;
+    if (!reader.U8(type) || type != static_cast<uint8_t>(MessageType::SpeedStatus) || !reader.U8(speed) ||
+        !IsRoomSpeed(speed) || !reader.U8(mayChange) || mayChange > 1 || !reader.Finish()) {
+        return false;
+    }
+    message.speed = speed;
+    message.mayChange = mayChange == 1;
+    return true;
 }
 
 bool DecodeChat(const uint8_t* data, size_t size, Chat& message) {

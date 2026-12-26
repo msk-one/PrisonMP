@@ -23,12 +23,18 @@ bool ValidChatText(std::string_view text);
 // The requested name with every refused character removed, whitespace runs
 // collapsed to one space, the ends trimmed and the result cut to
 // kMaxPlayerNameBytes on a character boundary. Malformed UTF-8 is dropped.
+// Every game of this protocol checks the names in the player list against
+// this, so it cannot change on its own; player_name.h has the stricter rules.
 std::string CleanPlayerName(std::string_view requested);
 
-// The name shown for an actor: the cleaned request, or "Player N" when that
-// is empty, with " (N)" appended when another player already shows the same
-// name (ASCII case-insensitive).
+// The name shown for an actor: what AllowedPlayerName leaves of the request,
+// or "Player N" when that is nothing, with " (N)" appended when another player
+// already shows the same name (ASCII case-insensitive).
 std::string DisplayPlayerName(std::string_view requested, uint16_t actorId, const std::vector<std::string>& taken);
+
+// Decodes one code point at text[at]; returns its length, or 0 when the
+// sequence is malformed (truncated, overlong, surrogate or above U+10FFFF).
+size_t DecodeUtf8(std::string_view text, size_t at, uint32_t& codePoint);
 
 // Cuts UTF-8 text to at most maxBytes without splitting a character.
 std::string TruncateUtf8(std::string_view text, size_t maxBytes);
