@@ -291,8 +291,8 @@ PRISONMP_TEST(launcher_closes_a_running_game_only_when_asked) {
     FakeServer server([](const uint8_t* data, size_t size) {
         return AnswerStatus(Info(prisonmp::kProtocolVersion, prisonmp::kVersion), data, size);
     });
-    const std::vector<std::string> args = {"prisonmp://127.0.0.1:" + std::to_string(server.port), "--game-dir",
-                                           game.u8string()};
+    const std::vector<std::string> args = {"--game-dir", game.u8string(),
+                                           "prisonmp://127.0.0.1:" + std::to_string(server.port)};
     using Result = prisonmp::launcher::Platform::CloseGameResult;
 
     RecordingPlatform declined(base);
