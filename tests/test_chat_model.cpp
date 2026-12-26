@@ -173,20 +173,20 @@ PRISONMP_TEST(chat_input_is_edited_at_the_caret) {
     // The caret moves by characters, never into the middle of one.
     model.CancelInput();
     model.OpenInput();
-    model.Type("zÅoâ¬"); // z, l with stroke, o, euro sign
+    model.Type("z\xC5\x82o\xE2\x82\xAC"); // z, l with stroke, o, euro sign
     Check(model.Caret() == 7);
     model.MoveCaret(-1);
     Check(model.Caret() == 4);
     model.Backspace();
-    Check(model.Input() == "zÅâ¬" && model.Caret() == 3);
+    Check(model.Input() == "z\xC5\x82\xE2\x82\xAC" && model.Caret() == 3);
     model.MoveCaret(-1);
     Check(model.Caret() == 1);
     model.Delete();
-    Check(model.Input() == "zâ¬" && model.Caret() == 1);
+    Check(model.Input() == "z\xE2\x82\xAC" && model.Caret() == 1);
 
     // A new line starts with the caret at its beginning.
     auto sent = model.Submit();
-    Check(sent && *sent == "zâ¬");
+    Check(sent && *sent == "z\xE2\x82\xAC");
     model.OpenInput();
     Check(model.Input().empty() && model.Caret() == 0);
 }
