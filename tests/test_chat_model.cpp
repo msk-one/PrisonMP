@@ -145,6 +145,52 @@ PRISONMP_TEST(chat_model_input_editing) {
     Check(!model.Submit());
 }
 
+PRISONMP_TEST(chat_input_is_edited_at_the_caret) {
+    prisonmp::ChatModel model;
+    model.OpenInput();
+    model.Type("helo");
+    Check(model.Caret() == 4);
+    model.MoveCaret(-1);
+    model.Type("l");
+    Check(model.Input() == "hello" && model.Caret() == 4);
+    model.CaretHome();
+    model.Type("oh ");
+    Check(model.Input() == "oh hello" && model.Caret() == 3);
+    model.Delete();
+    Check(model.Input() == "oh ello");
+    model.Backspace();
+    Check(model.Input() == "ohello" && model.Caret() == 2);
+    model.CaretEnd();
+    model.Backspace();
+    Check(model.Input() == "ohell");
+    model.Delete(); // nothing after the caret
+    model.MoveCaret(99);
+    Check(model.Input() == "ohell" && model.Caret() == 5);
+    model.MoveCaret(-99);
+    model.Backspace(); // nothing before the caret
+    Check(model.Input() == "ohell" && model.Caret() == 0);
+
+    // The caret moves by characters, never into the middle of one.
+    model.CancelInput();
+    model.OpenInput();
+    model.Type("zÅoâ¬"); // z, l with stroke, o, euro sign
+    Check(model.Caret() == 7);
+    model.MoveCaret(-1);
+    Check(model.Caret() == 4);
+    model.Backspace();
+    Check(model.Input() == "zÅâ¬" && model.Caret() == 3);
+    model.MoveCaret(-1);
+    Check(model.Caret() == 1);
+    model.Delete();
+    Check(model.Input() == "zâ¬" && model.Caret() == 1);
+
+    // A new line starts with the caret at its beginning.
+    auto sent = model.Submit();
+    Check(sent && *sent == "zâ¬");
+    model.OpenInput();
+    Check(model.Input().empty() && model.Caret() == 0);
+}
+
 PRISONMP_TEST(proxy_player_name_option) {
     prisonmp::StandaloneOptions options;
     std::string error;

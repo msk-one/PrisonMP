@@ -52,8 +52,17 @@ public:
     // Appends typed text; characters chat refuses are skipped and the line
     // never grows past kMaxChatBytes.
     void Type(std::string_view utf8);
-    // Removes the last character.
+    // Removes the character before the caret.
     void Backspace();
+    // Removes the character after the caret.
+    void Delete();
+    // Where typed text goes: a byte offset into Input(), always between two
+    // characters. Typing inserts there.
+    size_t Caret() const { return caret_; }
+    // Moves the caret by whole characters, left when negative.
+    void MoveCaret(int characters);
+    void CaretHome();
+    void CaretEnd();
     // Closes the input and returns the trimmed line when it is valid chat.
     std::optional<std::string> Submit();
 
@@ -78,6 +87,7 @@ private:
     bool inputOpen_ = false;
     bool hintShown_ = false;
     std::string input_;
+    size_t caret_ = 0;
     uint64_t revision_ = 0;
 };
 

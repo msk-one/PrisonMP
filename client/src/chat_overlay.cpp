@@ -18,6 +18,7 @@ namespace {
 
 constexpr UINT kRedrawMessage = WM_APP + 1;
 constexpr UINT kCopyMessage = WM_APP + 2;
+constexpr UINT kPasteMessage = WM_APP + 3;
 constexpr UINT_PTR kTimerId = 1;
 constexpr COLORREF kKeyColor = RGB(255, 0, 255);
 constexpr COLORREF kPanelColor = RGB(18, 20, 24);
@@ -261,7 +262,11 @@ void Redraw(bool force) {
             const auto offset = g_state.model->ScrollOffset();
             input.speaker = offset ? L"[" + std::to_wstring(offset) + L" newer] > " : L"> ";
             input.speakerColor = kServerColor;
-            input.text = Widen(g_state.model->Input()) + L"_";
+            // The caret: the familiar underscore at the end, a bar inside the line.
+            const std::string& typed = g_state.model->Input();
+            const size_t caret = g_state.model->Caret();
+            input.text = caret >= typed.size() ? Widen(typed) + L"_"
+                                               : Widen(typed.substr(0, caret)) + L"|" + Widen(typed.substr(caret));
             input.input = true;
             lines.push_back(std::move(input));
         }
@@ -497,6 +502,9 @@ LRESULT CALLBACK ChatMouse(int code, WPARAM message, LPARAM param) {
     }
     const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(param);
     POINT point = mouse.pt;
+    // The hook reports physical pixels. A game that Windows scales (display
+    // scaling above 100%) lives in logical ones, and so do the chat's bounds.
+    PhysicalToLogicalPointForPerMonitorDPI(g_state.game, &point);
     ScreenToClient(g_state.game, &point);
     const bool over = PtInRect(&history.bounds, point) != FALSE;
     if (message == WM_MOUSEWHEEL && over) {
@@ -516,6 +524,32 @@ LRESULT CALLBACK ChatMouse(int code, WPARAM message, LPARAM param) {
         return CallNextHookEx(nullptr, code, message, param);
     }
     return 1;
+}
+
+// Ctrl+V: the clipboard's text goes into the line at the caret. Line breaks
+// and tabs become spaces; what chat refuses is left out, like typed text.
+void PasteIntoInput() {
+    if (!IsClipboardFormatAvailable(CF_UNICODETEXT) || !OpenClipboard(g_state.window)) {
+        return;
+    }
+    std::wstring text;
+    if (HANDLE block = GetClipboardData(CF_UNICODETEXT)) {
+        if (const auto* data = static_cast<const wchar_t*>(GlobalLock(block))) {
+            text.assign(data, wcsnlen(data, 2048));
+            GlobalUnlock(block);
+        }
+    }
+    CloseClipboard();
+    for (wchar_t& ch : text) {
+        if (ch == L'\r' || ch == L'\n' || ch == L'\t') {
+            ch = L' ';
+        }
+    }
+    if (text.empty()) {
+        return;
+    }
+    std::lock_guard<std::mutex> guard(*g_state.lock);
+    g_state.model->Type(Narrow(text.c_str(), static_cast<int>(text.size())));
 }
 
 void CopyHistory() {
@@ -557,6 +591,8 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM message, LPARAM param) {
                           key.vkCode == VK_CONTROL || key.vkCode == VK_LCONTROL || key.vkCode == VK_RCONTROL ||
                           key.vkCode == VK_MENU || key.vkCode == VK_LMENU || key.vkCode == VK_RMENU ||
                           key.vkCode == VK_CAPITAL;
+    // Ctrl without Alt: AltGr, which types characters on many layouts, is both.
+    const bool control = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && (GetAsyncKeyState(VK_MENU) & 0x8000) == 0;
     std::string submitted;
     bool swallow = false;
     {
@@ -580,12 +616,21 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM message, LPARAM param) {
                     model.Backspace();
                 } else if (key.vkCode == VK_PRIOR || key.vkCode == VK_NEXT) {
                     model.Scroll(key.vkCode == VK_PRIOR ? 1 : -1);
-                } else if (key.vkCode == VK_HOME || key.vkCode == VK_END) {
+                } else if ((key.vkCode == VK_HOME || key.vkCode == VK_END) && control) {
                     constexpr int jump = static_cast<int>(kChatHistoryLines);
                     model.Scroll(key.vkCode == VK_HOME ? jump : -jump);
-                } else if (key.vkCode == 'C' && (GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
-                           !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+                } else if (key.vkCode == VK_HOME) {
+                    model.CaretHome();
+                } else if (key.vkCode == VK_END) {
+                    model.CaretEnd();
+                } else if (key.vkCode == VK_LEFT || key.vkCode == VK_RIGHT) {
+                    model.MoveCaret(key.vkCode == VK_LEFT ? -1 : 1);
+                } else if (key.vkCode == VK_DELETE) {
+                    model.Delete();
+                } else if (key.vkCode == 'C' && control) {
                     PostMessageW(g_state.window, kCopyMessage, 0, 0);
+                } else if (key.vkCode == 'V' && control) {
+                    PostMessageW(g_state.window, kPasteMessage, 0, 0);
                 } else {
                     model.Type(KeyText(key));
                 }
@@ -613,6 +658,10 @@ LRESULT CALLBACK OverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
     switch (message) {
     case kCopyMessage:
         CopyHistory();
+        return 0;
+    case kPasteMessage:
+        PasteIntoInput();
+        Redraw(true);
         return 0;
     case WM_TIMER:
         Redraw(false);
