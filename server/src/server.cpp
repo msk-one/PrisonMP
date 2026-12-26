@@ -83,6 +83,7 @@ constexpr double kStockBurstSeconds = 2;
 constexpr double kChatMessagesPerSecond = 1;
 constexpr double kChatBurst = 5;
 constexpr uint32_t kMaxChatDropsInRow = 20;
+constexpr char kRestartNote[] = "Using code loaded at server startup. Restart the server to pick up edits.";
 // Client script events: per player, dropped past the rate and rejected after
 // a long run of drops.
 constexpr double kScriptEventsPerSecond = 30;
@@ -3829,7 +3830,12 @@ void Server::RunConsoleLine(const std::string& rawLine) {
         break;
     }
     if (ok) {
-        Logf("event=console-command command=%s resource=%s result=ok", verb, command.resource.c_str());
+        if (command.kind == OperatorCommandKind::Restart) {
+            Logf("event=console-command command=%s resource=%s result=ok note=%s", verb, command.resource.c_str(),
+                 kRestartNote);
+        } else {
+            Logf("event=console-command command=%s resource=%s result=ok", verb, command.resource.c_str());
+        }
     } else {
         Logf("event=console-command command=%s resource=%s result=error error=%s", verb,
              command.resource.c_str(), error.c_str());
@@ -4623,7 +4629,7 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
             break;
         case OperatorCommandKind::Restart:
             ok = resources_.Restart(command.resource, error);
-            done = "Restarted " + command.resource + ".";
+            done = "Restarted " + command.resource + ". " + kRestartNote;
             break;
         default:
             ok = false;

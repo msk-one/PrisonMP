@@ -63,7 +63,9 @@ input:focus { outline: none; border-color: var(--accent); }
 <header><h1 id="serverName">PrisonMP</h1><span class="facts" id="facts"></span><span class="speed" id="speed"></span></header>
 <main>
   <section><h2>Players</h2><div id="players"></div></section>
-  <section><h2>Resources</h2><div id="resources"></div></section>
+  <section><h2>Resources</h2><div id="resources"></div>
+    <div class="hint">Restart runs the code loaded at server startup. Restart the server to pick up edits.</div>
+  </section>
   <section class="wide"><h2>Server log</h2><div id="log"></div>
     <form class="row" id="commandForm"><input id="commandInput" autocomplete="off" placeholder="Console command, such as players, say hello, restart quiet_shift, add_ace ..."><button>Run</button></form>
     <div class="hint">Anything the server console takes. Commands run as the console.</div>

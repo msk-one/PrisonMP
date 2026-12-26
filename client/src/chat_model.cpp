@@ -2,6 +2,8 @@
 
 #include "prisonmp/chat.h"
 
+#include <algorithm>
+
 namespace prisonmp {
 
 void ChatModel::SetSelfActor(uint16_t actorId) {
@@ -18,6 +20,9 @@ void ChatModel::Add(ChatLineKind kind, uint16_t actorId, std::string speaker, st
     lines_.push_back(std::move(line));
     while (lines_.size() > kChatHistoryLines) {
         lines_.pop_front();
+    }
+    if (scroll_) {
+        Scroll(1);
     }
     ++revision_;
 }
@@ -96,6 +101,7 @@ void ChatModel::OpenInput() {
 void ChatModel::CancelInput() {
     if (inputOpen_) {
         inputOpen_ = false;
+        scroll_ = 0;
         input_.clear();
         ++revision_;
     }
@@ -148,10 +154,20 @@ std::optional<std::string> ChatModel::Submit() {
     return text;
 }
 
+void ChatModel::Scroll(int lines) {
+    if (!inputOpen_ || lines_.empty()) {
+        return;
+    }
+    const auto limit = static_cast<int64_t>(lines_.size() - 1);
+    scroll_ = static_cast<size_t>(std::clamp<int64_t>(static_cast<int64_t>(scroll_) + lines, 0, limit));
+    ++revision_;
+}
+
 std::vector<ChatLine> ChatModel::Visible(uint64_t nowMs) const {
     std::vector<ChatLine> visible;
-    const size_t start = lines_.size() > kChatVisibleLines ? lines_.size() - kChatVisibleLines : 0;
-    for (size_t i = start; i < lines_.size(); ++i) {
+    const size_t end = lines_.size() - scroll_;
+    const size_t start = end > kChatVisibleLines ? end - kChatVisibleLines : 0;
+    for (size_t i = start; i < end; ++i) {
         if (inputOpen_ || nowMs < lines_[i].atMs + kChatLineVisibleMs) {
             visible.push_back(lines_[i]);
         }

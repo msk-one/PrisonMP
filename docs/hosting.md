@@ -107,6 +107,9 @@ restart. `status` and the panel say since when and by whom.
 
 ## Resources and mods
 
+- To make your own resource, open PowerShell in the server folder and run
+  `.\bin\prisonmp_server.exe --new-resource night_shift`. Edit the new
+  folder, not a sample. [Try it locally](resource-guide.md).
 - `resources=a,b` turns on resources from `resource_root` (the package's
   `resources` folder). The package includes samples: `hello`,
   `admin_tools` (`/money` and `/research` for admins), `quiet_shift`
@@ -127,7 +130,7 @@ restart. `status` and the panel say since when and by whom.
 | `speed 0`, `speed 1`, `speed 2`, `speed 3` | paused, normal, fast or fastest game speed |
 | `checkpoint` | save the live prison now |
 | `world` / `world save PATH` | describe the world / write it to a `.prison` file |
-| `start NAME`, `stop NAME`, `restart NAME` | control a resource |
+| `start NAME`, `stop NAME`, `restart NAME` | control a resource using the code loaded at server startup. Restart the server to pick up edits |
 | `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `ban IDENTIFIER [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
 | `op PLAYER`, `deop PLAYER` | make a player an admin or take it back, kept across restarts ([server-admin.md](server-admin.md#admins-from-inside-the-game)) |
 | `add_ace`, `remove_ace`, `add_principal`, `remove_principal` | permissions until restart |

@@ -40,9 +40,9 @@ unit test, so a function missing here fails the build's tests. Start with
 | Key | Meaning |
 |---|---|
 | `manifest_version` | `1` |
-| `name` | the folder name: letters, digits and `_` |
+| `name` | the folder name: 1 to 32 characters, first `a-z`, then `a-z`, `0-9` or `_` |
 | `version` | a positive integer |
-| `server`, `client` | entry scripts, relative to the folder |
+| `server`, `client` | required server script and optional client script, each a bare name with the same rules as `name` plus `.lua` |
 | `ui_page`, `files` | an HTML page and the files it needs (`html/*`, `**`, `*.ext`) |
 | `permissions` | `game.speed`, `players.admin`, `world.checkpoint`, `world.edit` |
 | `dependencies` | resources that must start first, comma separated |
