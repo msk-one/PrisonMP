@@ -29,6 +29,8 @@ public:
     void ShowInfo(const std::string&) override { ++dialogs; }
     void OfferDownload(const std::string&, const std::string&) override { ++dialogs; }
     bool PromptPassword(const std::string&, std::string&) override { return false; }
+    bool PromptName(const std::string&, std::string&) override { return false; }
+    bool AskYesNo(const std::string&) override { return false; }
     fs::path PromptGameDir() override { return {}; }
     std::vector<fs::path> GameDirCandidates() override { return {base_ / "game"}; }
     std::vector<fs::path> SteamLoginUserFiles() override { return {}; }

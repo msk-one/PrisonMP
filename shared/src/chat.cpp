@@ -1,13 +1,40 @@
 #include "prisonmp/chat.h"
 
+#include "prisonmp/player_name.h"
+
 #include <algorithm>
 
 namespace prisonmp {
 
 namespace {
 
-// Decodes one code point at text[at]; returns its length, or 0 when the
-// sequence is malformed (truncated, overlong, surrogate or above U+10FFFF).
+bool Refused(uint32_t codePoint) {
+    return codePoint < 0x20 || (codePoint >= 0x7F && codePoint <= 0x9F) ||
+           (codePoint >= 0x202A && codePoint <= 0x202E) || (codePoint >= 0x2066 && codePoint <= 0x2069) ||
+           codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C || codePoint == 0x2028 ||
+           codePoint == 0x2029 || codePoint == 0xFEFF;
+}
+
+bool AsciiEqualsIgnoreCase(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i) {
+        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+        if (lower(a[i]) != lower(b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Taken(std::string_view name, const std::vector<std::string>& taken) {
+    return std::any_of(taken.begin(), taken.end(),
+                       [name](const std::string& other) { return AsciiEqualsIgnoreCase(name, other); });
+}
+
+} // namespace
+
 size_t DecodeUtf8(std::string_view text, size_t at, uint32_t& codePoint) {
     const auto byte = [&](size_t i) { return static_cast<uint8_t>(text[i]); };
     const uint8_t lead = byte(at);
@@ -48,33 +75,6 @@ size_t DecodeUtf8(std::string_view text, size_t at, uint32_t& codePoint) {
     codePoint = value;
     return length;
 }
-
-bool Refused(uint32_t codePoint) {
-    return codePoint < 0x20 || (codePoint >= 0x7F && codePoint <= 0x9F) ||
-           (codePoint >= 0x202A && codePoint <= 0x202E) || (codePoint >= 0x2066 && codePoint <= 0x2069) ||
-           codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C || codePoint == 0x2028 ||
-           codePoint == 0x2029 || codePoint == 0xFEFF;
-}
-
-bool AsciiEqualsIgnoreCase(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) {
-        return false;
-    }
-    for (size_t i = 0; i < a.size(); ++i) {
-        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-        if (lower(a[i]) != lower(b[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool Taken(std::string_view name, const std::vector<std::string>& taken) {
-    return std::any_of(taken.begin(), taken.end(),
-                       [name](const std::string& other) { return AsciiEqualsIgnoreCase(name, other); });
-}
-
-} // namespace
 
 bool ValidChatText(std::string_view text) {
     if (text.empty() || text.size() > kMaxChatBytes) {
@@ -138,7 +138,7 @@ std::string CleanPlayerName(std::string_view requested) {
 }
 
 std::string DisplayPlayerName(std::string_view requested, uint16_t actorId, const std::vector<std::string>& taken) {
-    std::string name = CleanPlayerName(requested);
+    std::string name = AllowedPlayerName(requested);
     if (name.empty()) {
         name = "Player " + std::to_string(actorId);
     }
