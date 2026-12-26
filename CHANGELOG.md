@@ -16,6 +16,13 @@ Server owners:
 - A joining player no longer resets the speed on servers with the `world_rules` sample. It sets its speed once after a server start and leaves a pause or a speed an admin chose alone. Update your copy if you use it.
 - Games and servers from 0.2.0 still play together with this release at normal and fast speed. A 0.2.0 game cannot follow a pause or 3x: with one in the room they are refused, and a room that is paused or at 3x turns it away with the reason. The buttons need this release on both sides.
 
+Resource authors:
+- Start a Lua resource with `prisonmp_server --new-resource night_shift`.
+  Open its folder in LuaLS for completion and hover help. The resource
+  guide shows how to try a command without the game and preview an HTML page.
+- The console, admin panel and chat now explain that restarting a resource
+  uses the code loaded at server startup. Restart the server to pick up edits.
+
 ## 0.2.0
 
 **Everyone has to update.** Games and servers from 0.1.x and 0.2.0 cannot play together, because this release changes the messages between them. Run the new installer over the old version; settings, player identity and a server's prison stay.

@@ -423,7 +423,7 @@ private:
     // (command.VERB): speed, say, kick, ban, unban, checkpoint, start, stop
     // and restart. False when VERB is none of them (resources get it).
     bool RunPlayerCommand(uint16_t actor, const std::string& line);
-    // 1 or 2. Applied now when a game simulates, else when one does.
+    // IsRoomSpeed. Applied now when a game simulates, else when one does.
     // Announced in chat; name (empty for the console) says who set it.
     bool SetServerSpeed(int32_t speed, const std::string& by, const std::string& name, std::string& error);
     bool Unban(const std::string& identifier);

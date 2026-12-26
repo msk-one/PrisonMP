@@ -264,6 +264,10 @@ std::filesystem::path MakeTestDir(const std::string& name) {
     const std::string leaf = name + "-" + std::to_string(GetCurrentProcessId()) + "-" +
                              std::to_string(NextDirCounter());
     const std::filesystem::path dir = FindBuildRoot() / "Testing" / "PrisonMP" / leaf;
+    // Windows gives a process id out again, and a log of that earlier run would
+    // be appended to and counted.
+    std::error_code ignored;
+    std::filesystem::remove_all(dir, ignored);
     std::filesystem::create_directories(dir);
     return dir;
 }
