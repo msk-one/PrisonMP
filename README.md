@@ -88,7 +88,9 @@ resources, admins and the full `server.conf` reference, is in
 
 ## Writing resources
 
-Start with [docs/resource-guide.md](docs/resource-guide.md); the full API
+Run `.\bin\prisonmp_server.exe --new-resource night_shift` from the server
+folder. [Try your first command without the game](docs/resource-guide.md)
+and get completion in LuaLS. The full API
 is in [docs/resource-api.md](docs/resource-api.md). The release's
 `resources` folder has working samples.
 
