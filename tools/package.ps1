@@ -1,8 +1,8 @@
 # Builds out/<name>.zip for Windows from a Release build. When build-nui has the
 # NUI host it also builds out/<name>-nui.zip and, with Inno Setup 6 installed,
-# the installer: out/PrisonMP-Setup-v0.2.0.exe for the name below. Run from the
+# the installer: out/PrisonMP-Setup-v0.2.1.exe for the name below. Run from the
 # repository root after cmake --build build --config Release.
-#   tools/package.ps1 [-Name PrisonMP-v0.2.0-windows-x64] [-RequireNui] [-RequireInstaller]
+#   tools/package.ps1 [-Name PrisonMP-v0.2.1-windows-x64] [-RequireNui] [-RequireInstaller]
 # They hold only listed files: tracked repository files and the build outputs
 # named below, never what a run left behind (logs, saved state).
 param([string]$Name, [switch]$RequireNui, [switch]$RequireInstaller)
@@ -78,7 +78,11 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\P
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if ($iscc -and (Test-Path "$nui\prisonmp_nui.exe")) {
     $setup = $Name -replace '^PrisonMP-(.+?)(-windows-x64)?$', 'PrisonMP-Setup-$1'
-    & $iscc /Qp "/DVersion=$version" "/DPackage=$stage" "/DNui=$nuiStage" "/O$(Join-Path $root 'out')" "/F$setup" "$root\package\installer\PrisonMP.iss"
+    $art = Join-Path $root 'out\installer-art'
+    & "$root\package\installer\art.ps1" -Out $art
+    $samples = Join-Path $root 'out\installer-samples.txt'
+    & "$root\package\installer\samples.ps1" -Package $stage -Out $samples
+    & $iscc /Qp "/DVersion=$version" "/DPackage=$stage" "/DNui=$nuiStage" "/DArt=$art" "/DSamples=$samples" "/O$(Join-Path $root 'out')" "/F$setup" "$root\package\installer\PrisonMP.iss"
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
     Write-Host (Join-Path $root "out\$setup.exe")
 } elseif ($RequireInstaller) {

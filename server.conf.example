@@ -65,7 +65,7 @@ world=worlds/default.prison
 # lifts that for every player; it needs their game on this release.
 # staff_budget_limit=1
 # Checkpoints: every checkpoint_seconds the server pulls the simulator's live
-# world (only the simulator pauses, for about a second) and writes it to
+# world (the prison plays on meanwhile) and writes it to
 # checkpoint_path, keeping the previous one as checkpoint_path.prev. It also
 # takes one at shutdown and on the console's checkpoint command; 0 means only
 # those two. With no simulator the server keeps the last world it has. At boot
