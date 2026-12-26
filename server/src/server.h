@@ -197,13 +197,15 @@ private:
         // The host's save count arrived: its events from here on are not in
         // the snapshot and are held for the joiner.
         bool hostSaveCut = false;
+        bool hostResumed = false;
+        bool joinerLoaded = false;
         // The server streams its own world as stock actor 1: no host game,
-        // one chunk per joiner ack, the way the stock send loop paces.
+        // one ack back per chunk.
         bool served = false;
         uint32_t chunksAcked = 0;
         bool servedLoaded = false;
-        // The server is the joiner (checkpoint actor): only the simulator is
-        // paused, its save is decoded into the server's world, nobody loads.
+        // The server is the joiner (checkpoint actor): nobody is paused, the
+        // simulator's save is decoded into the server's world, nobody loads.
         bool checkpoint = false;
         int32_t checkpointToken = 0;
         // What asked for the checkpoint (timer, console, shutdown, script).
@@ -299,7 +301,10 @@ private:
     bool HasReadyHost() const;
     void SendPause(const ClientState& client, uint16_t actorId, uint64_t gameplaySnapshot,
                    Channel channel = Channel::Control);
-    void SendResumeToLoadedClients();
+    void ReplayAuthorization();
+    void SendResume(uint16_t transportId);
+    void ResumeRoom();
+    void FinishJoinTransfer();
     void CompleteTransfer();
     void StartNextQueued();
     void AbortTransfer(DisconnectReason reason, uint16_t skipTransportId = 0);

@@ -61,7 +61,7 @@ world=worlds/default.prison
 # already failed starts playable again. 1 keeps the save's own setting.
 # failure_conditions=0
 # Checkpoints: every checkpoint_seconds the server pulls the simulator's live
-# world (only the simulator pauses, for about a second) and writes it to
+# world (the prison plays on meanwhile) and writes it to
 # checkpoint_path, keeping the previous one as checkpoint_path.prev. It also
 # takes one at shutdown and on the console's checkpoint command; 0 means only
 # those two. With no simulator the server keeps the last world it has. At boot
