@@ -67,12 +67,13 @@ PrisonMP keeps that model and moves ownership to the server:
   game's `Directory` tree. No player hosts.
 - **Served join.** The first player loads the world from the server, which
   produces the stock save stream itself (chunk count, content mask token
-  and compressed chunks, paced by the game's acks).
+  and compressed chunks, all sent at once).
 - **Simulator election.** The first ready player is promoted to actor 1
   (`RoleChanged`); its game now simulates. Later players load the
-  simulator's live world: the server pauses only the simulator, pulls its
-  save and streams it to the joiner (a coordinated snapshot), then
-  resumes it.
+  simulator's live world: the server pauses only the simulator, asks for
+  its save and resumes it as soon as the save is cut. The save then streams
+  to the joiner (a coordinated snapshot) while the room plays on, and what
+  happens meanwhile is held and delivered once the joiner has loaded.
 - **Relay.** Every stock game message goes through the server, which
   checks it against the per-message rules in [rpc-catalog.md](rpc-catalog.md)
   (`stock_rpc_policy`), rate limits it and forwards it to its targets.
@@ -83,8 +84,8 @@ PrisonMP keeps that model and moves ownership to the server:
   advance.
 - **Checkpoints.** Every `checkpoint_seconds`, on the console's
   `checkpoint` and at shutdown, the server pulls the simulator's save the
-  way a joiner would, replaces its copy and writes it to disk (the previous
-  file kept as `.prev`). When the simulator quits cleanly its game uploads
+  way a joiner would, but without a pause, replaces its copy and writes it
+  to disk (the previous file kept as `.prev`). When the simulator quits cleanly its game uploads
   a final save before the map closes. At boot a readable checkpoint wins
   over `world=`.
 - **Handover.** When the simulator leaves, the other players' sessions end
