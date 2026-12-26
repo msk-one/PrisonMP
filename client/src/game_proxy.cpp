@@ -2058,6 +2058,28 @@ bool ResolveDirectCall(const char* name, T& out) {
 void QueueChatLine(std::string text);
 void QueueLabKey(const std::string& key);
 
+// THROWAWAY TEST BRANCH: names every sound this game starts.
+using SoundAtFn = int(__fastcall*)(void*, const char*, const char*, const float*);
+SoundAtFn g_soundAt = nullptr;
+int __fastcall SoundAtHook(void* self, const char* object, const char* name, const float* position) {
+    const uintptr_t caller =
+        reinterpret_cast<uintptr_t>(_ReturnAddress()) - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    const int id = g_soundAt(self, object, name, position);
+    Postf("event=lab-sound at object=%s name=%s id=%d caller=0x%llx", object, name, id,
+          static_cast<unsigned long long>(caller));
+    return id;
+}
+using SoundOnFn = int(__fastcall*)(void*, const void*, const char*, const char*);
+SoundOnFn g_soundOn = nullptr;
+int __fastcall SoundOnHook(void* self, const void* source, const char* object, const char* name) {
+    const uintptr_t caller =
+        reinterpret_cast<uintptr_t>(_ReturnAddress()) - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    const int id = g_soundOn(self, source, object, name);
+    Postf("event=lab-sound on object=%s name=%s id=%d caller=0x%llx", object ? object : "-", name, id,
+          static_cast<unsigned long long>(caller));
+    return id;
+}
+
 bool InstallHooks() {
     const auto status = MH_Initialize();
     if (status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED) {
@@ -2153,6 +2175,9 @@ bool InstallHooks() {
     prisonmp::game_lua::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                 reinterpret_cast<uint8_t*>(g_addresses["ScriptSystemInit"]),
                                 &prisonmp::game_mods::MapLoaded, &ModLog);
+    auto* labBase = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    MH_CreateHook(labBase + 0x14DAA0, reinterpret_cast<void*>(&SoundAtHook), reinterpret_cast<void**>(&g_soundAt));
+    MH_CreateHook(labBase + 0x14D750, reinterpret_cast<void*>(&SoundOnHook), reinterpret_cast<void**>(&g_soundOn));
     CreateSwapBuffersHook();
     const auto enableStatus = MH_EnableHook(MH_ALL_HOOKS);
     if (enableStatus != MH_OK) {
