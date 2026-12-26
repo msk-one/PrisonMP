@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <condition_variable>
@@ -1173,6 +1174,56 @@ bool __fastcall StaffBudgetAllowsHook(void* finance, int32_t dailyChange) {
     return g_staffBudgetAllows(finance, dailyChange);
 }
 
+// Every game keeps a server world's objects in the same slots: a new object
+// takes the lowest free one, and the game disconnects ("sync error") when an
+// object from the simulator lands in another slot than the simulator's. Only
+// the simulator may create objects in a server's world. The client world
+// update still does it in two places: a fireman's hose that puts out a fire
+// leaves debris behind, and a gang sprays graffiti. Both are left to the
+// simulator, whose objects arrive as ObjectAdded and ObjectRemoved.
+bool SimulatorOwnsObjects() {
+    return g_runtime.StandaloneSessionEnabled() && g_serverWorldLoaded.load() &&
+           !(g_standaloneForwardingReady.load() && LocalIsAuthority());
+}
+
+using FirePutOutFn = void(__fastcall*)(void*);
+FirePutOutFn g_firePutOut = nullptr;
+
+void __fastcall FirePutOutHook(void* fire) {
+    if (SimulatorOwnsObjects()) {
+        return;
+    }
+    g_firePutOut(fire);
+}
+
+using GangGraffitiUpdateFn = void(__fastcall*)(void*);
+GangGraffitiUpdateFn g_gangGraffitiUpdate = nullptr;
+
+void __fastcall GangGraffitiUpdateHook(void* gangs) {
+    if (SimulatorOwnsObjects()) {
+        return;
+    }
+    g_gangGraffitiUpdate(gangs);
+}
+
+// Names any other place that creates an object of its own on such a game,
+// once per call site: the sync error that follows only names the next object.
+using WorldAddObjectFn = void(__fastcall*)(void*, void*, int32_t);
+WorldAddObjectFn g_worldAddObject = nullptr;
+
+void __fastcall WorldAddObjectHook(void* world, void* object, int32_t uniqueId) {
+    if (uniqueId < 0 && SimulatorOwnsObjects()) {
+        static std::unordered_set<uintptr_t> logged;
+        const uintptr_t caller = reinterpret_cast<uintptr_t>(_ReturnAddress()) -
+                                 reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        if (logged.insert(caller).second) {
+            Postf("event=local-object-added caller=0x%llx type=%d", static_cast<unsigned long long>(caller),
+                  *reinterpret_cast<const int32_t*>(static_cast<const uint8_t*>(object) + kWorldObjectTypeOffset));
+        }
+    }
+    g_worldAddObject(world, object, uniqueId);
+}
+
 void* __fastcall ReadNewObjectHook(void* directory) {
     void* object = g_readNewObject(directory);
     if (object || !directory || !g_runtime.StandaloneSessionEnabled() || !g_gameOperatorNew ||
@@ -2038,6 +2089,9 @@ bool InstallHooks() {
     ok &= CreateNamedHook("WorldSimulate", &WorldSimulateHook, &g_worldSimulate);
     ok &= CreateNamedHook("ClientContrabandUpdate", &ClientContrabandUpdateHook, &g_clientContrabandUpdate);
     ok &= CreateNamedHook("StaffBudgetAllows", &StaffBudgetAllowsHook, &g_staffBudgetAllows);
+    ok &= CreateNamedHook("FirePutOut", &FirePutOutHook, &g_firePutOut);
+    ok &= CreateNamedHook("GangGraffitiUpdate", &GangGraffitiUpdateHook, &g_gangGraffitiUpdate);
+    ok &= CreateNamedHook("WorldAddObject", &WorldAddObjectHook, &g_worldAddObject);
     ok &= CreateNamedHook("CloseMap", &CloseMapHook, &g_closeMap);
     ok &= CreateNamedHook("CanAutosave", &CanAutosaveHook, &g_canAutosave);
     ok &= CreateNamedHook("InterfaceConstructor", &InterfaceConstructorHook, &g_interfaceConstructor);

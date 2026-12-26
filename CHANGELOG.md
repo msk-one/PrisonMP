@@ -4,6 +4,8 @@
 
 Server owners:
 - `staff_budget_limit=0` in `server.conf` lifts the game's rule that staff wages may not take the daily cashflow below zero before the prison has an accountant, so a warden or chief can be hired right away. Players need this release for it.
+Players:
+- What is left of a fire that firemen put out, and gang graffiti, now come only from the game that runs the prison. Other games no longer add their own, which could put them out of step and end in a synchronisation error.
 
 ## 0.2.1
 
