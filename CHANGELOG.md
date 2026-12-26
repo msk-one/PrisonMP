@@ -31,6 +31,7 @@ Players:
 
 Server owners:
 - The server applies the same rules to every name. It leaves out what is not allowed, and a player whose name reads like the server or an admin shows as Player N.
+- Firemen who put out a fire no longer disconnect other players with a synchronisation error. Neither does gang graffiti.
 
 ## 0.2.0
 
