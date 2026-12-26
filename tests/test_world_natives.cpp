@@ -1,6 +1,9 @@
 #include "test_support.h"
 
+#include "resource_manager.h"
+
 #include "prisonmp/lua_runtime.h"
+#include "prisonmp/resource_manifest.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -12,6 +15,7 @@ extern "C" {
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,7 +104,29 @@ PrisonMP = {
     local _, o = find(id)
     if o then return o.x, o.y end
   end,
+  Balance = function() return world.money end,
+  SetBalance = function(money) world.money = money return 1 end,
 }
+-- The research list, as the game's data files give it: name, required item,
+-- offered in this prison. The world keeps progress and orders by name.
+local tree = {{'Warden', 0, 1}, {'Security', 1, 1}, {'Cctv', 2, 1}, {'RemoteAccess', 3, 1}, {'Cleaning', 1, 1},
+  {'StaffVetting', 2, 0}}
+world.research = world.research or {Warden = 1, Cctv = 0.25}
+world.queued = world.queued or {Cctv = true}
+completions = {}
+if not world.old then
+  PrisonMP.ResearchItem = function(i)
+    local r = tree[i]
+    if r then return r[1], world.research[r[1]] or 0, world.queued[r[1]] and 1 or 0, r[2], r[3] end
+  end
+  PrisonMP.CompleteResearch = function(i)
+    local r = tree[i]
+    if not r or r[1] == world.stuck then return 0 end
+    completions[#completions + 1] = r[1]
+    world.research[r[1]], world.queued[r[1]] = 1, nil
+    return 1
+  end
+end
 function FakeCheckpoint()
   local parts = {}
   for i = 1, world.size do
@@ -109,7 +135,12 @@ function FakeCheckpoint()
       parts[#parts + 1] = string.format('[%d] = {u = %d, kind = %q, x = %.17g, y = %.17g}', i, o.u, o.kind, o.x, o.y)
     end
   end
-  return string.format('{size = %d, unique = %d, slots = {%s}}', world.size, world.unique, table.concat(parts, ', '))
+  local research = {}
+  for _, r in ipairs(tree) do
+    research[#research + 1] = string.format('%s = %.17g', r[1], world.research[r[1]] or 0)
+  end
+  return string.format('{size = %d, unique = %d, slots = {%s}, research = {%s}, queued = {}}', world.size,
+    world.unique, table.concat(parts, ', '), table.concat(research, ', '))
 end
 )lua";
 
@@ -220,8 +251,25 @@ constexpr char kProbeSource[] =
     "    prisonmp.log('find ' .. show(ok, table.concat(ids, ',')))\n"
     "    prisonmp.log('delete ' .. show(prisonmp.deleteObject(id)))\n"
     "    prisonmp.log('gone ' .. show(prisonmp.getObject(id)))\n"
+    "    prisonmp.log('lost ' .. show(prisonmp.findObjects(id, 'Bed', 200)))\n"
     "    prisonmp.log('again ' .. show(prisonmp.deleteObject(id)))\n"
     "  end)\n"
+    "end)\n"
+    "local function names(ok, list) return show(ok, type(list) == 'table' and table.concat(list, '+') or list) end\n"
+    "prisonmp.on('test:research', function()\n"
+    "  prisonmp.thread(function()\n"
+    "    local ok, items = prisonmp.getResearch()\n"
+    "    if not ok then prisonmp.log('research ' .. show(ok, items)) return end\n"
+    "    for _, r in ipairs(items) do\n"
+    "      prisonmp.log('item ' .. show(r.name, string.format('%.2f', r.progress), r.done, r.queued, r.requires))\n"
+    "    end\n"
+    "  end)\n"
+    "end)\n"
+    "prisonmp.on('test:complete', function(name)\n"
+    "  prisonmp.thread(function() prisonmp.log('complete ' .. names(prisonmp.completeResearch(name))) end)\n"
+    "end)\n"
+    "prisonmp.on('test:complete_all', function()\n"
+    "  prisonmp.thread(function() prisonmp.log('all ' .. names(prisonmp.completeAllResearch())) end)\n"
     "end)\n";
 
 LuaRuntime MakeProbe(Probe& probe) {
@@ -289,6 +337,7 @@ void ExpectEveryNativeWorks(const Probe& probe, const std::string& id, const std
     ExpectLogged(probe, "find true " + other);
     ExpectLogged(probe, "delete true true");
     ExpectLogged(probe, "gone false unknown object " + id);
+    ExpectLogged(probe, "lost false unknown object " + id);
     ExpectLogged(probe, "again true false");
 }
 
@@ -356,7 +405,7 @@ PRISONMP_TEST(world_natives_keep_no_table_on_the_simulator) {
     Pump(runtime, probe, game);
     Check(runtime.Call("test:use", {prisonmp::ScriptInteger(15792671)}, error));
     Pump(runtime, probe, game);
-    Check(probe.evals.size() == 13);
+    Check(probe.evals.size() == 14);
     for (const auto& request : probe.evals) {
         Check(request.first.find("__pmp_objects") == std::string::npos);
     }
@@ -365,6 +414,208 @@ PRISONMP_TEST(world_natives_keep_no_table_on_the_simulator) {
         "local names = {} for k in pairs(_G) do names[#names + 1] = tostring(k) end table.sort(names) "
         "return table.concat(names, ',')");
     Check(globals.size() == 2 && globals[1].stringValue.find("__pmp") == std::string::npos);
+}
+
+PRISONMP_TEST(research_natives_list_and_complete_with_requirements) {
+    Probe probe;
+    LuaRuntime runtime = MakeProbe(probe);
+    std::string error;
+    Check(runtime.Start(error));
+    FakeGame game(kEmptyWorld);
+    Check(runtime.Call("test:research", {}, error));
+    Pump(runtime, probe, game);
+    ExpectLogged(probe, "item Warden 1.00 true false nil");
+    ExpectLogged(probe, "item Security 0.00 false false Warden");
+    ExpectLogged(probe, "item Cctv 0.25 false true Security");
+    // An item this prison's research window leaves out is not listed, and
+    // neither command touches it.
+    Check(Lines(probe).find("StaffVetting") == std::string::npos);
+
+    Check(runtime.Call("test:complete", {prisonmp::ScriptString("Cctv")}, error));
+    Pump(runtime, probe, game);
+    ExpectLogged(probe, "complete true Security+Cctv");
+    Check(runtime.Call("test:complete", {prisonmp::ScriptString("Cctv")}, error));
+    Pump(runtime, probe, game);
+    ExpectLogged(probe, "complete true ");
+    Check(runtime.Call("test:complete", {prisonmp::ScriptString("Nothing")}, error));
+    Pump(runtime, probe, game);
+    ExpectLogged(probe, "complete false unknown research Nothing");
+    Check(runtime.Call("test:complete", {prisonmp::ScriptString("StaffVetting")}, error));
+    Pump(runtime, probe, game);
+    ExpectLogged(probe, "complete false unknown research StaffVetting");
+    Check(runtime.Call("test:complete_all", {}, error));
+    Pump(runtime, probe, game);
+    ExpectLogged(probe, "all true RemoteAccess+Cleaning");
+    // The game's completion ran once for each item, requirements first.
+    const std::vector<ScriptValue> order = game.Run("return table.concat(completions, ',')");
+    Check(order.size() == 2 && order[1].stringValue == "Security,Cctv,RemoteAccess,Cleaning");
+
+    // Another game goes on from the checkpoint.
+    FakeGame next(game.Checkpoint());
+    probe.logs.clear();
+    Check(runtime.Call("test:research", {}, error));
+    Pump(runtime, probe, next);
+    ExpectLogged(probe, "item Cctv 1.00 true false Security");
+    ExpectLogged(probe, "item RemoteAccess 1.00 true false Cctv");
+}
+
+PRISONMP_TEST(research_natives_say_why_they_failed) {
+    Probe probe;
+    LuaRuntime runtime = MakeProbe(probe);
+    std::string error;
+    Check(runtime.Start(error));
+    FakeGame old("{size = 0, unique = 1, slots = {}, old = true}");
+    Check(runtime.Call("test:research", {}, error));
+    Pump(runtime, probe, old);
+    ExpectLogged(probe, "research false the simulating game needs a newer PrisonMP");
+    Check(runtime.Call("test:complete_all", {}, error));
+    Pump(runtime, probe, old);
+    ExpectLogged(probe, "all false the simulating game needs a newer PrisonMP");
+    FakeGame stuck("{size = 0, unique = 1, slots = {}, stuck = 'Cctv'}");
+    Check(runtime.Call("test:complete", {prisonmp::ScriptString("RemoteAccess")}, error));
+    Pump(runtime, probe, stuck);
+    ExpectLogged(probe, "complete false the game did not complete Cctv");
+}
+
+// The sample resources/admin_tools, answered by the stand-in game.
+struct AdminTools {
+    explicit AdminTools(const std::string& world) : game(world) {
+        prisonmp::ResourceDescriptor descriptor;
+        std::string error;
+        Check(prisonmp::ParseResourceDescriptor(Read("resource.conf"), descriptor, error));
+        ResourcePackage package;
+        package.name = "admin_tools";
+        package.version = 1;
+        package.permissions = {"world.edit"};
+        const std::string source = Read("server.lua");
+        package.serverSource.assign(source.begin(), source.end());
+        std::vector<ResourcePackage> packages;
+        packages.push_back(std::move(package));
+        manager = std::make_unique<prisonmp::ResourceManager>(std::move(packages));
+        prisonmp::ResourceHostActions actions;
+        actions.log = [this](const std::string& line) { logs.push_back(line); };
+        actions.readyActors = [] { return std::vector<uint16_t>{1, 2}; };
+        actions.sendScriptEvent = [this](int32_t target, const prisonmp::ScriptEvent& event) {
+            std::string text = std::to_string(target) + " " + event.name;
+            for (const ScriptValue& value : event.args) {
+                text += " " + value.stringValue;
+                for (const ScriptValue& line : value.tableValues) {
+                    text += "|" + line.stringValue;
+                }
+            }
+            sent.push_back(text);
+            return true;
+        };
+        // Player 2 is the admin.
+        actions.query = [](const std::string& kind, const ScriptValue& argument, ScriptValue& value) {
+            if (kind != "isAllowed") {
+                return false;
+            }
+            value = Bool(!argument.tableValues.empty() && argument.tableValues[0].integerValue == 2);
+            return true;
+        };
+        actions.simulatorEval = [this](const std::string&, const std::string& source, const std::string& event) {
+            evals.emplace_back(source, event);
+            return true;
+        };
+        manager->Attach(actions);
+        manager->StartAll();
+        Check(manager->State("admin_tools") == prisonmp::ResourceRunState::Running);
+    }
+
+    static std::string Read(const std::string& file) {
+        std::ifstream in(std::string(PRISONMP_SOURCE_ROOT) + "/resources/admin_tools/" + file, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+
+    // Types a command and returns the last answer sent to a player.
+    std::string Type(uint16_t actor, const std::string& line) {
+        sent.clear();
+        manager->OnCommand(actor, line);
+        manager->Tick();
+        while (answered < evals.size()) {
+            const auto request = evals[answered++];
+            manager->OnSimulatorResult(request.second, game.Run(request.first));
+            manager->Tick();
+        }
+        Check(manager->State("admin_tools") == prisonmp::ResourceRunState::Running);
+        return sent.empty() ? "" : sent.back();
+    }
+
+    void Expect(uint16_t actor, const std::string& line, const std::string& answer) {
+        const std::string got = Type(actor, line);
+        if (got != answer) {
+            std::printf("%s: '%s', expected '%s'\n", line.c_str(), got.c_str(), answer.c_str());
+        }
+        Check(got == answer);
+    }
+
+    FakeGame game;
+    std::vector<std::string> logs;
+    std::vector<std::string> sent;
+    std::vector<std::pair<std::string, std::string>> evals;
+    size_t answered = 0;
+    std::unique_ptr<prisonmp::ResourceManager> manager;
+};
+
+PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
+    AdminTools tools("{size = 0, unique = 1, slots = {}, money = 25000.4}");
+    const std::string to = "2 admin_tools:notice ";
+    tools.Expect(2, "money", to + "Balance: $25000");
+    tools.Expect(2, "money 5000", to + "Balance: $5000 (was $25000)");
+    tools.Expect(2, "money +250", to + "Balance: $5250 (was $5000)");
+    tools.Expect(2, "money -6000", to + "Balance: $-750 (was $5250)");
+    tools.Expect(2, "money 999999999999", to + "Balance: $100000000 (was $-750)");
+    for (const char* bad : {"money lots", "money nan", "money 1e999", "money 0x10", "money +"}) {
+        tools.Expect(2, bad, to + "Use /money AMOUNT, /money +AMOUNT or /money -AMOUNT");
+    }
+    tools.Expect(2, "money", to + "Balance: $100000000");
+
+    // Player 1 may not: nothing reaches the game.
+    const size_t before = tools.evals.size();
+    tools.Type(1, "money 1");
+    tools.Type(1, "research all");
+    Check(tools.evals.size() == before);
+}
+
+PRISONMP_TEST(admin_tools_research_lists_and_completes) {
+    AdminTools tools(kEmptyWorld);
+    const std::string to = "2 admin_tools:notice ";
+    tools.Expect(2, "research",
+                 "2 admin_tools:research |Researched (1): Warden|Left (4): Security Cctv 25% RemoteAccess Cleaning");
+    tools.Expect(2, "research nothing", to + "No such research. /research lists the names");
+    tools.Expect(2, "research remote access", to + "Researched Security, Cctv, RemoteAccess");
+    tools.Expect(2, "research CCTV", to + "Already researched");
+    tools.Expect(2, "research all", to + "Researched Cleaning");
+    tools.Expect(2, "research list",
+                 "2 admin_tools:research |Researched (5): Warden Security Cctv RemoteAccess Cleaning|Left (0):");
+    // The console reads the list in the log.
+    tools.Expect(0, "research", "");
+    bool logged = false;
+    for (const std::string& line : tools.logs) {
+        logged = logged || line.find("Researched (5): Warden Security") != std::string::npos;
+    }
+    Check(logged);
+
+    AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
+    old.Expect(2, "research all",
+               to + "Reading the research failed: the player whose game runs the prison has to update PrisonMP");
+}
+
+// The bridge offers research to the simulator's chunks only.
+PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
+    std::ifstream in(std::string(PRISONMP_SOURCE_ROOT) + "/client/src/game_lua.cpp", std::ios::binary);
+    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const size_t simulator = source.find("if simulator then");
+    const size_t client = source.find("else", simulator);
+    const size_t end = source.find("end\nfor _, name in ipairs", client);
+    Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
+    for (const char* name : {"ResearchItem", "CompleteResearch"}) {
+        const std::string text = name;
+        Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
+        Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);
+        Check(source.substr(client, end - client).find(text) == std::string::npos);
+    }
 }
 
 // The game bridge gives the simulator's chunks PrisonMP.ObjectIndex (the

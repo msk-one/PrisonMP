@@ -108,6 +108,19 @@ sees. A player without the permission gets "You are not allowed to use
 and the panel. A resource command with the same name as one of these never
 runs from the game's chat.
 
+The sample resource `admin_tools` adds two more. Turn it on with
+`resources=admin_tools`:
+
+```
+/money, /money AMOUNT, /money +AMOUNT, /money -AMOUNT
+/research, /research NAME, /research all
+```
+
+They need `command.money` and `command.research`, which
+`add_ace group.admin command allow` covers too. The game of the player who
+runs the prison does the work, so that player needs a PrisonMP release that
+has it: `/research` says so when it is too old.
+
 ## The web panel
 
 With `admin_web=127.0.0.1:40120` in server.conf (the Windows package sets
