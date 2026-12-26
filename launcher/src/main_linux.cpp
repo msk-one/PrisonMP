@@ -155,6 +155,30 @@ public:
         return true;
     }
 
+    bool PromptName(const std::string& message, std::string& name) override {
+        std::string output;
+        int status = -1;
+        if (OnPath("zenity")) {
+            status = Run({"zenity", "--entry", "--title=PrisonMP", "--text=" + message, "--entry-text=" + name}, &output);
+        } else if (OnPath("kdialog")) {
+            status = Run({"kdialog", "--title", "PrisonMP", "--inputbox", message, name}, &output);
+        } else {
+            std::cerr << "PrisonMP: install zenity or kdialog to change your name.\n";
+        }
+        if (status != 0) {
+            return false;
+        }
+        name = ChompLine(output);
+        return true;
+    }
+
+    bool AskYesNo(const std::string& question) override {
+        if (OnPath("zenity")) {
+            return Run({"zenity", "--question", "--no-markup", "--title=PrisonMP", "--text=" + question}) == 0;
+        }
+        return OnPath("kdialog") && Run({"kdialog", "--title", "PrisonMP", "--yesno", question}) == 0;
+    }
+
     fs::path PromptGameDir() override {
         std::string output;
         int status = -1;

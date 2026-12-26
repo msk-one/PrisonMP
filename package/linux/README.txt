@@ -31,7 +31,8 @@ another prison, set world= in server.conf to its .prison file and delete
 worlds/default.prison.checkpoint.
 
 In game: press Enter to chat, Enter again to send, Esc to cancel. Your name
-is your Steam name. In the server terminal, "players" lists who is on and
+is the one you pick on hub.prison.mp or with ./prisonmp-launcher --name, and
+your Steam name until you pick one. In the server terminal, "players" lists who is on and
 "say TEXT" talks to everyone, and "checkpoint" saves the prison now.
 
 Play stock again: ./prisonmp-launcher --uninstall restores the game files and
