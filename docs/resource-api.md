@@ -135,8 +135,8 @@ answers `false, "unknown object <id>"`.
 
 Research names are the game's own, such as `Cctv` or `GuardTowers`, exactly
 as `getResearch` spells them; any other answers
-`false, "unknown research <name>"`. The list has what this prison's research
-window shows. An item finished this way is unlocked as if an administrator
+`false, "unknown research <name>"`. The list has what the simulating game's
+research window shows, so an item of a DLC its player does not have is not in it. An item finished this way is unlocked as if an administrator
 had done the work, in every game and in the saved world, only without the
 Steam achievement for finishing them all. Finished items stay finished: the
 game has no way back.
