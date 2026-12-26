@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 Players:
 - The server's regular saves no longer stop the prison, and another player joining stops it only for a moment instead of until they have loaded.
