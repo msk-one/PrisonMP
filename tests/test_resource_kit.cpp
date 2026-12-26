@@ -2,6 +2,7 @@
 
 #include "game_resources.h"
 #include "resource_manager.h"
+#include "resource_starter.h"
 
 #include "prisonmp/resource_api.h"
 #include "prisonmp/resource_manifest.h"
@@ -352,6 +353,72 @@ PRISONMP_TEST(api_reference_covers_the_registry) {
         }
         Check(found);
     }
+}
+
+PRISONMP_TEST(resource_starter_refuses_bad_names_and_existing_directories) {
+    TempDir dir("new");
+    std::string error;
+    const fs::path root = dir.path / "resources";
+    for (const char* bad : {"", "..", "../outside", "A", "2fast", "a-b", "aux", "com1", "lpt9",
+                            "this_name_is_too_long_for_the_command"}) {
+        Check(!prisonmp::CreateResource(PRISONMP_SOURCE_ROOT, root, bad, error));
+        Check(!error.empty());
+    }
+    Check(!fs::exists(dir.path / "outside"));
+    dir.File("resources/mine/server.lua", "my code");
+    Check(!prisonmp::CreateResource(PRISONMP_SOURCE_ROOT, root, "mine", error));
+    Check(!fs::exists(root / "mine" / "resource.conf"));
+    std::string text;
+    std::getline(std::ifstream(root / "mine" / "server.lua"), text);
+    Check(text == "my code");
+    Check(!prisonmp::CreateResource(dir.path, root, "new_one", error));
+    Check(!fs::exists(root / "new_one"));
+}
+
+PRISONMP_TEST(resource_starter_runs_from_the_console_and_in_game) {
+    TempDir dir("starter");
+    const fs::path root = dir.path / "resources";
+    std::string error;
+    Check(prisonmp::CreateResource(PRISONMP_SOURCE_ROOT, root, "shift_2", error));
+    Check(fs::exists(root / "shift_2" / ".luarc.json"));
+    ServerConfig config;
+    config.resourceRoot = root.string();
+    config.resources = {"shift_2"};
+    std::vector<ResourcePackage> packages;
+    Check(prisonmp::LoadResourcePackages(config, packages, error));
+    std::string notice;
+    ClientResourceActions client;
+    client.notify = [&](const std::string&, const std::string& text, int32_t, std::string&) {
+        notice = text;
+        return true;
+    };
+    ClientResourceHost host(client);
+    VerifiedResource resource;
+    resource.name = "shift_2";
+    resource.version = 1;
+    resource.clientSource = packages.at(0).clientSource;
+    host.SetResources({resource});
+    ResourceEvent start;
+    start.resource = resource.name;
+    start.kind = ResourceEventKind::Start;
+    Check(host.OnEvent(start, error));
+    Logs logs;
+    auto actions = ActionsFor(logs);
+    actions.sendScriptEvent = [&](int32_t actor, const prisonmp::ScriptEvent& event) {
+        Check(actor == 2);
+        host.OnScriptEvent(event);
+        return true;
+    };
+    ResourceManager manager(std::move(packages));
+    manager.Attach(std::move(actions));
+    manager.StartAll();
+    Check(manager.OnCommand(0, "hi_shift_2"));
+    Check(logs.Has("message=Hello from shift_2!"));
+    Check(notice.empty());
+    Check(manager.OnCommand(2, "hi_shift_2"));
+    Check(notice == "Hello from shift_2!");
+    manager.StopAll();
+    host.StopAll();
 }
 
 // The guide's resource (resources/hello) runs as the guide describes it.

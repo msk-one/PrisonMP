@@ -118,6 +118,7 @@ target_include_directories(prisonmp_game_session PUBLIC client/src)
 target_link_libraries(prisonmp_game_session PUBLIC prisonmp_shared prisonmp_client_options prisonmp_resources)
 
 add_executable(prisonmp_server server/src/main.cpp server/src/server.cpp server/src/resource_manager.cpp
+    server/src/resource_starter.cpp
     server/src/operator_console.cpp server/src/world_store.cpp server/src/admin_web.cpp server/src/admin_page.cpp
     server/src/command_help.cpp)
 target_include_directories(prisonmp_server PRIVATE "${enet_SOURCE_DIR}/include")
@@ -232,6 +233,7 @@ if(BUILD_TESTING)
         tests/test_access_control.cpp
         tests/test_script_json.cpp
         server/src/resource_manager.cpp
+        server/src/resource_starter.cpp
         server/src/operator_console.cpp
         server/src/command_help.cpp
         tests/test_command_help.cpp

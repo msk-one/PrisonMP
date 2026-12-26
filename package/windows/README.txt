@@ -36,7 +36,10 @@ Host (runs the server and the world)
    and delete worlds\default.prison.checkpoint. The prison cannot fail:
    the server switches the game's failure conditions off
    (failure_conditions=1 in server.conf keeps the prison's own setting).
-6. Game modes and tools are resources. The resources folder has samples:
+6. Game modes and tools are resources. To make your own, open PowerShell
+   here and run .\bin\prisonmp_server.exe --new-resource night_shift
+   See docs\resource-guide.md to try it without starting the game.
+   A zip update replaces sample files, so edit your own folder. Samples:
    admin_tools (/money and /research for admins),
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
    warden_tablet (a tablet page on F6; players with the zip need the NUI

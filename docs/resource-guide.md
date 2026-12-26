@@ -1,8 +1,73 @@
 # Write your first PrisonMP resource
 
-A resource is a folder of Lua (and optionally HTML) that a PrisonMP server
-runs and pushes to every player who joins.
-This guide builds `hello`, which ships in `resources/hello`: it greets
+A resource is a folder of Lua and, if you like, HTML. The server runs the
+server script and sends the client script and page files to each player.
+
+## Try a command without opening the game
+
+Unpack a fresh server zip for local work. Open PowerShell in the folder
+with `server.conf.example` and run:
+
+```powershell
+.\bin\prisonmp_server.exe --new-resource night_shift
+```
+
+That makes `resources/night_shift` and leaves `server.conf` alone. On Linux
+use `./bin/prisonmp_server --new-resource night_shift`. Pick a new name:
+start with a lowercase letter, use `a-z`, `0-9` and `_`, up to 29 characters
+so `hi_` and the name fit in a command. The starter refuses an existing
+folder. **Keep your work under its own name.** Replacing files with a
+newer zip overwrites edits to the samples and `resource-kit`. The 0.2.0
+installer also replaces sample files when you install Play and host again.
+See [hosting.md](hosting.md) for the installer update rules. Neither
+removes a separate resource folder whose name does not clash with a
+shipped one.
+
+Save this as `dev.conf` next to `server.conf.example`:
+
+```
+config_version=1
+listen_host=127.0.0.1
+listen_port=39473
+world=worlds/default.prison
+resource_root=resources
+resources=night_shift
+```
+
+Run `.\bin\prisonmp_server.exe --config dev.conf`. Only this PC can join.
+If the port is busy, pick another one. Look for `event=resource-started
+resource=night_shift`, then type **`hi_night_shift`** in that window.
+You should see `message=Hello from night_shift!`. No game needed. In a
+connected game (`prisonmp://127.0.0.1:39473`), the same greeting appears
+on join and on `/hi_night_shift`.
+
+**Try an edit.** Change `greeting` in `server.lua` and save. Type `quit`
+in the server window, then press Up and Enter in PowerShell to run the
+server again. Try `hi_night_shift` again. The console, chat and panel
+**Restart** actions restart a resource with the code loaded at server
+startup. They do not read edits, even if you change `version`.
+
+On an existing server, open **My server's folder** or the unpacked zip
+and run the same creation command there. Add the name to the existing
+`resources=` line, for example `resources=hello,night_shift`, and restart
+the server. If you use a different `resource_root`, move the new folder
+there first. If you run the executable directly with a `log_path`, create
+its parent folder first. The packaged start script does this for `logs`.
+
+## Editor completion
+
+With Lua Language Server (LuaLS), open `resources/night_shift` as the
+workspace, not just `server.lua`. Type `prisonmp.` and hover a function
+for its arguments, side and permissions. Both sides appear in the same
+list. The starter's `.luarc.json` selects Lua 5.4 and points to
+`../resource-kit/editor`. Copy that file into an existing resource
+to get the same help, or add the library path to `workspace.library` in
+your own settings. Adjust the path if you moved the folder. The definitions
+are for the editor only. Never load them in a script.
+
+## How the hello sample works
+
+Follow along in `resources/hello` without editing the shipped files. It greets
 each player, counts visits across server restarts, shows the count in a
 panel, lets players wave with F9 and offers the count to other resources.
 
@@ -28,8 +93,8 @@ server=server.lua
 client=client.lua
 ```
 
-`name` must match the folder name. `server` runs on the server, `client`
-runs in every player's game. Either may be left out. `version` is a
+`name` must match the folder name. `server` is required; `client`
+runs in every player's game and can be left out. `version` is a
 number you raise with each release of the resource.
 
 ## 2. Run it
@@ -41,7 +106,7 @@ resource_root=resources
 resources=hello
 ```
 
-Start the server. The log shows `event=resource-started resource=hello`.
+Once both scripts are in place, start the server. The log shows `event=resource-started resource=hello`.
 The operator console takes `stop hello`, `start hello` and
 `restart hello`; a restart reuses the files loaded at startup, so a change
 to the Lua needs a server restart.
@@ -240,10 +305,40 @@ end, true, 'finish one research item')
   "instruction limit exceeded".
 - An error in a handler, timer or thread stops that resource only and logs
   `event=resource-failed`; the server and the other resources carry on.
-  Fix the script and restart the server.
+  If your command says `unknown command`, look earlier in the console or
+  panel log for that event. `night_shift/server.lua:5` points to line 5.
+  Fix the script and restart the server. A missing required setting instead
+  stops the whole server before it starts and names the missing key.
 - Long waits belong in `prisonmp.thread`: inside a thread,
   `prisonmp.wait(ms)` and the world natives pause the thread instead of
   blocking.
+
+## Preview an HTML page
+
+The installer includes the page host. Players using the zip also need
+the matching `-nui.zip` (see `README.txt`). The server does not.
+In `warden_tablet`, `ui_page=html/index.html` picks the page and
+`files=html/*` includes its assets. Client Lua calls `sendNuiMessage`;
+JavaScript listens for `message` on `window`. To call Lua back, the page
+uses `GetParentResourceName()` to build `https://<resource>/<callback>`,
+POSTs JSON and waits for the registered handler to call `cb` with a reply.
+On close or Escape, return focus with `prisonmp.setNuiFocus(false, false)`.
+
+For a layout check, copy the tablet's `html` folder outside the resource.
+In **that copy only**, replace `const resource = GetParentResourceName();`
+in `tablet.js` with `const resource = 'warden_tablet';` and replace the
+body of `post` with `console.log(name, data); return Promise.resolve({ok: true});`.
+Open `index.html` in a browser. In its developer console run:
+
+```js
+window.postMessage({type: 'show', show: true}, '*')
+window.postMessage({type: 'state', actor: 1, camera: {x: 20, y: 30}}, '*')
+```
+
+Inspect styles, look for script errors and watch the console when you
+press Send. This tests the page, not Lua, focus or delivery. Close only
+logs a request here. For the real round trip, enable `warden_tablet`,
+restart the server, join and press F6.
 
 ## Next steps
 
