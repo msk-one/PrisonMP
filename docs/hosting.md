@@ -103,6 +103,9 @@ the `command.speed` permission.
 
 ## Resources and mods
 
+- To make your own resource, open PowerShell in the server folder and run
+  `.\bin\prisonmp_server.exe --new-resource night_shift`. Edit the new
+  folder, not a sample. [Try it locally](resource-guide.md).
 - `resources=a,b` turns on resources from `resource_root` (the package's
   `resources` folder). The package includes samples: `hello`,
   `admin_tools` (`/money` and `/research` for admins), `quiet_shift`
@@ -123,9 +126,11 @@ the `command.speed` permission.
 | `speed 1` / `speed 2` | normal or fast game speed |
 | `checkpoint` | save the live prison now |
 | `world` / `world save PATH` | describe the world / write it to a `.prison` file |
-| `start NAME`, `stop NAME`, `restart NAME` | control a resource |
+| `start NAME`, `stop NAME`, `restart NAME` | control a resource using the code loaded at server startup. Restart the server to pick up edits |
 | `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `ban IDENTIFIER [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
-| `add_ace`, `remove_ace`, `add_principal`, `remove_principal`, `aces` | permissions until restart |
+| `op PLAYER`, `deop PLAYER` | make a player an admin or take it back, kept across restarts ([server-admin.md](server-admin.md#admins-from-inside-the-game)) |
+| `add_ace`, `remove_ace`, `add_principal`, `remove_principal` | permissions until restart |
+| `aces` | every permission line and every admin made with `op` |
 | `quit` | final checkpoint and stop |
 
 Any other line runs a server resource command of that name.
@@ -165,6 +170,7 @@ so a typo stops the server instead of being ignored.
 | `workshop_mirror` | none | read Workshop items from a local folder instead |
 | `identity_path` | `server.identity` | the server's id; players' `license:` ids depend on it |
 | `bans_path` | `bans.txt` | the ban list |
+| `ops_path` | `ops.txt` next to the ban list | admins made with [`op`](server-admin.md#admins-from-inside-the-game) |
 | `ip_key_path` | `ip.key` | secret for `ip:` identifiers |
 | `admin_web` | off | `HOST:PORT` of the web panel, such as `127.0.0.1:40120` |
 | `admin_token_path` | `admin.token` | the panel's login token |
@@ -221,7 +227,7 @@ someone else behind the same router.
 
 Keep these with the server: the world and its checkpoint, the resource
 data folder, `server.identity` (players' `license:` ids depend on it),
-`bans.txt`, `ip.key` and `server.conf`.
+`bans.txt`, `ops.txt`, `ip.key` and `server.conf`.
 
 ## Logs
 

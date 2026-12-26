@@ -53,6 +53,11 @@ PrisonMP finds the game, checks it is the supported build, installs itself
 into it and starts the game straight into the session. Uninstalling it in the
 Windows settings restores the stock files and your own mods.
 
+Press **Enter** to chat. While typing, scroll over the messages or use
+Page Up and Page Down to read back through the last 50 lines. Home shows
+the oldest line and End returns to the latest. Drag across text and press
+Ctrl+C to copy it. Enter sends your message and Esc cancels it.
+
 Players and server need releases that play together. When they do not,
 PrisonMP names both and offers the download page. To update, run the new
 installer over the old version.
@@ -86,7 +91,9 @@ resources, admins and the full `server.conf` reference, is in
 
 ## Writing resources
 
-Start with [docs/resource-guide.md](docs/resource-guide.md); the full API
+Run `.\bin\prisonmp_server.exe --new-resource night_shift` from the server
+folder. [Try your first command without the game](docs/resource-guide.md)
+and get completion in LuaLS. The full API
 is in [docs/resource-api.md](docs/resource-api.md). The release's
 `resources` folder has working samples.
 
