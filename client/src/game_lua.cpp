@@ -1,5 +1,6 @@
 #include "game_lua.h"
 
+#include "game_research.h"
 #include "game_view.h"
 
 #include <windows.h>
@@ -368,6 +369,38 @@ int __cdecl LuaObjectIndex(void* lua) {
     return 1;
 }
 
+// The research item number a function was handed, 0 when it is none.
+int32_t ResearchIndex(void* lua) {
+    if (GetTop(lua) < 1 || Arg(lua, 1)->type != kTypeNumber) {
+        return 0;
+    }
+    double index = 0;
+    std::memcpy(&index, &Arg(lua, 1)->value, sizeof(index));
+    return index >= 1 && index <= 65535 ? static_cast<int32_t>(index) : 0;
+}
+
+// PrisonMP.ResearchItem(n): name, progress, queued, required item, offered
+// (0 or 1 each for queued and offered); nothing past the last item.
+int __cdecl LuaResearchItem(void* lua) {
+    game_research::Item item;
+    if (!game_research::Read(ResearchIndex(lua), item)) {
+        return 0;
+    }
+    g_pushString(lua, item.name, std::strlen(item.name));
+    g_pushNumber(lua, static_cast<double>(item.progress));
+    g_pushNumber(lua, item.queued ? 1.0 : 0.0);
+    g_pushNumber(lua, static_cast<double>(item.required));
+    g_pushNumber(lua, item.offered ? 1.0 : 0.0);
+    return 5;
+}
+
+// PrisonMP.CompleteResearch(n): 1 when the item is researched now. Only the
+// simulator state keeps it.
+int __cdecl LuaCompleteResearch(void* lua) {
+    g_pushNumber(lua, game_research::Complete(ResearchIndex(lua)) ? 1.0 : 0.0);
+    return 1;
+}
+
 constexpr LuaReg kPrisonMpFunctions[] = {
     {"Trigger", &LuaTrigger},
     {"LocalActor", &LuaLocalActor},
@@ -376,6 +409,8 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"SetBalance", &LuaSetBalance},
     {"ObjectPosition", &LuaObjectPosition},
     {"ObjectIndex", &LuaObjectIndex},
+    {"ResearchItem", &LuaResearchItem},
+    {"CompleteResearch", &LuaCompleteResearch},
     {nullptr, nullptr},
 };
 
@@ -552,7 +587,8 @@ local worldGetCell = native(getCell)
 if simulator then
   out = {Game = {Time = raw.Time}, Object = g.Object, World = g.World,
     PrisonMP = {Balance = g.PrisonMP.Balance, SetBalance = g.PrisonMP.SetBalance, TimeIndex = g.PrisonMP.TimeIndex,
-      ObjectPosition = g.PrisonMP.ObjectPosition, ObjectIndex = g.PrisonMP.ObjectIndex}}
+      ObjectPosition = g.PrisonMP.ObjectPosition, ObjectIndex = g.PrisonMP.ObjectIndex,
+      ResearchItem = g.PrisonMP.ResearchItem, CompleteResearch = g.PrisonMP.CompleteResearch}}
 else
   out = {
     Game = {Time = raw.Time},

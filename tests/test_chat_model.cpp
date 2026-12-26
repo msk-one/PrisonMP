@@ -26,6 +26,38 @@ Presence Make(PresenceChange change, uint16_t actor, std::vector<prisonmp::Prese
 
 } // namespace
 
+PRISONMP_TEST(chat_notices_do_not_take_keyboard_focus) {
+    ChatModel model;
+    model.SetSelfActor(2);
+    model.OnPresence(Make(PresenceChange::Joined, 2, {}), 1);
+    model.OnNotice("Welcome", 2);
+    Chat chat;
+    chat.text = "hello";
+    model.OnChat(chat, 3);
+    model.Scroll(1);
+    Check(!model.InputOpen());
+}
+
+PRISONMP_TEST(chat_history_stays_put_on_arrival_and_returns_to_live_on_close) {
+    ChatModel model;
+    for (size_t i = 0; i < prisonmp::kChatHistoryLines; ++i) {
+        model.OnNotice(std::to_string(i), i);
+    }
+    model.OpenInput();
+    model.Type("draft");
+    model.Scroll(3);
+    const auto first = model.Visible(100000).front().text;
+    model.OnNotice("new", 100000);
+    Check(model.Visible(100000).front().text == first && model.Input() == "draft");
+    model.Scroll(100);
+    Check(model.Visible(100000).front().text == "1");
+    model.Scroll(-100);
+    Check(model.Visible(100000).back().text == "new");
+    model.Scroll(1);
+    model.CancelInput();
+    Check(model.Visible(100000).size() == 1 && model.Visible(100000).back().text == "new");
+}
+
 PRISONMP_TEST(chat_model_presence_notices_and_names) {
     ChatModel model;
     model.SetSelfActor(2);
