@@ -91,12 +91,16 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     {"SpeedKeyAuthorityCheck", 0x1CC42Eu, "48 8B 05 ? ? ? ? 48 8B 88 78 0F 00 00 48 8B 01 FF 50 38 84 C0 48 8B 05 ? ? ? ? 74 18 66 0F 6E C3 0F 5B C0 48 8B 88 98 01 00 00 F3 0F 11 81 88 00 00 00"},
     {"PauseKeyAuthorityCheck", 0x1CC50Cu, "48 8B 89 78 0F 00 00 48 8B 01 FF 50 38 84 C0 48 8B 05 ? ? ? ? 74 0F 48 8B 88 98 01 00 00 89 B9 88 00 00 00"},
     {"ResumeKeyAuthorityCheck", 0x1CC537u, "48 8B 05 ? ? ? ? 48 8B 88 78 0F 00 00 48 8B 01 FF 50 38 84 C0 48 8B 05 ? ? ? ? 74 19 48 8B 88 98 01 00 00 F3 0F 10 05 ? ? ? ? F3 0F 11 81 88 00 00 00"},
-    // Clock window build (vtable 0xAC4B00): loads clock.txt (clock-small.txt
-    // at small UI scales), then removes the debug Speed_5/Speed_10 buttons
-    // and AddHour with the window's remove-button-by-name (0x10C6E0, takes a
-    // std::string, returns whether a button was removed and destroyed).
-    {"ClockWindowCreate", 0x2306A0u, "48 8B C4 55 48 8D 68 A1 48 81 EC 00 01 00 00 48 C7 45 B7 FE FF FF FF 48 89 58 08 48 89 70 10 48 89 78 18 48 8B D9 48 8B 01 FF 50 28 48 C7 45 AF 0F 00 00 00 33 F6 48 89 75 A7 40 88 75 97 44 8D 46 09 48 8D 15 ? ? ? ? 48 8D 4D 97 E8 ? ? ? ? 90 8B 83 C0 00 00 00 FF C8 83 F8 01 77 14"},
-    {"WindowRemoveButton", 0x10C6E0u, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 40 44 8B A1 B8 00 00 00 33 DB 4C 8B FA 45 85 E4 0F 8E ? ? ? ? 4C 8B 6A 18 4C 8D B1 A8 00 00 00 48 8B 6A 10"},
+    // The clock window (vtable 0xAC4B00) draws each of its buttons with slot 6
+    // and hands it mouse events with slot 7. Slot 6 asks the authority check
+    // (returning to +0xFE) whether an idle speed button may light up. Slot 7
+    // starts with the plain window's handler (called at +0x25), and an event
+    // {3, 0} is a left click.
+    {"ClockButtonRender", 0x230CC0u, "48 8B C4 57 48 83 EC 70 48 C7 40 A8 FE FF FF FF 48 89 58 08 48 89 68 10 48 89 70 18 48 8B FA 48 8B 0A 48 83 C1 70 BD 06 00 00 00 44 8B CD 45 33 C0 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 83 F8 FF 0F 84 DB 00 00 00"},
+    {"ClockButtonEvent", 0x230A10u, "40 57 48 81 EC 80 00 00 00 48 C7 44 24 20 FE FF FF FF 48 89 9C 24 90 00 00 00 0F 29 74 24 70 48 8B DA 48 8B F9 E8 ? ? ? ? 48 8B 4B 60 48 85 C9 0F 84 60 02 00 00 83 3B 03 0F 85 57 02 00 00 83 7B 04 00 0F 85 4D 02 00 00"},
+    // Draws one line of UTF-32 text in the interface font: centre x, top y,
+    // RGBA colour, height, text (a std::u32string it only reads).
+    {"DrawCentredText", 0x13DB00u, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 60 48 8B 3D ? ? ? ? 49 8B F1 48 8B 9C 24 98 00 00 00 48 8B CF 0F 29 74 24 50 48 8B D3 F3 0F 10 B4 24 90 00 00 00 0F 29 7C 24 40 0F 28 FA 0F 28 D6 44 0F 29 44 24 30 44 0F 28 C1 E8 ? ? ? ? F3 0F 59 05 ? ? ? ? 4C 8B CE 48 8B CF 0F 28 D7 F3 44 0F 5C C0 41 0F 28 C8 48 8B 5C 24 70"},
     // ScriptSystem init: a new Lua 5.1 state (lua_State* at +0) with the
     // Game table (DebugOut, Time), "print = Game.DebugOut" and the sandbox
     // chunk ("arg=nil;debug=nil;dofile=nil;io=nil;..."). Its call sites give

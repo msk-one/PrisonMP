@@ -338,7 +338,7 @@ PRISONMP_TEST(resource_packages_validate_declared_configuration) {
 
     Check(LoadFails(fixture.Config({"world_rules"}), "missing"));
     Check(LoadFails(fixture.Config({"world_rules"}, {{"world_rules.speed", "fast"}}), "integer"));
-    Check(LoadFails(fixture.Config({"world_rules"}, {{"world_rules.speed", "3"}}), "speed"));
+    Check(LoadFails(fixture.Config({"world_rules"}, {{"world_rules.speed", "9"}}), "speed"));
     Check(LoadFails(fixture.Config({"world_rules"}, {{"world_rules.speed", "0"}}), "speed"));
     Check(LoadFails(fixture.Config({"world_rules"},
                                    {{"world_rules.speed", "1"}, {"world_rules.extra", "1"}}),

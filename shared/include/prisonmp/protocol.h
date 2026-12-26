@@ -30,6 +30,22 @@ constexpr size_t kMaxReleaseBytes = 23;
 // bytes of them.
 constexpr size_t kMaxAddedFieldBytes = 1024;
 constexpr size_t kMaxDisconnectMessageBytes = 255;
+// Optional parts of the protocol, as bits at the end of Hello and
+// HelloAccepted. A side uses one only when the other side has its bit; a
+// release from before the bits, like 0.2.0, has none.
+constexpr uint32_t kFeatureSpeedStatus = 1u << 0;
+constexpr uint32_t kFeatures = kFeatureSpeedStatus;
+// The room's game speed: how many times faster than normal, 0 for paused.
+// kFastestSpeed is the third button; every name and check follows from it.
+// Games without kFeatureSpeedStatus refuse everything but 1 and 2.
+constexpr int32_t kFastestSpeed = 3;
+constexpr int32_t kRoomSpeeds[] = {0, 1, 2, kFastestSpeed};
+constexpr bool OlderGamesKnowSpeed(int64_t speed) { return speed == 1 || speed == 2; }
+constexpr bool IsRoomSpeed(int64_t speed) {
+    return speed == 0 || speed == kFastestSpeed || OlderGamesKnowSpeed(speed);
+}
+// "speed needs ..." for a person: "0 (paused), 1, 2 or 3".
+std::string RoomSpeedChoices();
 constexpr uint16_t kMaxActorId = 8;
 // The stock actor the server uses when it pulls a checkpoint from the
 // simulator: it asks for the save like a joiner, outside the player range.
@@ -101,6 +117,7 @@ enum class MessageType : uint8_t {
     ModFileRequest = 29,
     ModFileChunk = 30,
     ModsInstalled = 31,
+    SpeedStatus = 32,
 };
 
 enum class DisconnectReason : uint16_t {
@@ -173,6 +190,7 @@ struct Hello {
     std::string gameSha256 = kExpectedGameSha256;
     std::string clientName;
     uint32_t nonce = 0;
+    uint32_t features = kFeatures;
 };
 
 struct HelloAccepted {
@@ -188,6 +206,7 @@ struct HelloAccepted {
     // Random for every connection. A game answers it with JoinProof instead
     // of sending the join password (access_control.h).
     Sha256Digest joinChallenge{};
+    uint32_t features = kFeatures;
 };
 
 struct Heartbeat {
@@ -449,7 +468,7 @@ enum class ResourceEventKind : uint8_t {
 };
 
 // Server-only internal ResourceEvent name: a Custom event with this name
-// carries an authorized integer game speed (1 or 2) for the recipient to
+// carries an authorized integer game speed (IsRoomSpeed) for the recipient to
 // apply through its stock speed operation. The "prisonmp." prefix is reserved,
 // so no client or resource can emit it.
 constexpr const char* kResourceSpeedControlName = "prisonmp.speed";
@@ -535,6 +554,17 @@ struct Chat {
     std::string text;
 };
 
+// Server to client on Control, only to games with kFeatureSpeedStatus: the
+// room's speed (IsRoomSpeed) and whether this player may change it with /speed.
+// Sent when the player is ready and again when either changes.
+struct SpeedStatus {
+    int32_t speed = 1;
+    bool mayChange = false;
+    bool operator==(const SpeedStatus& other) const {
+        return speed == other.speed && mayChange == other.mayChange;
+    }
+};
+
 class Writer {
 public:
     void U8(uint8_t value);
@@ -562,6 +592,8 @@ public:
     bool Finish() const;
     // Finish for a message that may end in fields a newer release added.
     bool FinishSkippingAdded() const;
+    // The feature bits, or 0 from a release that ends before them.
+    bool Features(uint32_t& value);
 
 private:
     const uint8_t* data_;
@@ -659,5 +691,7 @@ std::vector<uint8_t> EncodePresence(const Presence& message);
 bool DecodePresence(const uint8_t* data, size_t size, Presence& message);
 std::vector<uint8_t> EncodeChat(const Chat& message);
 bool DecodeChat(const uint8_t* data, size_t size, Chat& message);
+std::vector<uint8_t> EncodeSpeedStatus(const SpeedStatus& message);
+bool DecodeSpeedStatus(const uint8_t* data, size_t size, SpeedStatus& message);
 
 }

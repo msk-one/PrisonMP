@@ -53,6 +53,17 @@ bool WorldFromStockBlock(const std::vector<uint8_t>& block, uint32_t contentMask
 bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, std::string& error);
 bool LoadCheckpoint(const std::filesystem::path& path, ServerWorld& out, std::string& error);
 
+// The room's speed and who set it when, kept beside the checkpoint as
+// PATH.speed, so a paused room is still paused after a restart. Load gives
+// normal speed without a readable file.
+struct RoomSpeed {
+    int32_t speed = 1;
+    uint64_t sinceUnixSeconds = 0;
+    std::string by;
+};
+bool SaveRoomSpeed(const std::filesystem::path& checkpoint, const RoomSpeed& room);
+RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint);
+
 // Writes the world as a .prison file through a temporary file and a rename.
 bool SaveServerWorld(const ServerWorld& world, const std::filesystem::path& path, size_t& skippedData,
                      std::string& error);
