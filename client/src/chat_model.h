@@ -57,7 +57,9 @@ public:
     // Closes the input and returns the trimmed line when it is valid chat.
     std::optional<std::string> Submit();
 
-    // Lines to draw, oldest first: the last kChatVisibleLines, and while the
+    void Scroll(int lines);
+    size_t ScrollOffset() const { return scroll_; }
+    // Lines to draw, oldest first: up to kChatVisibleLines, and while the
     // input is closed only those younger than kChatLineVisibleMs.
     std::vector<ChatLine> Visible(uint64_t nowMs) const;
     const std::vector<PresencePlayer>& Players() const { return players_; }
@@ -72,6 +74,7 @@ private:
     std::vector<PresencePlayer> players_;
     std::map<uint16_t, std::string> names_;
     std::deque<ChatLine> lines_;
+    size_t scroll_ = 0;
     bool inputOpen_ = false;
     bool hintShown_ = false;
     std::string input_;

@@ -91,6 +91,8 @@ struct ServerConfig {
     // so keep the file to keep them) and the ban list.
     std::string identityPath = "server.identity";
     std::string bansPath = "bans.txt";
+    // Admins made with the op command. Empty: ops.txt next to the ban list.
+    std::string opsPath;
     // Key for ip: identifiers (ip_key_path=), created on first start.
     std::string ipKeyPath = "ip.key";
     // The admin web panel: HOST:PORT to listen on (empty keeps it off) and

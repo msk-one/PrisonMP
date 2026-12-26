@@ -36,6 +36,7 @@
 #include "ui_overlay.h"
 #include "lab_control.h"
 #include "nui_bridge.h"
+#include "game_research.h"
 #include "game_view.h"
 #include "game_watch.h"
 #include "game_mods.h"
@@ -1930,6 +1931,8 @@ bool InstallHooks() {
         &ModLog, [](const std::string& text) { QueueChatLine(text); },
         [](const std::string& key) { QueueLabKey(key); });
     prisonmp::game_view::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)), &ModLog);
+    prisonmp::game_research::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
+                                     reinterpret_cast<uint8_t*>(g_addresses["ResearchAdvance"]), &ModLog);
     prisonmp::game_lua::SetLocalActorSource([]() -> uint16_t { return g_runtime.Identity().actorId; });
     prisonmp::game_lua::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                 reinterpret_cast<uint8_t*>(g_addresses["ScriptSystemInit"]),
