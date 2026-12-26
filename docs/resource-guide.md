@@ -256,7 +256,9 @@ permissions=world.edit
 
 `world.edit` covers the world natives and `simulatorEval`,
 `world.checkpoint` covers `checkpoint`, `game.speed` covers
-`setGameSpeed`.
+`setGameSpeed`. Before a resource sets a speed by itself, `getGameSpeed`
+says what the room is at: a pause or a speed an admin chose is not its to
+change.
 
 ## 10. A command for admins
 
@@ -336,7 +338,7 @@ Read the samples in `resources/`:
 | Resource | Shows |
 |---|---|
 | `hello` | this guide: events, state, panels, keys, storage, an export |
-| `world_rules` | typed config and a permission (`game.speed`) |
+| `world_rules` | the speed a server starts with: typed config and a permission (`game.speed`) |
 | `admin_tools` | restricted commands for admins: the money and research natives, private answers |
 | `quiet_shift` | a co-op game mode: game events, money natives, threads |
 | `warden_duel` | a competitive mode split across the map |
