@@ -1007,6 +1007,71 @@ void ScenarioPresenceAndChat() {
     Check(hostLog.find("event=chat-result received=6 expected=6") != std::string::npos);
 }
 
+// Scenario: a player with the right makes another one an admin by name. Both are
+// told, the server keeps it in ops.txt across a restart, and the admin cannot
+// give the rights away for themselves while the console can take them.
+void ScenarioOpSurvivesARestart() {
+    ServerGuard server;
+    PrepareServerDir(server, "op-command", 8, {});
+    {
+        std::ofstream config(server.configPath, std::ios::app);
+        config << "bans_path=" << (server.dir / "bans.txt").string()
+               << "\nadd_ace group.admin command allow\nadd_ace builtin.everyone command.op allow\n";
+    }
+    const std::string key = (server.dir / "second.key").string();
+    const auto startHost = [&](const std::string& tag, std::filesystem::path& out) {
+        std::vector<std::string> args = BaseConnectorArgs(40);
+        args.insert(args.end(), {"--name", "Warden", "--standalone-host", "--expect-actor", "1", "--resource-set-hash",
+                                 EmptyResourceSetHashHex(), "--identity-key", (server.dir / "first.key").string()});
+        return StartLongConnector(server.dir, tag, args, out);
+    };
+    const auto second = [&](const std::string& tag, const std::string& chat) {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", "Second Player", "--standalone-connect", "--identity-key", key,
+                                 "--chat", chat});
+        return ExpectConnectorOk(server.dir, tag, args).output;
+    };
+
+    LaunchServer(server, {});
+    ExpectServerLog(server, "event=server-listen", 8000);
+    std::filesystem::path hostOut;
+    prisonmp::test::ChildProcess host = startHost("host-1", hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    // The game hears of the right it got, and lost, without a rejoin.
+    SendLine(server, "op Warden");
+    ExpectServerLog(server, "event=speed-status-sent actor=1 speed=1 may-change=1", 5000);
+    SendLine(server, "deop Warden");
+    ExpectServerLog(server, "event=op-revoked identifier=license:", 5000);
+    Check(second("nobody", "/op Nobody Here").find("text=Nobody here is called Nobody Here.") != std::string::npos);
+    Check(second("denied", "/kick 1").find("text=You are not allowed to use /kick.") != std::string::npos);
+    Check(second("promotes", "/op Second Player").find("text=Second Player made you an admin.") != std::string::npos);
+    const std::string file = prisonmp::test::ReadTextFile(server.dir / "ops.txt");
+    Check(file.find("license:") != std::string::npos && file.find(" Second Player\n") != std::string::npos);
+    StopServer(server);
+    host.Terminate();
+    Check(server.output.find("event=op-granted identifier=license:") != std::string::npos);
+    Check(server.output.find("name=Second Player (player ") != std::string::npos);
+    Check(server.output.find("event=speed-status-sent actor=1 speed=1 may-change=0", server.output.find("event=op-revoked ")) !=
+          std::string::npos);
+
+    std::filesystem::remove(server.logPath);
+    LaunchServer(server, {});
+    ExpectServerLog(server, "event=server-listen", 8000);
+    ExpectServerLog(server, "ops=1 ops-path=", 1000);
+    host = startHost("host-2", hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    SendLine(server, "aces");
+    ExpectServerLog(server, " group.admin source=op since=", 5000);
+    Check(second("says", "/say all quiet").find("event=chat-received actor=0 text=all quiet") != std::string::npos);
+    Check(second("own", "/deop Second Player").find("text=You cannot take your own admin rights away.") != std::string::npos);
+    const std::string license = file.substr(file.find("license:"), 48);
+    SendLine(server, "deop " + license);
+    ExpectServerLog(server, "event=op-revoked identifier=" + license + " name=Second Player by=console", 5000);
+    Check(prisonmp::test::ReadTextFile(server.dir / "ops.txt").find("license:") == std::string::npos);
+    host.Terminate();
+    StopServer(server);
+}
+
 // Abusive clients connect from this address, players from kListenHost, so on
 // one PC they are two addresses to the server.
 constexpr const char* kAbuserAddress = "127.0.0.2";
@@ -1305,6 +1370,7 @@ const NamedScenario kSessionScenarios[] = {
     {"ban-by-ip-identifier", ScenarioBanByIpIdentifier},
     {"client-info-and-added-fields", ScenarioClientInfoAndAddedFields},
     {"query-flood-keeps-the-listing", ScenarioQueryFloodKeepsTheListing},
+    {"op-survives-a-restart", ScenarioOpSurvivesARestart},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so

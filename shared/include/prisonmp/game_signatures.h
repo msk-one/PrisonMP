@@ -151,6 +151,11 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // passed by value are destroyed by the callee, so PrisonMP's interface
     // frees each send payload it is handed with the game's own code.
     {"GameStringDestroy", 0xED220u, "40 53 48 83 EC 20 4C 8B 41 18 48 8B D9 49 83 F8 10 72 0B 48 8B 11 49 FF C0 E8 ? ? ? ? 48 C7 43 18 0F 00 00 00 48 83 7B 18 10 48 C7 43 10 00 00 00 00 72 0C 48 8B 03 C6 00 00 48 83 C4 20 5B C3 C6 03 00 48 83 C4 20 5B C3"},
+    // ResearchAdvance (unused, item index, seconds in xmm2): adds an
+    // administrator's work to a research item and unlocks it at 1. The item
+    // count is read at +0x21, the item list at +0x34, ResearchUnlocked is
+    // called at +0xA1.
+    {"ResearchAdvance", 0x6ED4A0u, "85 D2 0F 88 ? ? ? ? 57 48 81 EC 90 00 00 00 48 C7 44 24 30 FE FF FF FF 48 89 9C 24 A0 00 00 00 3B 15 ? ? ? ? 0F 8D ? ? ? ? 48 63 DA 48 C1 E3 07 48 03 1D ? ? ? ? F3 0F 10 5B 70 F3 0F 10 0D ? ? ? ? 0F 2F D9 0F 83 ? ? ? ? 66 0F 6E 43 58"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,
     // Directory constructor at +0x3E, string free at +0xAC, the world save

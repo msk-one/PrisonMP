@@ -422,6 +422,11 @@ private:
     // Announced in chat; name (empty for the console) says who set it.
     bool SetServerSpeed(int32_t speed, const std::string& by, const std::string& name, std::string& error);
     bool Unban(const std::string& identifier);
+    // Makes a player an admin, or takes that back. target: a player number, an
+    // exact name or a license. byActor is 0 for the console. Fills done for
+    // whoever typed it and tells the player.
+    bool SetOp(const std::string& target, bool grant, uint16_t byActor, const std::string& byName, std::string& done,
+               std::string& error);
     void StartAdminWeb();
     HttpResponse AdminRequest(const HttpRequest& request);
     std::string AdminStateJson() const;
@@ -451,6 +456,11 @@ private:
     void Send(const ClientState& client, Channel channel, const std::vector<uint8_t>& payload,
               bool reliable);
     void Reject(ClientState& client, DisconnectReason reason, const std::string& message);
+    void LogStockRefusal(const ClientState& client, const StockEvent& stock, const char* verdict,
+                         const char* action);
+    // Logs the refused message, tells the player in the chat area and rejects.
+    void RejectStockEvent(ClientState& client, const StockEvent& stock, const char* verdict,
+                          DisconnectReason reason, const std::string& message, const std::string& playerText);
 
     ServerCommandLine command_;
     const std::atomic<bool>& stopRequested_;
@@ -472,6 +482,7 @@ private:
     ResourceManager resources_;
     AccessControl access_;
     BanList bans_;
+    OpList ops_;
     Sha256Digest serverId_{};
     std::array<uint8_t, 32> ipKey_{};
     std::ofstream logFile_;

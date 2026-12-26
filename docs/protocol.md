@@ -165,7 +165,8 @@ Needs a new `kProtocolVersion`:
 The game's own RPCs (144 ids, listed in [rpc-catalog.md](rpc-catalog.md))
 travel inside StockEvent. The server checks each one against the catalog's
 size bounds and role rules, applies rate limits and forwards it to its
-targets. `tools/gen_rpc_policy.py` turns the catalog into
+targets, or refuses it
+([security.md](security.md#game-messages-the-server-refuses)). `tools/gen_rpc_policy.py` turns the catalog into
 `shared/src/stock_rpc_table.inc`.
 
 ## Server list

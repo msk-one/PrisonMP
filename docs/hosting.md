@@ -109,8 +109,9 @@ restart. `status` and the panel say since when and by whom.
 
 - `resources=a,b` turns on resources from `resource_root` (the package's
   `resources` folder). The package includes samples: `hello`,
-  `quiet_shift` (co-op), `warden_duel` (two teams), `warden_tablet` (an
-  HTML tablet; players who use the zip need the NUI download) and `world_rules`.
+  `admin_tools` (`/money` and `/research` for admins), `quiet_shift`
+  (co-op), `warden_duel` (two teams), `warden_tablet` (an HTML tablet;
+  players who use the zip need the NUI download) and `world_rules`.
   Writing your own: [resource-guide.md](resource-guide.md).
 - `mods=` lists game mods every player runs, by folder name or Steam
   Workshop id. Players download what they are missing when they join. See
@@ -128,7 +129,9 @@ restart. `status` and the panel say since when and by whom.
 | `world` / `world save PATH` | describe the world / write it to a `.prison` file |
 | `start NAME`, `stop NAME`, `restart NAME` | control a resource |
 | `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `ban IDENTIFIER [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
-| `add_ace`, `remove_ace`, `add_principal`, `remove_principal`, `aces` | permissions until restart |
+| `op PLAYER`, `deop PLAYER` | make a player an admin or take it back, kept across restarts ([server-admin.md](server-admin.md#admins-from-inside-the-game)) |
+| `add_ace`, `remove_ace`, `add_principal`, `remove_principal` | permissions until restart |
+| `aces` | every permission line and every admin made with `op` |
 | `quit` | final checkpoint and stop |
 
 Any other line runs a server resource command of that name.
@@ -147,7 +150,7 @@ so a typo stops the server instead of being ignored.
 | `join_password` | none | what players type to join; 1-64 printable characters, no spaces. A public server needs this or `open_server=1` |
 | `open_server` | `0` | `1` lets anyone join without a password ([password or open](#password-or-open)) |
 | `mode` | `standalone` | `standalone` is the only mode; `stock_compat` is no longer supported and fails at startup |
-| `stock_rpc_policy` | `enforce` | `enforce` drops players who send game messages their role may not; `observe` only logs (loopback only) |
+| `stock_rpc_policy` | `enforce` | `enforce` refuses game messages a player's role may not send ([what happens then](security.md#game-messages-the-server-refuses)); `observe` only logs (loopback only) |
 | `sync_check_seconds` | `15` | desync probe interval, 0-3600, 0 off |
 | `public_listing` | `0` | `1` lists the server on the hub |
 | `master_server` | `hub.prison.mp:27160` | the list server |
@@ -168,6 +171,7 @@ so a typo stops the server instead of being ignored.
 | `workshop_mirror` | none | read Workshop items from a local folder instead |
 | `identity_path` | `server.identity` | the server's id; players' `license:` ids depend on it |
 | `bans_path` | `bans.txt` | the ban list |
+| `ops_path` | `ops.txt` next to the ban list | admins made with [`op`](server-admin.md#admins-from-inside-the-game) |
 | `ip_key_path` | `ip.key` | secret for `ip:` identifiers |
 | `admin_web` | off | `HOST:PORT` of the web panel, such as `127.0.0.1:40120` |
 | `admin_token_path` | `admin.token` | the panel's login token |
@@ -224,7 +228,7 @@ someone else behind the same router.
 
 Keep these with the server: the world and its checkpoint, the resource
 data folder, `server.identity` (players' `license:` ids depend on it),
-`bans.txt`, `ip.key` and `server.conf`.
+`bans.txt`, `ops.txt`, `ip.key` and `server.conf`.
 
 ## Logs
 

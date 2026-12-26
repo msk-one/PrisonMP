@@ -88,6 +88,8 @@ resources=
 # the secret key that turns players' addresses into ip: identifiers.
 # identity_path=server.identity
 # bans_path=bans.txt
+# Admins made with the op command. Default: ops.txt next to the bans.
+# ops_path=ops.txt
 # ip_key_path=ip.key
 
 # The admin web panel (players, kicks, bans, resources, the log and the

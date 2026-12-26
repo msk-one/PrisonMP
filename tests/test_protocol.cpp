@@ -4,6 +4,7 @@
 #include "prisonmp/stock_rpc_policy.h"
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1100,4 +1101,49 @@ PRISONMP_TEST(stock_rpc_policy_matches_catalog_and_live_traffic) {
     Check(CheckStockRpc(36, 100, false) == StockRpcVerdict::Oversize);
     Check(CheckStockRpc(13, 8, false) == StockRpcVerdict::UnexpectedRole);
     Check(CheckStockRpc(13, 8, true) == StockRpcVerdict::Allowed);
+}
+
+// The game sends these to the simulating game from the controls of a player
+// who does not simulate. The Utilities view alone sends WireDataRequested (94).
+PRISONMP_TEST(stock_rpc_policy_lets_joiners_use_every_control) {
+    using prisonmp::StockRpcVerdict;
+    const std::set<uint16_t> controls = {25, 27, 28, 30, 49, 50, 64, 65,  66,  67,  68,  70,
+                                         73, 80, 81, 84, 88, 91, 94, 120, 121, 125, 137, 139};
+    for (const uint16_t rpc : controls) {
+        const prisonmp::StockRpcLimits limits = prisonmp::StockRpcLimitsFor(rpc);
+        Check(prisonmp::CheckStockRpc(rpc, limits.maxPayloadBytes, false) == StockRpcVerdict::Allowed);
+        Check(prisonmp::CheckStockRpc(rpc, limits.maxPayloadBytes + 1, false) == StockRpcVerdict::Oversize);
+    }
+    Check(prisonmp::StockRpcLimitsFor(94).maxPayloadBytes == 0);
+    Check(std::string(prisonmp::StockRpcLimitsFor(94).name) == "WireDataRequested");
+    Check(std::string(prisonmp::StockRpcLimitsFor(400).name) == "unknown");
+}
+
+PRISONMP_TEST(stock_rpc_policy_drops_world_updates_and_disconnects_forgeries) {
+    using prisonmp::StockRpcAction;
+    using prisonmp::StockRpcVerdict;
+    const std::set<uint16_t> worldUpdates = {10, 13, 14, 15,  16,  17,  18,  19,  20,  21,  22,
+                                             23, 97, 113, 114, 115, 117, 118, 119, 123, 124, 138};
+    const std::set<uint16_t> joinTraffic = {1, 3, 4, 6, 7, 8};
+    size_t allowed = 0;
+    for (uint16_t rpc = 1; rpc < 143; ++rpc) {
+        if (!prisonmp::StockRpcLimitsFor(rpc).registered) {
+            continue;
+        }
+        Check(prisonmp::CheckStockRpc(rpc, 0, true) == StockRpcVerdict::Allowed);
+        const StockRpcVerdict joiner = prisonmp::CheckStockRpc(rpc, 0, false);
+        const StockRpcVerdict expected = worldUpdates.count(rpc)  ? StockRpcVerdict::UnexpectedRole
+                                         : joinTraffic.count(rpc) ? StockRpcVerdict::Forbidden
+                                                                  : StockRpcVerdict::Allowed;
+        Check(joiner == expected);
+        if (joiner == StockRpcVerdict::Allowed) {
+            ++allowed;
+        }
+    }
+    Check(allowed == 113);
+    Check(prisonmp::StockRpcActionFor(StockRpcVerdict::Allowed) == StockRpcAction::Forward);
+    Check(prisonmp::StockRpcActionFor(StockRpcVerdict::UnexpectedRole) == StockRpcAction::Drop);
+    Check(prisonmp::StockRpcActionFor(StockRpcVerdict::Unregistered) == StockRpcAction::Disconnect);
+    Check(prisonmp::StockRpcActionFor(StockRpcVerdict::Oversize) == StockRpcAction::Disconnect);
+    Check(prisonmp::StockRpcActionFor(StockRpcVerdict::Forbidden) == StockRpcAction::Disconnect);
 }

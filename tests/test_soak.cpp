@@ -2,12 +2,15 @@
 #include "test_support.h"
 
 #include "prisonmp/crypto.h"
+#include "prisonmp/stock_rpc_policy.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -388,10 +391,12 @@ void ScenarioAbuseLeavesBystandersIntact() {
 }
 
 // Stock RPC policy next to a soaking bystander host and joiner. Unregistered
-// RPC ids are always rejected. In observe mode (the default) an oversized
-// payload for a fixed-size RPC and a host-only RPC from a joiner are logged
-// once per client and kind but still forwarded; in enforce mode they are
-// rejected as TooLarge and PermissionDenied. Bystanders lose nothing.
+// RPC ids are always rejected. In observe mode an oversized payload for a
+// fixed-size RPC and a world update from a joiner are logged once per client
+// and kind but still forwarded. In enforce mode (the default) the oversized
+// one is rejected as TooLarge, the world update is dropped and its sender
+// stays, and the simulator's side of a join is rejected as PermissionDenied.
+// Bystanders lose nothing.
 void RunStockRpcPolicy(const std::string& mode) {
     ServerGuard server;
     StartRunningServer(server, "soak-rpc-policy-" + mode,
@@ -416,11 +421,14 @@ void RunStockRpcPolicy(const std::string& mode) {
         const char* bytes;
         const char* reason;
     };
-    const Attack attacks[] = {
+    std::vector<Attack> attacks = {
         {"unregistered", "12", "8", "3"},
         {"oversize", "36", "100", enforce ? "4" : "0"},
-        {"wrong-role", "13", "8", enforce ? "14" : "0"},
+        {"wrong-role", "13", "8", "0"},
     };
+    if (enforce) {
+        attacks.push_back({"forbidden", "6", "0", "14"});
+    }
     for (const Attack& attack : attacks) {
         std::filesystem::path attackOut;
         auto args = SimJoiner(kServerPort, 6, std::string("policy-") + attack.tag);
@@ -443,6 +451,15 @@ void RunStockRpcPolicy(const std::string& mode) {
     if (enforce) {
         RequireContains(log, "reason=4 message=stock rpc payload too large", "server");
         RequireContains(log, "reason=14 message=stock rpc not allowed for joiners", "server");
+        Check(prisonmp::test::CountOccurrences(log, "role=client rpc=13 name=ObjectAdded size=8 limit=24 "
+                                                    "verdict=unexpected-role action=dropped") == 3);
+        RequireAbsent(joinerLog + hostLog, "event=gameplay-received rpc=13 ", "bystanders");
+        RequireContains(log, "rpc=12 name=FirstQueued size=8 limit=0 verdict=unregistered action=disconnected", "server");
+        RequireContains(log, "rpc=36 name=BeginResearch size=100 limit=8 verdict=oversize action=disconnected", "server");
+        RequireContains(log, "rpc=6 name=KickPlayer size=0 limit=0 verdict=forbidden action=disconnected", "server");
+        RequireContains(log, "text=The server closed the connection: your game sent a message only the game that runs "
+                             "the prison may send (KickPlayer, 6).",
+                        "server");
     } else {
         Check(prisonmp::test::CountOccurrences(log, "rpc=36 verdict=oversize size=100 mode=observe") == 1);
         Check(prisonmp::test::CountOccurrences(log, "rpc=13 verdict=unexpected-role size=8 mode=observe") == 1);
@@ -451,6 +468,55 @@ void RunStockRpcPolicy(const std::string& mode) {
     }
     Check(prisonmp::test::CountOccurrences(log, "event=stock-rpc-policy transport=2 ") == 0);
     Check(prisonmp::test::CountOccurrences(log, "event=stock-rpc-policy transport=3 ") == 0);
+    Check(prisonmp::test::CountOccurrences(log, "event=stock-rpc-refused transport=2 ") == 0);
+    Check(prisonmp::test::CountOccurrences(log, "event=stock-rpc-refused transport=3 ") == 0);
+}
+
+// A second player uses every control the game has: each message he may send
+// reaches the simulating game. A world update and a message for a player who
+// is gone are dropped on the way, and he stays connected through all of it.
+void ScenarioJoinerUsesEveryControl() {
+    ServerGuard server;
+    StartRunningServer(server, "soak-joiner-controls");
+    std::filesystem::path hostOut;
+    auto host = StartConnector(server.dir, "host", SimHost(kServerPort, 30), hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+
+    // Not controls: the save acknowledgement, the join itself and the speed,
+    // which the server keeps.
+    const std::set<uint16_t> handledByServer = {2, 5, 96};
+    std::string list = "13:8,94:0:7";
+    std::vector<uint16_t> sent;
+    for (uint16_t rpc = 1; rpc < 143; ++rpc) {
+        const prisonmp::StockRpcLimits limits = prisonmp::StockRpcLimitsFor(rpc);
+        if (prisonmp::CheckStockRpc(rpc, 0, false) != prisonmp::StockRpcVerdict::Allowed ||
+            handledByServer.count(rpc) != 0) {
+            continue;
+        }
+        list += "," + std::to_string(rpc) + ":" + std::to_string((std::min)(limits.maxPayloadBytes, 8u));
+        sent.push_back(rpc);
+    }
+    Check(sent.size() == 110);
+    std::filesystem::path joinerOut;
+    auto joinerArgs = SimJoiner(kServerPort, 12, "second-player");
+    joinerArgs.insert(joinerArgs.end(), {"--expect-actor", "2", "--stock-rpcs", list});
+    auto joiner = StartConnector(server.dir, "joiner", joinerArgs, joinerOut);
+    RequireContains(ExpectExit(joiner, "joiner", joinerOut, 40000), "event=stock-rpcs-result sent=112 rejected=0",
+                    "joiner");
+    const std::string hostLog = ExpectExit(host, "host", hostOut, 60000);
+    StopServer(server);
+    for (const uint16_t rpc : sent) {
+        const std::string received = "event=gameplay-received rpc=" + std::to_string(rpc) + " ";
+        if (prisonmp::test::CountOccurrences(hostLog, received) != 1) {
+            Fail("the simulating game did not get rpc " + std::to_string(rpc) + " once:\n" + Tail(server.output));
+        }
+    }
+    RequireAbsent(hostLog, "event=gameplay-received rpc=13 ", "host");
+    RequireContains(server.output, "rpc=13 name=ObjectAdded size=8 limit=24 verdict=unexpected-role action=dropped",
+                    "server");
+    RequireContains(server.output, "rpc=94 name=WireDataRequested size=0 limit=0 verdict=target-left action=dropped",
+                    "server");
+    RequireAbsent(server.output, "event=reject", "server");
 }
 
 void ScenarioStockRpcPolicy() {
@@ -513,6 +579,8 @@ void ScenarioMalformedSprayLeavesBystandersIntact() {
 PRISONMP_TEST(soak_suite) {
     ScenarioStockRpcPolicy();
     std::cout << "scenario stock-rpc-policy ok" << '\n';
+    ScenarioJoinerUsesEveryControl();
+    std::cout << "scenario joiner-uses-every-control ok" << '\n';
     ScenarioAbuseLeavesBystandersIntact();
     std::cout << "scenario abuse-leaves-bystanders-intact ok" << '\n';
     ScenarioNonHostEventsAcrossTheSaveCut();
