@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Start a Lua resource with `prisonmp_server --new-resource night_shift`.
+  Open its folder in LuaLS for completion and hover help. The resource
+  guide shows how to try a command without the game and preview an HTML page.
+- The console, admin panel and chat now explain that restarting a resource
+  uses the code loaded at server startup. Restart the server to pick up edits.
+
 Players:
 - Firemen who put out a fire no longer disconnect other players with a synchronisation error. Neither does gang graffiti.
 

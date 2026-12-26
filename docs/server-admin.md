@@ -50,6 +50,36 @@ add_principal identifier.license:3f9c... group.admin
 The same lines work on the console (plus `remove_ace` and
 `remove_principal`) and last until the server stops; `aces` lists them.
 
+### Admins from inside the game
+
+An admin makes another player an admin in the game's chat, and the console
+does the same without the slash:
+
+```
+/op 2
+/op Warden Alpha
+/deop Warden Alpha
+```
+
+- Name the player by number, by exact name (upper and lower case count) or
+  by `license:` identifier. A number is always the player's number. Someone
+  who is not in the room needs the identifier.
+- `op` puts the player's `license:` identifier in `group.admin`, just as an
+  `add_principal` line does. What an admin may do still comes from the
+  `add_ace group.admin ...` lines in server.conf, and without one `op`
+  refuses.
+- The server keeps these admins in `ops.txt` (`ops_path=`), next to
+  `bans.txt`, and loads them at every start. Your server.conf is not changed.
+  `aces` lists them with `source=op`.
+- `deop` takes back only what `op` gave. An admin from an `add_principal`
+  line stays one until you take the line out of server.conf. Nobody can
+  `deop` themselves in the game. The console can take back any `op`.
+- Every admin with `command` may use both, on each other too. To keep that to
+  the console: `add_ace group.admin command.op deny` and
+  `add_ace group.admin command.deop deny`.
+- A ban does not take the rights away. `deop` the player too if an unban
+  should not bring back an admin.
+
 ## Kicks and bans
 
 On the console:
@@ -99,6 +129,7 @@ Admins can type these in the game's chat; each needs `command.<name>`
 /unban IDENTIFIER
 /checkpoint
 /start NAME, /stop NAME, /restart NAME
+/op PLAYER, /deop PLAYER
 ```
 
 The result, or why it failed, comes back as a chat line only the admin
@@ -107,6 +138,19 @@ sees. A player without the permission gets "You are not allowed to use
 `aces`) and `quit`, `world save` and the ACE lines stay on the console
 and the panel. A resource command with the same name as one of these never
 runs from the game's chat.
+
+The sample resource `admin_tools` adds two more. Turn it on with
+`resources=admin_tools`:
+
+```
+/money, /money AMOUNT, /money +AMOUNT, /money -AMOUNT
+/research, /research NAME, /research all
+```
+
+They need `command.money` and `command.research`, which
+`add_ace group.admin command allow` covers too. The game of the player who
+runs the prison does the work, so that player needs a PrisonMP release that
+has it: `/research` says so when it is too old.
 
 ## The web panel
 

@@ -39,6 +39,8 @@ jobs:
         run: cmake --build build --config Release
       - name: Unit tests
         run: ctest --test-dir build -C Release -R prisonmp_unit --output-on-failure
+      - name: Check Lua editor definitions
+        run: python tools/gen_luals.py build/bin/Release/prisonmp_server.exe --check
       - name: CEF version
         id: cef
         shell: pwsh

@@ -17,6 +17,7 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sstream>
 #include <string_view>
 #include <utility>
 
@@ -828,7 +829,7 @@ int ApiSimulatorEval(lua_State* lua) {
 // functions take any table that carries the slot and the id in the two
 // fields they read. Nothing is kept on the simulator between chunks, so an
 // id works on whichever game simulates, for any object in the world.
-enum NativeDecode : int { kDecodeNone = 0, kDecodeIdList = 1 };
+enum NativeDecode : int { kDecodeNone = 0, kDecodeIdList = 1, kDecodeResearch = 2, kDecodeNames = 3 };
 
 constexpr char kNativePrelude[] =
     "local function uid(o) return type(o) == 'table' and o.Id and o.Id.u or nil end "
@@ -837,6 +838,25 @@ constexpr char kNativePrelude[] =
     "local i = index(id) if i then return {['id-index'] = i, ['id-uniqueId'] = id} end end "
     "local function get(id) local o = find(id) if not o then error('unknown object ' .. tostring(id), 0) end "
     "return o end ";
+
+// The research natives' chunk: the game's items by number, whether one counts
+// as researched (the game also wants everything it requires), and finish,
+// which completes what an item requires first.
+constexpr char kResearchPrelude[] =
+    "local item, complete = PrisonMP.ResearchItem, PrisonMP.CompleteResearch "
+    "if not item or not complete then error('the simulating game needs a newer PrisonMP', 0) end "
+    "local items, numbers = {}, {} "
+    "for i = 1, 255 do local name, progress, queued, required, offered = item(i) if not name then break end "
+    "items[i] = {name = name, progress = progress, queued = queued, required = required, offered = offered == 1} "
+    "numbers[name] = i end "
+    "if not items[1] then error('the simulating game cannot read its research', 0) end "
+    "local function done(i) for _ = 1, 64 do local r = items[i] if not r then return true end "
+    "if r.progress < 1 then return false end i = r.required end return false end "
+    "local finished = {} "
+    "local function finish(i, depth) local r = items[i] if not r or depth > 64 then return end "
+    "finish(r.required, depth + 1) if r.progress >= 1 then return end "
+    "if complete(i) ~= 1 then error('the game did not complete ' .. r.name, 0) end "
+    "r.progress = 1 finished[#finished + 1] = r.name end ";
 
 bool ValidWord(std::string_view text, bool dots) noexcept {
     if (text.empty() || text.size() > kMaxNativeWordBytes) {
@@ -873,22 +893,35 @@ long long CheckObjectId(lua_State* lua, int index, const char* api) {
     return static_cast<long long>(lua_tointeger(lua, index));
 }
 
-bool FormatNative(State& state, const char* format, ...) noexcept {
+bool FormatChunk(State& state, const char* prelude, const char* format, va_list args) noexcept {
     char body[1024];
-    va_list args;
-    va_start(args, format);
     const int written = std::vsnprintf(body, sizeof(body), format, args);
-    va_end(args);
     if (written < 0 || static_cast<size_t>(written) >= sizeof(body)) {
         return false;
     }
     try {
-        state.nativeSource.assign(kNativePrelude);
+        state.nativeSource.assign(prelude);
         state.nativeSource.append(body, static_cast<size_t>(written));
         return true;
     } catch (...) {
         return false;
     }
+}
+
+bool FormatNative(State& state, const char* format, ...) noexcept {
+    va_list args;
+    va_start(args, format);
+    const bool ok = FormatChunk(state, kNativePrelude, format, args);
+    va_end(args);
+    return ok;
+}
+
+bool FormatResearch(State& state, const char* format, ...) noexcept {
+    va_list args;
+    va_start(args, format);
+    const bool ok = FormatChunk(state, kResearchPrelude, format, args);
+    va_end(args);
+    return ok;
 }
 
 bool AddDecoder(State& state, int64_t token, int decode) noexcept {
@@ -1081,6 +1114,44 @@ int ApiSetMoney(lua_State* lua) {
         return luaL_error(lua, "setMoney: out of memory");
     }
     return SendNative(lua, *state, 2, kDecodeNone, "setMoney");
+}
+
+int ApiGetResearch(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatResearch(*state,
+                        "local out = {} for i, r in ipairs(items) do if r.offered then "
+                        "local required = items[r.required] "
+                        "out[#out + 1] = string.format('%%s %%.4f %%d %%d %%s', r.name, r.progress, done(i) and 1 or 0, "
+                        "r.queued, required and required.name or '-') end end "
+                        "local text = table.concat(out, ',') "
+                        "if #text > %d then error('too many research items', 0) end return text",
+                        static_cast<int>(kMaxScriptPayloadStringBytes))) {
+        return luaL_error(lua, "getResearch: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeResearch, "getResearch");
+}
+
+int ApiCompleteResearch(lua_State* lua) {
+    State* state = StateOf(lua);
+    const char* name = CheckWord(lua, 1, false, "completeResearch", "name");
+    if (!FormatResearch(*state,
+                        "local i = numbers['%s'] "
+                        "if not i or not items[i].offered then error('unknown research %s', 0) end "
+                        "finish(i, 0) return table.concat(finished, ',')",
+                        name, name)) {
+        return luaL_error(lua, "completeResearch: out of memory");
+    }
+    return SendNative(lua, *state, 2, kDecodeNames, "completeResearch");
+}
+
+int ApiCompleteAllResearch(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatResearch(*state,
+                        "for i, r in ipairs(items) do if r.offered then finish(i, 0) end end "
+                        "return table.concat(finished, ',')")) {
+        return luaL_error(lua, "completeAllResearch: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNames, "completeAllResearch");
 }
 
 int ApiGetGameTime(lua_State* lua) {
@@ -2195,6 +2266,9 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.getMoney", ApiGetMoney},
     {"prisonmp.setMoney", ApiSetMoney},
     {"prisonmp.getGameTime", ApiGetGameTime},
+    {"prisonmp.getResearch", ApiGetResearch},
+    {"prisonmp.completeResearch", ApiCompleteResearch},
+    {"prisonmp.completeAllResearch", ApiCompleteAllResearch},
     {"prisonmp.getCamera", ApiGetCamera},
     {"prisonmp.getCursor", ApiGetCursor},
     {"prisonmp.setCamera", ApiSetCamera},
@@ -2593,10 +2667,59 @@ bool RunTimer(State& state, int64_t id, std::string& error) {
     return true;
 }
 
-// "1,2,3" in the first result to a list of integers.
-std::vector<ScriptValue> DecodeIdList(const std::vector<ScriptValue>& args) {
+ScriptValue ScriptBool(bool value) {
+    ScriptValue out;
+    out.type = ScriptValueType::Bool;
+    out.boolValue = value;
+    return out;
+}
+
+// "NAME PROGRESS DONE QUEUED REQUIRES" to a table; REQUIRES is - for none.
+bool DecodeResearchItem(const std::string& text, ScriptValue& out) {
+    std::istringstream in(text);
+    std::string name;
+    std::string required;
+    double progress = 0;
+    int done = 0;
+    int queued = 0;
+    if (!(in >> name >> progress >> done >> queued >> required)) {
+        return false;
+    }
+    out.type = ScriptValueType::Table;
+    const auto set = [&out](const char* key, ScriptValue value) {
+        out.tableKeys.push_back(ScriptString(key));
+        out.tableValues.push_back(std::move(value));
+    };
+    ScriptValue progressValue;
+    progressValue.type = ScriptValueType::Number;
+    progressValue.numberValue = progress;
+    set("name", ScriptString(name));
+    set("progress", progressValue);
+    set("done", ScriptBool(done != 0));
+    set("queued", ScriptBool(queued != 0));
+    if (required != "-") {
+        set("requires", ScriptString(required));
+    }
+    return true;
+}
+
+bool DecodeNativeItem(int decode, const std::string& text, ScriptValue& out) {
+    if (decode == kDecodeResearch) {
+        return DecodeResearchItem(text, out);
+    }
+    if (decode == kDecodeNames) {
+        out = ScriptString(text);
+        return !text.empty();
+    }
+    const long long id = std::strtoll(text.c_str(), nullptr, 10);
+    out = ScriptInteger(id);
+    return id > 0;
+}
+
+// A comma separated first result to a list.
+std::vector<ScriptValue> DecodeNativeList(int decode, const std::vector<ScriptValue>& args) {
     std::vector<ScriptValue> out = args;
-    if (out.size() < 2 || out[1].type != ScriptValueType::String) {
+    if (out.size() < 2 || !out[0].boolValue || out[1].type != ScriptValueType::String) {
         return out;
     }
     ScriptValue list;
@@ -2605,11 +2728,11 @@ std::vector<ScriptValue> DecodeIdList(const std::vector<ScriptValue>& args) {
     size_t start = 0;
     while (start < text.size() && list.tableValues.size() < kMaxNativeFoundObjects) {
         const size_t end = text.find(',', start);
-        const std::string item = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
-        const long long id = std::strtoll(item.c_str(), nullptr, 10);
-        if (id > 0) {
+        ScriptValue item;
+        if (DecodeNativeItem(decode, text.substr(start, end == std::string::npos ? std::string::npos : end - start),
+                             item)) {
             list.tableKeys.push_back(ScriptInteger(static_cast<int64_t>(list.tableValues.size()) + 1));
-            list.tableValues.push_back(ScriptInteger(id));
+            list.tableValues.push_back(std::move(item));
         }
         if (end == std::string::npos) {
             break;
@@ -2625,9 +2748,7 @@ bool Answer(State& state, int64_t token, const std::vector<ScriptValue>& raw, st
     std::vector<ScriptValue> args = raw;
     for (size_t i = 0; i < state.awaitDecoders.size(); ++i) {
         if (state.awaitDecoders[i].first == token) {
-            if (state.awaitDecoders[i].second == kDecodeIdList) {
-                args = DecodeIdList(raw);
-            }
+            args = DecodeNativeList(state.awaitDecoders[i].second, raw);
             state.awaitDecoders.erase(state.awaitDecoders.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }
