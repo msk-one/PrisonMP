@@ -36,6 +36,7 @@
 #include "ui_overlay.h"
 #include "lab_control.h"
 #include "nui_bridge.h"
+#include "game_orders.h"
 #include "game_research.h"
 #include "game_view.h"
 #include "game_watch.h"
@@ -1797,6 +1798,7 @@ BOOL WINAPI SwapBuffersHook(HDC deviceContext) {
     prisonmp::game_lua::OnFrame();
     prisonmp::game_view::OnFrame();
     prisonmp::game_watch::OnFrame(LocalIsAuthority() && prisonmp::game_mods::MapLoaded());
+    prisonmp::game_orders::OnFrame(LocalIsAuthority() && prisonmp::game_mods::MapLoaded());
     // Layers, back to front: HTML pages, native panels, chat. A page that
     // has focus comes in front of the panels (they do not take the mouse
     // while it has it), so an open page is never covered by them.
@@ -1933,6 +1935,10 @@ bool InstallHooks() {
     prisonmp::game_view::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)), &ModLog);
     prisonmp::game_research::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                      reinterpret_cast<uint8_t*>(g_addresses["ResearchAdvance"]), &ModLog);
+    prisonmp::game_orders::Install(reinterpret_cast<uint8_t*>(g_addresses["EmergencyChange"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["LockdownToggle"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["PrisonerCalmDown"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["IsStaffType"]), &ModLog);
     prisonmp::game_lua::SetLocalActorSource([]() -> uint16_t { return g_runtime.Identity().actorId; });
     prisonmp::game_lua::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                 reinterpret_cast<uint8_t*>(g_addresses["ScriptSystemInit"]),

@@ -114,6 +114,10 @@ ANSWERS = {
     "getResearch": "List research items, their progress and prerequisites.",
     "completeResearch": "Permanently finish an item and its prerequisites. Lists the names just finished.",
     "completeAllResearch": "Permanently finish all research. Lists the names just finished.",
+    "findObjectsAt": "List the objects near a point as {id, type, person}, nearest first.",
+    "setTimeOfDay": "Run the clock ahead to the next time it shows this hour and minute.",
+    "setLockdown": "Start a lockdown in every sector, or end it.",
+    "calmRiot": "Make every rioting prisoner give up. Gets how many did.",
 }
 
 TYPES = {

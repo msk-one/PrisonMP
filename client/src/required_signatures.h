@@ -73,6 +73,11 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "ScriptSystemInit",
     // Direct call: finishes a research item for prisonmp.completeResearch.
     "ResearchAdvance",
+    // Direct calls: an admin's orders (lockdown, riot, objects at a place).
+    "EmergencyChange",
+    "LockdownToggle",
+    "PrisonerCalmDown",
+    "IsStaffType",
     // Late joiners: a typeless world object survives the snapshot load.
     "ReadNewObject",
     "PlainWorldObjectCreate",

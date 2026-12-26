@@ -831,7 +831,7 @@ int ApiSimulatorEval(lua_State* lua) {
 // functions take any table that carries the slot and the id in the two
 // fields they read. Nothing is kept on the simulator between chunks, so an
 // id works on whichever game simulates, for any object in the world.
-enum NativeDecode : int { kDecodeNone = 0, kDecodeIdList = 1, kDecodeResearch = 2, kDecodeNames = 3 };
+enum NativeDecode : int { kDecodeNone = 0, kDecodeIdList = 1, kDecodeResearch = 2, kDecodeNames = 3, kDecodeObjects = 4 };
 
 constexpr char kNativePrelude[] =
     "local function uid(o) return type(o) == 'table' and o.Id and o.Id.u or nil end "
@@ -859,6 +859,11 @@ constexpr char kResearchPrelude[] =
     "finish(r.required, depth + 1) if r.progress >= 1 then return end "
     "if complete(i) ~= 1 then error('the game did not complete ' .. r.name, 0) end "
     "r.progress = 1 finished[#finished + 1] = r.name end ";
+
+// The function of the simulating game's PrisonMP table a chunk is about.
+constexpr char kOrderPrelude[] =
+    "local function order(name) return PrisonMP[name] or "
+    "error('the simulating game needs a newer PrisonMP', 0) end ";
 
 bool ValidWord(std::string_view text, bool dots) noexcept {
     if (text.empty() || text.size() > kMaxNativeWordBytes) {
@@ -1116,6 +1121,74 @@ int ApiSetMoney(lua_State* lua) {
         return luaL_error(lua, "setMoney: out of memory");
     }
     return SendNative(lua, *state, 2, kDecodeNone, "setMoney");
+}
+
+bool FormatOrder(State& state, const char* format, ...) noexcept {
+    va_list args;
+    va_start(args, format);
+    const bool ok = FormatChunk(state, kOrderPrelude, format, args);
+    va_end(args);
+    return ok;
+}
+
+int ApiSetTimeOfDay(lua_State* lua) {
+    State* state = StateOf(lua);
+    const lua_Integer hour = luaL_checkinteger(lua, 1);
+    const lua_Integer minute = luaL_checkinteger(lua, 2);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+        return luaL_error(lua, "setTimeOfDay: hour must be 0 to 23 and minute 0 to 59");
+    }
+    if (!FormatOrder(*state,
+                     "if order('RunClockTo')(%d) ~= 1 then error('the game is paused', 0) end return true",
+                     static_cast<int>(hour * 60 + minute))) {
+        return luaL_error(lua, "setTimeOfDay: out of memory");
+    }
+    return SendNative(lua, *state, 3, kDecodeNone, "setTimeOfDay");
+}
+
+int ApiSetLockdown(lua_State* lua) {
+    State* state = StateOf(lua);
+    luaL_checktype(lua, 1, LUA_TBOOLEAN);
+    const bool on = lua_toboolean(lua, 1) != 0;
+    if (!FormatOrder(*state,
+                     "if order('SetLockdown')(%d) ~= 1 then error('the game did not change the lockdown', 0) end "
+                     "return true",
+                     on ? 1 : 0)) {
+        return luaL_error(lua, "setLockdown: out of memory");
+    }
+    return SendNative(lua, *state, 2, kDecodeNone, "setLockdown");
+}
+
+int ApiCalmRiot(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatOrder(*state,
+                     "local calmed = order('CalmRiot')() "
+                     "if calmed < 0 then error('the simulating game cannot calm a riot', 0) end return calmed")) {
+        return luaL_error(lua, "calmRiot: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "calmRiot");
+}
+
+int ApiFindObjectsAt(lua_State* lua) {
+    State* state = StateOf(lua);
+    const double x = CheckCoordinate(lua, 1, "findObjectsAt");
+    const double y = CheckCoordinate(lua, 2, "findObjectsAt");
+    const lua_Number radius = luaL_checknumber(lua, 3);
+    if (!std::isfinite(radius) || radius <= 0 || radius > kMaxNativeNearRadius) {
+        return luaL_error(lua, "findObjectsAt: radius must be above 0 and at most %d",
+                          static_cast<int>(kMaxNativeNearRadius));
+    }
+    if (!FormatNative(*state,
+                      "local near = PrisonMP.ObjectsNear "
+                      "if not near then error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local out = {} for id, person in near(%.17g, %.17g, %.17g):gmatch('(%%d+) (%%d)') do "
+                      "local o = find(tonumber(id)) local kind = o and Object.GetProperty(o, 'Type') "
+                      "if kind then out[#out + 1] = id .. ' ' .. person .. ' ' .. tostring(kind) end end "
+                      "return table.concat(out, ',')",
+                      x, y, static_cast<double>(radius))) {
+        return luaL_error(lua, "findObjectsAt: out of memory");
+    }
+    return SendNative(lua, *state, 4, kDecodeObjects, "findObjectsAt");
 }
 
 int ApiGetResearch(lua_State* lua) {
@@ -2287,6 +2360,10 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.getResearch", ApiGetResearch},
     {"prisonmp.completeResearch", ApiCompleteResearch},
     {"prisonmp.completeAllResearch", ApiCompleteAllResearch},
+    {"prisonmp.findObjectsAt", ApiFindObjectsAt},
+    {"prisonmp.setTimeOfDay", ApiSetTimeOfDay},
+    {"prisonmp.setLockdown", ApiSetLockdown},
+    {"prisonmp.calmRiot", ApiCalmRiot},
     {"prisonmp.getCamera", ApiGetCamera},
     {"prisonmp.getCursor", ApiGetCursor},
     {"prisonmp.setCamera", ApiSetCamera},
@@ -2722,7 +2799,25 @@ bool DecodeResearchItem(const std::string& text, ScriptValue& out) {
     return true;
 }
 
+// "ID PERSON TYPE" to a table.
+bool DecodeObject(const std::string& text, ScriptValue& out) {
+    std::istringstream in(text);
+    int64_t id = 0;
+    int person = 0;
+    std::string type;
+    if (!(in >> id >> person >> type) || id <= 0) {
+        return false;
+    }
+    out.type = ScriptValueType::Table;
+    out.tableKeys = {ScriptString("id"), ScriptString("type"), ScriptString("person")};
+    out.tableValues = {ScriptInteger(id), ScriptString(type), ScriptBool(person != 0)};
+    return true;
+}
+
 bool DecodeNativeItem(int decode, const std::string& text, ScriptValue& out) {
+    if (decode == kDecodeObjects) {
+        return DecodeObject(text, out);
+    }
     if (decode == kDecodeResearch) {
         return DecodeResearchItem(text, out);
     }

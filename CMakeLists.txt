@@ -170,7 +170,7 @@ if(WIN32)
 
     add_library(prisonmp_game_proxy SHARED client/src/game_proxy.cpp client/src/chat_overlay.cpp client/src/game_mods.cpp
         client/src/game_lua.cpp client/src/gl_layer.cpp client/src/ui_overlay.cpp client/src/lab_control.cpp
-        client/src/game_view.cpp client/src/game_watch.cpp client/src/game_research.cpp client/src/nui_bridge.cpp)
+        client/src/game_view.cpp client/src/game_watch.cpp client/src/game_research.cpp client/src/game_orders.cpp client/src/nui_bridge.cpp)
     target_compile_definitions(prisonmp_game_proxy PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_include_directories(prisonmp_game_proxy PRIVATE "${enet_SOURCE_DIR}/include")
     target_link_libraries(prisonmp_game_proxy PRIVATE prisonmp_shared prisonmp_client_options prisonmp_game_session prisonmp_resources prisonmp_zlib enet minhook bcrypt opengl32 shell32 ole32)

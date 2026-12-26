@@ -332,6 +332,32 @@ function prisonmp.completeResearch(name, answer) end
 ---@return boolean, ...
 function prisonmp.completeAllResearch(answer) end
 
+---Server. List the objects near a point as {id, type, person}, nearest first. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param x number
+---@param y number
+---@param radius number
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.findObjectsAt(x, y, radius, answer) end
+
+---Server. Run the clock ahead to the next time it shows this hour and minute. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param hour integer
+---@param minute integer
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.setTimeOfDay(hour, minute, answer) end
+
+---Server. Start a lockdown in every sector, or end it. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param on boolean
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.setLockdown(on, answer) end
+
+---Server. Make every rioting prisoner give up. Gets how many did. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.calmRiot(answer) end
+
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string
 ---@param fn function

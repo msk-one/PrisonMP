@@ -152,6 +152,15 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // count is read at +0x21, the item list at +0x34, ResearchUnlocked is
     // called at +0xA1.
     {"ResearchAdvance", 0x6ED4A0u, "85 D2 0F 88 ? ? ? ? 57 48 81 EC 90 00 00 00 48 C7 44 24 30 FE FF FF FF 48 89 9C 24 A0 00 00 00 3B 15 ? ? ? ? 0F 8D ? ? ? ? 48 63 DA 48 C1 E3 07 48 03 1D ? ? ? ? F3 0F 10 5B 70 F3 0F 10 0D ? ? ? ? 0F 2F D9 0F 83 ? ? ? ? 66 0F 6E 43 58"},
+    // What an admin's orders call on the simulating game (game_orders.cpp):
+    // EmergencyChange (unused, type, sector, on) changes the emergency table
+    // and acts on it, LockdownToggle (world) is the lockdown of a prison
+    // without sectors, PrisonerCalmDown (prisoner) ends a misconduct, and
+    // IsStaffType (type) tells staff from everything else.
+    {"EmergencyChange", 0x1F7230u, "48 89 5C 24 20 57 48 83 EC 20 48 8B 05 ? ? ? ? 33 FF 48 89 6C 24 30 48 89 74 24 38 4C 89 74 24 40 4C 63 F2 49 6B F6 0E 49 63 C8 48 03 88 98 01 00 00 44 88 8C 31 C8 44 00 00 45 85 C0 75 79"},
+    {"LockdownToggle", 0x7C77E0u, "40 56 48 83 EC 20 48 8B 05 ? ? ? ? 48 8B F1 48 8B 88 78 0F 00 00 48 8B 01 FF 50 38 84 C0 0F 84 ? ? ? ? 80 BE 12 46 00 00 00 74 14 48 8B CE C6 86 12 46 00 00 00 48 83 C4 20 5E E9 ? ? ? ? C6 86 12 46 00 00 01 4C 8B 0D ? ? ? ?"},
+    {"PrisonerCalmDown", 0x6AED00u, "48 89 5C 24 10 57 48 83 EC 30 83 B9 2C 0A 00 00 00 48 8B D9 74 0A C7 81 2C 0A 00 00 00 00 00 00 48 C7 81 24 0A 00 00 FF FF FF FF 83 B9 F8 02 00 00 00 74 3B 48 8B 05 ? ? ? ?"},
+    {"IsStaffType", 0x7DD8E0u, "44 8B 0D ? ? ? ? 85 C9 78 1B 41 3B C9 7D 16 4C 8B 05 ? ? ? ? 48 63 C1 48 69 C0 98 01 00 00"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,
     // Directory constructor at +0x3E, string free at +0xAC, the world save

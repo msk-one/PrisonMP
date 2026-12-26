@@ -142,18 +142,24 @@ runs from the game's chat.
 `/help` lists the commands a player may use, the resources' and the
 server's, so a player without rights sees none of these.
 
-The sample resource `admin_tools` adds two more. Turn it on with
+The sample resource `admin_tools` adds more. Turn it on with
 `resources=admin_tools`:
 
 ```
 /money, /money AMOUNT, /money +AMOUNT, /money -AMOUNT
 /research, /research NAME, /research all
+/spawn TYPE           an object under your mouse, such as /spawn Bed
+/remove               the object under your mouse, never a person
+/goto PLAYER          look where that player looks
+/lockdown on|off
+/calm                 every rioting prisoner gives up
+/time HH, /time HH:MM run the clock ahead to that time
 ```
 
-They need `command.money` and `command.research`, which
-`add_ace group.admin command allow` covers too. The game of the player who
+Each needs its own `command.<name>`, such as `command.money`, and
+`add_ace group.admin command allow` covers them all. The game of the player who
 runs the prison does the work, so that player needs a PrisonMP release that
-has it: `/research` says so when it is too old.
+has it: the command says so when it is too old.
 
 ## The web panel
 

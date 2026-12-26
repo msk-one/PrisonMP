@@ -106,7 +106,7 @@ the `command.speed` permission.
   folder, not a sample. [Try it locally](resource-guide.md).
 - `resources=a,b` turns on resources from `resource_root` (the package's
   `resources` folder). The package includes samples: `hello`,
-  `admin_tools` (`/money` and `/research` for admins), `quiet_shift`
+  `admin_tools` (chat commands for admins), `quiet_shift`
   (co-op), `warden_duel` (two teams), `warden_tablet` (an HTML tablet;
   players who use the zip need the NUI download) and `world_rules`.
   Writing your own: [resource-guide.md](resource-guide.md).
