@@ -2593,7 +2593,9 @@ prisonmp::game_menu::Actions ServerMenuActions() {
             std::lock_guard<std::mutex> guard(g_chatLock);
             players = g_chat.Players();
         }
-        const bool connected = g_enetAccepted.load() && g_standaloneForwardingReady.load();
+        // The link alone can be back while the session is not.
+        const bool connected = g_enetAccepted.load() && g_adapter &&
+                               g_adapter->Phase() == prisonmp::SessionPhase::Joined;
         std::lock_guard<std::mutex> guard(g_menuLock);
         return g_menu.View(players, g_runtime.Identity().actorId, connected, prisonmp::CurrentTimeMs());
     };

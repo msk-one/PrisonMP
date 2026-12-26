@@ -297,6 +297,11 @@ PRISONMP_TEST(server_menu_wiring) {
     Check(build != std::string::npos && plain < own && own < filter && filter != std::string::npos);
     Check(proxy.find("if (!own) {\n                g_resourceHost.OnStateChange(change);") != std::string::npos);
     Check(proxy.find("nui::SetHidden(folderOpen)") != std::string::npos);
+    // A kicked game whose link came back is not on the server.
+    const size_t actions = proxy.find("game_menu::Actions ServerMenuActions() {");
+    const size_t connected = proxy.find("const bool connected = ", actions);
+    Check(actions != std::string::npos && connected != std::string::npos &&
+          proxy.substr(connected, 200).find("g_adapter->Phase() == prisonmp::SessionPhase::Joined;") != std::string::npos);
     Check(proxy.find("UiOverlay::SetHidden(folderOpen)") != std::string::npos);
     Check(proxy.find("g_runtime.StandaloneSessionEnabled() && g_serverWorldLoaded.load()") != std::string::npos);
 }
