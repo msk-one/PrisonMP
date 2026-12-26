@@ -390,3 +390,74 @@ PRISONMP_TEST(world_store_brings_a_failed_checkpoint_back) {
     std::filesystem::remove(previous);
     std::filesystem::remove(path);
 }
+
+namespace {
+
+int32_t WorldMode(const prisonmp::Directory& root, const char* key) {
+    const prisonmp::DirectoryData* value = root.FindData(key);
+    return value && value->type == prisonmp::DirectoryType::Int ? value->intValue : -1;
+}
+
+int32_t WorldSwitch(const prisonmp::Directory& root, const char* key) {
+    const prisonmp::DirectoryData* value = root.FindData(key);
+    return value && value->type == prisonmp::DirectoryType::Bool ? (value->boolValue ? 1 : 0) : -1;
+}
+
+} // namespace
+
+PRISONMP_TEST(world_store_sets_only_the_world_options_server_conf_names) {
+    const std::string save = std::string("EnabledGangs         false  \r\nStaffNeeds           true  \r\n") + kTinySave;
+    const std::filesystem::path path = TempWorld("prisonmp_test_options_world.prison", save.c_str());
+    prisonmp::ServerConfig config;
+    config.worldPath = path.string();
+    const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
+    std::filesystem::path previous = checkpoint;
+    previous += ".prev";
+    std::filesystem::remove(checkpoint);
+    std::filesystem::remove(previous);
+    prisonmp::ServerWorld world;
+    std::string error;
+
+    // Nothing set: the world as it was saved.
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    Check(WorldSwitch(SnapshotRoot(world), "StaffNeeds") == 1 && WorldMode(SnapshotRoot(world), "GangsMode") == -1);
+    Check(WorldSwitch(SnapshotRoot(world), "EnabledGangs") == 0);
+
+    // The older name of a set option goes, because the game reads it last.
+    config.worldOptions.gangs = true;
+    config.worldOptions.staffNeeds = false;
+    config.worldOptions.weather = true;
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    prisonmp::Directory served = SnapshotRoot(world);
+    Check(WorldMode(served, "GangsMode") == 1 && served.FindData("EnabledGangs") == nullptr);
+    Check(WorldSwitch(served, "StaffNeeds") == 0);
+    Check(WorldMode(served, "WeatherMode") == 1 && WorldSwitch(served, "EnabledTemperature") == 1);
+    Check(served.FindData("EscapePlans") == nullptr && served.FindData("UnlimitedFunds") == nullptr);
+    Check(prisonmp::DescribeWorldOptions(served) ==
+          "gangs=1 staff-needs=0 escape-plans=0 events=0 continuous-intake=0 fog-of-war=0 weather=1 unlimited-funds=0");
+
+    // They hold for a checkpoint too, which then loads unchanged.
+    prisonmp::ServerWorld live;
+    Check(prisonmp::WorldFromStockBlock(world.snapshot.block, 0, live, error));
+    Check(prisonmp::SaveCheckpoint(live, checkpoint, error));
+    prisonmp::ServerWorld again;
+    Check(prisonmp::LoadServerWorld(config, again, error));
+    Check(again.source == "checkpoint" && again.snapshot.sha256 == world.snapshot.sha256);
+    config.worldOptions.gangs = false;
+    Check(prisonmp::LoadServerWorld(config, again, error));
+    Check(again.source == "checkpoint" && WorldMode(SnapshotRoot(again), "GangsMode") == 0);
+
+    // On keeps a mode the world already has.
+    std::filesystem::remove(checkpoint);
+    const std::string enhanced = std::string("GangsMode            3  \r\n") + kTinySave;
+    const std::filesystem::path other = TempWorld("prisonmp_test_options_mode.prison", enhanced.c_str());
+    config.worldPath = other.string();
+    config.worldOptions = {};
+    config.worldOptions.gangs = true;
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    Check(prisonmp::LoadServerWorld(config, again, error));
+    Check(WorldMode(SnapshotRoot(again), "GangsMode") == 3);
+    std::filesystem::remove(previous);
+    std::filesystem::remove(other);
+    std::filesystem::remove(path);
+}

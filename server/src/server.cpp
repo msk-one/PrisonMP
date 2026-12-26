@@ -3840,6 +3840,7 @@ void Server::LogWorld() {
          world_.stats.directories, world_.stats.data, world_.snapshot.uncompressedBytes,
          world_.snapshot.block.size(), world_.snapshot.chunks.size(), world_.snapshot.sha256.c_str(),
          world_.contentMask, command_.config.failureConditions ? "world" : "off");
+    Logf("event=world-options %s", DescribeWorldOptions(world_.root).c_str());
 }
 
 void Server::SaveWorld(const std::string& path) {

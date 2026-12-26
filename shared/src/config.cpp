@@ -93,6 +93,31 @@ const LimitKey* FindLimitKey(std::string_view key) {
     return nullptr;
 }
 
+struct WorldOptionKey {
+    std::string_view key;
+    std::optional<bool> WorldOptions::* option;
+};
+
+const WorldOptionKey kWorldOptionKeys[] = {
+    {"gangs", &WorldOptions::gangs},
+    {"staff_needs", &WorldOptions::staffNeeds},
+    {"escape_plans", &WorldOptions::escapePlans},
+    {"events", &WorldOptions::events},
+    {"continuous_intake", &WorldOptions::continuousIntake},
+    {"fog_of_war", &WorldOptions::fogOfWar},
+    {"weather", &WorldOptions::weather},
+    {"unlimited_funds", &WorldOptions::unlimitedFunds},
+};
+
+const WorldOptionKey* FindWorldOptionKey(std::string_view key) {
+    for (const WorldOptionKey& option : kWorldOptionKeys) {
+        if (option.key == key) {
+            return &option;
+        }
+    }
+    return nullptr;
+}
+
 // Decimal, or 0x followed by hex digits, in 0-32767.
 bool ParseContentMask(std::string_view value, uint32_t& out) {
     int base = 10;
@@ -355,6 +380,12 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.failureConditions = value == "1";
+        } else if (const WorldOptionKey* option = FindWorldOptionKey(key)) {
+            if (value != "0" && value != "1") {
+                error = LinePrefix(lineNumber) + std::string(key) + " must be 0 or 1";
+                return false;
+            }
+            config.worldOptions.*(option->option) = value == "1";
         } else if (key == "resource_root") {
             config.resourceRoot = std::string(value);
         } else if (key == "resource_data") {
