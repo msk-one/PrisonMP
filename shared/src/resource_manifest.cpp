@@ -415,8 +415,8 @@ bool LoadOne(const fs::path& root, const ServerConfig& config, const std::string
     if (const auto speed = package.config.find(kSpeedConfigKey);
         speedPolicy && speed != package.config.end() &&
         (speed->second.type != ScriptValueType::Integer ||
-         (speed->second.integerValue != 1 && speed->second.integerValue != 2))) {
-        error = prefix + "configuration '" + name + ".speed' must be 1 or 2";
+         speed->second.integerValue == 0 || !IsRoomSpeed(speed->second.integerValue))) {
+        error = prefix + "configuration '" + name + ".speed' must be 1, 2 or " + std::to_string(kFastestSpeed);
         return false;
     }
 

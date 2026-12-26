@@ -1042,9 +1042,12 @@ void ScenarioOpSurvivesARestart() {
     ExpectOutput(hostOut, "event=server-menu bag=0 key=prisonmp:menu.message value=Mind the east yard", 5000, "host");
     ExpectOutput(hostOut, "event=server-menu bag=0 key=prisonmp:menu.name value=", 5000, "host");
     Check(prisonmp::test::ReadTextFile(hostOut).find("key=prisonmp:menu.admin") == std::string::npos);
+    // The game hears of the right it got, and lost, without a rejoin.
     SendLine(server, "op Warden");
+    ExpectServerLog(server, "event=speed-status-sent actor=1 speed=1 may-change=1", 5000);
     ExpectOutput(hostOut, "event=server-menu bag=1 key=prisonmp:menu.admin value=yes", 5000, "host");
     SendLine(server, "deop Warden");
+    ExpectServerLog(server, "event=op-revoked identifier=license:", 5000);
     ExpectOutput(hostOut, "event=server-menu bag=1 key=prisonmp:menu.admin value=none", 5000, "host");
     Check(second("nobody", "/op Nobody Here").find("text=Nobody here is called Nobody Here.") != std::string::npos);
     Check(second("denied", "/kick 1").find("text=You are not allowed to use /kick.") != std::string::npos);
@@ -1055,6 +1058,8 @@ void ScenarioOpSurvivesARestart() {
     host.Terminate();
     Check(server.output.find("event=op-granted identifier=license:") != std::string::npos);
     Check(server.output.find("name=Second Player (player ") != std::string::npos);
+    Check(server.output.find("event=speed-status-sent actor=1 speed=1 may-change=0", server.output.find("event=op-revoked ")) !=
+          std::string::npos);
 
     std::filesystem::remove(server.logPath);
     LaunchServer(server, {});

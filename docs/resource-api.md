@@ -83,7 +83,8 @@ unit test, so a function missing here fails the build's tests. Start with
 | `prisonmp.worldInfo(key)` | `source`, `sha256`, `bytes`, `directories`, `contentMask`, `checkpoints` |
 | `prisonmp.worldValue(path)`, `prisonmp.worldCount(path)` | read the last checkpoint by dotted path, such as `Finance.Balance` |
 | `prisonmp.checkpoint()` | ask for a fresh checkpoint; `checkpoint_saved` follows. Needs `world.checkpoint` |
-| `prisonmp.setGameSpeed(speed)` | needs `game.speed` |
+| `prisonmp.setGameSpeed(speed)` | 0 (paused), 1, 2 or 3, for everyone; the speed buttons and the line under the clock follow. False when it could not be set, such as 0 or 3 with a 0.2.0 game in the room. Needs `game.speed` |
+| `prisonmp.getGameSpeed()` | the room's speed: 0 (paused), 1, 2 or 3 |
 
 ### Permissions and player administration
 
