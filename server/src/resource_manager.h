@@ -99,6 +99,9 @@ public:
     // A chat or console command without its '/' ("name args"); actor 0 is
     // the operator console. True when a running resource registered it.
     bool OnCommand(uint16_t actor, const std::string& line);
+    // The commands of every running resource. A name two of them registered
+    // is listed once, for the one that runs it.
+    std::vector<CommandInfo> Commands() const;
     // Every key of every bag, for a game that just became ready.
     std::vector<StateBagChange> StateSnapshot() const;
     // Every key of every object bag, as prisonmp:objectState events.

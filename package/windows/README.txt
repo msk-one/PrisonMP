@@ -52,7 +52,7 @@ Host (runs the server and the world)
 7. Admins, kicks and bans: the server console takes players, kick N,
    ban N, unban and bans. To make someone an admin, copy their license:
    identifier from players into server.conf as shown in
-   docs\server-admin.md. That admin can then type /op and a player's name
+   docs\server-admin.md. That admin can then type /op and a player's number
    in the game's chat to make others admins. Keep server.identity,
    bans.txt and ops.txt with your backups.
 8. The admin panel: while the server runs, double-click admin-panel.bat.

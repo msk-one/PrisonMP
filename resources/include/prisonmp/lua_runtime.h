@@ -39,6 +39,14 @@ constexpr size_t kMaxLuaAwaits = 64;
 constexpr size_t kMaxLuaCommands = 32;
 constexpr size_t kMaxLuaCommandNameBytes = 32;
 constexpr size_t kMaxLuaCommandArgs = 32;
+constexpr size_t kMaxLuaCommandDescriptionBytes = 120;
+// A command as /help lists it.
+struct CommandInfo {
+    std::string name;
+    std::string description;
+    // Only for players allowed command.<name>.
+    bool restricted = false;
+};
 // Server world natives (prisonmp.spawnObject and friends).
 constexpr size_t kMaxNativeWordBytes = 64;
 constexpr double kMaxNativeCoordinate = 1024;
@@ -151,6 +159,8 @@ public:
     // raw) on the server, where source 0 is the operator console, and
     // (args, raw) on a client. A failure closes the VM like a failed Call.
     bool RunCommand(const std::string& line, int32_t source, bool& handled, std::string& error);
+    // What it registered, in that order.
+    std::vector<CommandInfo> Commands() const;
     // Client: a page's fetch to a callback this resource registered with
     // registerNuiCallback; the handler gets (data, cb), and cb(result)
     // answers request id through control "nuiReply". handled is false when

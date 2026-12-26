@@ -9,4 +9,4 @@ local function greet(actor)
 end
 
 prisonmp.on('player_ready', greet)
-prisonmp.registerCommand('hi_starter', greet)
+prisonmp.registerCommand('hi_starter', greet, false, 'say hello')
