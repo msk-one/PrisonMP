@@ -50,6 +50,11 @@ PrisonMP finds the game, checks it is the supported build, installs itself
 into it and starts the game straight into the session. Uninstalling it in the
 Windows settings restores the stock files and your own mods.
 
+Press **Enter** to chat. While typing, scroll over the messages or use
+Page Up and Page Down to read back through the last 50 lines. Home shows
+the oldest line and End returns to the latest. Drag across text and press
+Ctrl+C to copy it. Enter sends your message and Esc cancels it.
+
 Players and server need releases that play together. When they do not,
 PrisonMP names both and offers the download page. To update, run the new
 installer over the old version.

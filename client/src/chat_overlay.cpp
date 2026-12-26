@@ -17,6 +17,7 @@ namespace prisonmp {
 namespace {
 
 constexpr UINT kRedrawMessage = WM_APP + 1;
+constexpr UINT kCopyMessage = WM_APP + 2;
 constexpr UINT_PTR kTimerId = 1;
 constexpr COLORREF kKeyColor = RGB(255, 0, 255);
 constexpr COLORREF kPanelColor = RGB(18, 20, 24);
@@ -25,6 +26,45 @@ constexpr COLORREF kNoticeColor = RGB(170, 176, 186);
 constexpr COLORREF kServerColor = RGB(255, 196, 64);
 constexpr COLORREF kSpeakerColors[] = {RGB(110, 190, 255), RGB(255, 140, 120), RGB(130, 220, 140), RGB(230, 170, 255),
                                        RGB(255, 215, 110), RGB(120, 225, 220), RGB(255, 160, 200), RGB(200, 200, 120)};
+
+struct TextRow {
+    size_t start;
+    int top;
+    std::vector<int> widths;
+};
+
+struct HistoryPanel {
+    RECT bounds{};
+    std::wstring text;
+    std::vector<TextRow> rows;
+    size_t anchor = 0;
+    size_t caret = 0;
+    bool dragging = false;
+
+    size_t Hit(POINT point) const {
+        const TextRow* row = &rows.front();
+        for (const auto& next : rows) {
+            if (point.y < next.top) {
+                break;
+            }
+            row = &next;
+        }
+        const int x = point.x - bounds.left;
+        int left = 0;
+        size_t index = row->start;
+        for (int right : row->widths) {
+            if (x < (left + right) / 2) {
+                break;
+            }
+            ++index;
+            left = right;
+        }
+        if (index > 0 && index < text.size() && IS_LOW_SURROGATE(text[index])) {
+            --index;
+        }
+        return index;
+    }
+};
 
 struct OverlayState {
     ChatModel* model = nullptr;
@@ -35,6 +75,8 @@ struct OverlayState {
     HWND window = nullptr;
     HWND game = nullptr;
     HHOOK hook = nullptr;
+    HHOOK mouse = nullptr;
+    HistoryPanel history;
     HFONT font = nullptr;
     int fontHeight = 0;
     bool capsLock = false;
@@ -165,10 +207,24 @@ struct DrawLine {
     COLORREF speakerColor = kTextColor;
     COLORREF textColor = kTextColor;
     bool input = false;
+    std::vector<TextRow> rows;
 };
+
+LRESULT CALLBACK ChatMouse(int code, WPARAM message, LPARAM param);
+
+void TrackHistory(bool open) {
+    if (open && !g_state.mouse) {
+        g_state.mouse = SetWindowsHookExW(WH_MOUSE_LL, ChatMouse, GetModuleHandleW(nullptr), 0);
+    } else if (!open && g_state.mouse) {
+        UnhookWindowsHookEx(g_state.mouse);
+        g_state.mouse = nullptr;
+        g_state.history = {};
+    }
+}
 
 void Redraw(bool force) {
     if (!GameFocused()) {
+        TrackHistory(false);
         std::lock_guard<std::mutex> guard(*g_state.lock);
         g_state.model->CancelInput();
         Hide();
@@ -200,13 +256,15 @@ void Redraw(bool force) {
         }
         if (g_state.model->InputOpen()) {
             DrawLine input;
-            input.speaker = L"> ";
+            const auto offset = g_state.model->ScrollOffset();
+            input.speaker = offset ? L"[" + std::to_wstring(offset) + L" newer] > " : L"> ";
             input.speakerColor = kServerColor;
             input.text = Widen(g_state.model->Input()) + L"_";
             input.input = true;
             lines.push_back(std::move(input));
         }
     }
+    TrackHistory(!lines.empty() && lines.back().input && !g_paused.load());
     if (lines.empty()) {
         Hide();
         return;
@@ -243,14 +301,38 @@ void Redraw(bool force) {
     HGDIOBJ oldFont = SelectObject(memory, g_state.font);
     std::vector<int> heights;
     int total = 0;
-    for (const DrawLine& line : lines) {
-        RECT measure = {0, 0, textWidth, 0};
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(memory, &metrics);
+    const int rowHeight = metrics.tmHeight;
+    for (DrawLine& line : lines) {
         const std::wstring whole = line.speaker + line.text;
-        DrawTextW(memory, whole.c_str(), static_cast<int>(whole.size()), &measure,
-                  DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
-        const int height = (measure.bottom - measure.top) + padding;
+        for (size_t start = 0; start < whole.size();) {
+            TextRow row{start, 0, std::vector<int>(whole.size() - start)};
+            int fit = 0;
+            SIZE size{};
+            GetTextExtentExPointW(memory, whole.data() + start, static_cast<int>(row.widths.size()),
+                                  textWidth, &fit, row.widths.data(), &size);
+            size_t end = start + static_cast<size_t>(std::max(1, fit));
+            if (end < whole.size()) {
+                const auto space = whole.rfind(L' ', end - 1);
+                if (space != std::wstring::npos && space > start) {
+                    end = space + 1;
+                }
+                if (IS_LOW_SURROGATE(whole[end])) {
+                    end = end == start + 1 ? end + 1 : end - 1;
+                }
+            }
+            row.widths.resize(end - start);
+            line.rows.push_back(std::move(row));
+            start = end;
+        }
+        const int height = rowHeight * static_cast<int>(line.rows.size()) + padding;
         heights.push_back(height);
         total += height + 2;
+    }
+    size_t first = 0;
+    while (first + 1 < lines.size() && total > ChatBottom(clientHeight) - fontHeight) {
+        total -= heights[first++] + 2;
     }
     const int height = total;
     BITMAPINFO info{};
@@ -276,27 +358,55 @@ void Redraw(bool force) {
     HBRUSH panel = CreateSolidBrush(kPanelColor);
     SetBkMode(memory, TRANSPARENT);
     int y = 0;
-    for (size_t i = 0; i < lines.size(); ++i) {
+    auto& history = g_state.history;
+    std::wstring content;
+    for (size_t i = first; i < lines.size() && !lines[i].input; ++i) {
+        if (!content.empty()) {
+            content += L"\r\n";
+        }
+        content += lines[i].speaker + lines[i].text;
+    }
+    if (history.text != content) {
+        history.text = std::move(content);
+        history.anchor = history.caret = 0;
+    }
+    history.rows.clear();
+    const int panelTop = std::max(fontHeight, ChatBottom(clientHeight) - height);
+    history.bounds = {fontHeight + padding, panelTop, fontHeight + width - padding, panelTop};
+    size_t base = 0;
+    for (size_t i = first; i < lines.size(); ++i) {
         const DrawLine& line = lines[i];
         RECT box = {0, y, width, y + heights[i]};
         FillRect(memory, &box, panel);
-        RECT text = {padding, y + padding / 2, width - padding, y + heights[i]};
-        // The whole line wraps as one paragraph; the speaker at its start is
-        // then repainted in its own colour over a fresh patch of panel.
         const std::wstring whole = line.speaker + line.text;
-        SetTextColor(memory, line.textColor);
-        DrawTextW(memory, whole.c_str(), static_cast<int>(whole.size()), &text,
-                  DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
-        if (!line.speaker.empty()) {
-            SIZE speaker{};
-            GetTextExtentPoint32W(memory, line.speaker.c_str(), static_cast<int>(line.speaker.size()), &speaker);
-            RECT cover = {text.left, text.top, text.left + speaker.cx, text.top + speaker.cy};
-            FillRect(memory, &cover, panel);
-            SetTextColor(memory, line.speakerColor);
-            DrawTextW(memory, line.speaker.c_str(), static_cast<int>(line.speaker.size()), &text,
-                      DT_SINGLELINE | DT_NOPREFIX);
+        int top = y + padding / 2;
+        for (const auto& row : line.rows) {
+            const auto start = base + row.start;
+            const auto count = row.widths.size();
+            const auto x = [&](size_t offset) { return padding + (offset ? row.widths[offset - 1] : 0); };
+            if (!line.input) {
+                history.rows.push_back({start, panelTop + top, row.widths});
+                const auto left = std::max(start, std::min(history.anchor, history.caret));
+                const auto right = std::min(start + count, std::max(history.anchor, history.caret));
+                if (left < right) {
+                    RECT highlight{x(left - start), top, x(right - start), top + rowHeight};
+                    FillRect(memory, &highlight, GetSysColorBrush(COLOR_HIGHLIGHT));
+                }
+            }
+            const size_t prefix = row.start < line.speaker.size() ? std::min(count, line.speaker.size() - row.start) : 0;
+            if (prefix) {
+                SetTextColor(memory, line.speakerColor);
+                TextOutW(memory, padding, top, whole.data() + row.start, static_cast<int>(prefix));
+            }
+            SetTextColor(memory, line.textColor);
+            TextOutW(memory, x(prefix), top, whole.data() + row.start + prefix, static_cast<int>(count - prefix));
+            top += rowHeight;
         }
+        base += whole.size() + 2;
         y += heights[i] + 2;
+        if (!line.input) {
+            history.bounds.bottom = panelTop + y;
+        }
     }
     DeleteObject(panel);
     GdiFlush();
@@ -378,6 +488,59 @@ std::string KeyText(const KBDLLHOOKSTRUCT& key) {
     return Narrow(buffer, count);
 }
 
+LRESULT CALLBACK ChatMouse(int code, WPARAM message, LPARAM param) {
+    auto& history = g_state.history;
+    if (code != HC_ACTION || g_paused.load() || !GameFocused() || history.rows.empty()) {
+        return CallNextHookEx(nullptr, code, message, param);
+    }
+    const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(param);
+    POINT point = mouse.pt;
+    ScreenToClient(g_state.game, &point);
+    const bool over = PtInRect(&history.bounds, point) != FALSE;
+    if (message == WM_MOUSEWHEEL && over) {
+        std::lock_guard<std::mutex> guard(*g_state.lock);
+        g_state.model->Scroll(GET_WHEEL_DELTA_WPARAM(mouse.mouseData) > 0 ? 1 : -1);
+    } else if (message == WM_LBUTTONDOWN && over) {
+        history.dragging = true;
+        history.anchor = history.caret = history.Hit(point);
+    } else if (history.dragging && (message == WM_MOUSEMOVE || message == WM_LBUTTONUP)) {
+        history.caret = history.Hit(point);
+        history.dragging = message != WM_LBUTTONUP;
+    } else {
+        return CallNextHookEx(nullptr, code, message, param);
+    }
+    PostMessageW(g_state.window, kRedrawMessage, 0, 0);
+    if (message == WM_MOUSEMOVE) {
+        return CallNextHookEx(nullptr, code, message, param);
+    }
+    return 1;
+}
+
+void CopyHistory() {
+    const auto& history = g_state.history;
+    const auto first = std::min(history.anchor, history.caret);
+    const auto last = std::max(history.anchor, history.caret);
+    if (first == last || !OpenClipboard(g_state.window)) {
+        return;
+    }
+    const auto text = history.text.substr(first, last - first);
+    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL block = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (block) {
+        if (void* buffer = GlobalLock(block)) {
+            std::memcpy(buffer, text.c_str(), bytes);
+            GlobalUnlock(block);
+            if (EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, block)) {
+                block = nullptr;
+            }
+        }
+        if (block) {
+            GlobalFree(block);
+        }
+    }
+    CloseClipboard();
+}
+
 LRESULT CALLBACK KeyboardHook(int code, WPARAM message, LPARAM param) {
     if (code != HC_ACTION || g_paused.load() || !GameFocused()) {
         return CallNextHookEx(nullptr, code, message, param);
@@ -413,6 +576,14 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM message, LPARAM param) {
                     model.CancelInput();
                 } else if (key.vkCode == VK_BACK) {
                     model.Backspace();
+                } else if (key.vkCode == VK_PRIOR || key.vkCode == VK_NEXT) {
+                    model.Scroll(key.vkCode == VK_PRIOR ? 1 : -1);
+                } else if (key.vkCode == VK_HOME || key.vkCode == VK_END) {
+                    constexpr int jump = static_cast<int>(kChatHistoryLines);
+                    model.Scroll(key.vkCode == VK_HOME ? jump : -jump);
+                } else if (key.vkCode == 'C' && (GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
+                           !(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+                    PostMessageW(g_state.window, kCopyMessage, 0, 0);
                 } else {
                     model.Type(KeyText(key));
                 }
@@ -438,6 +609,9 @@ void DrawPanelGl(int clientWidth, int clientHeight) {
 
 LRESULT CALLBACK OverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case kCopyMessage:
+        CopyHistory();
+        return 0;
     case WM_TIMER:
         Redraw(false);
         return 0;
@@ -476,6 +650,7 @@ DWORD WINAPI OverlayThread(void*) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    TrackHistory(false);
     if (g_state.hook) {
         UnhookWindowsHookEx(g_state.hook);
         g_state.hook = nullptr;
