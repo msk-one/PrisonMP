@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- What is left of a fire that firemen put out, and gang graffiti, now come only from the game that runs the prison. Other games no longer add their own, which could put them out of step and end in a synchronisation error.
+
 ## 0.2.1
 
 Players:
@@ -36,9 +41,6 @@ Resource authors:
   guide shows how to try a command without the game and preview an HTML page.
 - The console, admin panel and chat now explain that restarting a resource
   uses the code loaded at server startup. Restart the server to pick up edits.
-
-Players:
-- Firemen who put out a fire no longer disconnect other players with a synchronisation error. Neither does gang graffiti.
 
 ## 0.2.0
 
