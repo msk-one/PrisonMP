@@ -402,8 +402,9 @@ private:
     bool SetServerSpeed(int32_t speed, const std::string& by, const std::string& name, std::string& error);
     bool Unban(const std::string& identifier);
     // Makes a player an admin, or takes that back. target: a player number, an
-    // exact name or a license. byActor is 0 for the console. Fills done for
-    // whoever typed it and tells the player.
+    // exact name or a license. Players pick their names, so granting by name
+    // only answers who that is and which number to use. byActor is 0 for the
+    // console. Fills done for whoever typed it and tells the player.
     bool SetOp(const std::string& target, bool grant, uint16_t byActor, const std::string& byName, std::string& done,
                std::string& error);
     void StartAdminWeb();

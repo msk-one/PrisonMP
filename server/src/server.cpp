@@ -4308,6 +4308,7 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
     std::string license = byLicense ? target : std::string();
     std::string name = target;
     size_t matches = 0;
+    uint16_t number = 0;
     for (const auto& [id, client] : clients_) {
         const SessionRecord* record = SessionFor(client);
         if (!record || record->state == SessionState::Disconnected || client.rejected) {
@@ -4326,7 +4327,9 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
                       : byNumber ? record->actorId == target[0] - '0' : client.displayName == target) {
             ++matches;
             license = own;
-            name = client.displayName + " (player " + std::to_string(record->actorId) + ")";
+            number = record->actorId;
+            name = client.displayName + " (player " + std::to_string(number) +
+                   (own.empty() ? "" : ", license ending " + own.substr(own.size() - 6)) + ")";
         }
     }
     if (!byLicense && matches != 1) {
@@ -4347,6 +4350,11 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
         }
         if (!access_.GroupAllowsAnything(kAdminGroup)) {
             error = "group.admin may do nothing yet. Add this line to server.conf: add_ace group.admin command allow";
+            return false;
+        }
+        if (!byLicense && !byNumber) {
+            error = name + ": anyone can pick that name. If you are sure who it is, use " +
+                    (byActor == 0 ? "op " : "/op ") + std::to_string(number) + ".";
             return false;
         }
     } else {
