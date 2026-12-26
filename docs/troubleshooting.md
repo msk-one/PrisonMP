@@ -96,6 +96,18 @@ then on the game joins that server every time it starts, until you run
   its menu and tries again and again. The reason shows at the lower left.
   [Update PrisonMP](#this-server-runs-prisonmp--you-have-prisonmp-).
 
+## The bottom of the game's interface is cut off
+
+This is the game's own, with or without PrisonMP, and depends on two of your
+settings. Try borderless first, in the game's graphics options:
+
+- **Windowed at the full size of your screen.** The title bar takes space the
+  game still draws for, so the toolbar loses the top of its buttons and the
+  ends of long names. Borderless looks the same without the title bar and cuts
+  none of that. Fullscreen or a smaller window works too.
+- **Windows display scaling of 150% or more.** The second line of "Walls &
+  Doors" and "Quick Build" does not fit, in fullscreen too. At 125% it does.
+
 ## "The server did not answer"
 
 The server is off, or something between you and it blocks UDP.

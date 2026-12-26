@@ -1037,6 +1037,11 @@ void ScenarioOpSurvivesARestart() {
     std::filesystem::path hostOut;
     prisonmp::test::ChildProcess host = startHost("host-1", hostOut);
     ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    // The game hears of the right it got, and lost, without a rejoin.
+    SendLine(server, "op Warden");
+    ExpectServerLog(server, "event=speed-status-sent actor=1 speed=1 may-change=1", 5000);
+    SendLine(server, "deop Warden");
+    ExpectServerLog(server, "event=op-revoked identifier=license:", 5000);
     Check(second("nobody", "/op Nobody Here").find("text=Nobody here is called Nobody Here.") != std::string::npos);
     Check(second("denied", "/kick 1").find("text=You are not allowed to use /kick.") != std::string::npos);
     Check(second("promotes", "/op Second Player").find("text=Second Player made you an admin.") != std::string::npos);
@@ -1046,6 +1051,8 @@ void ScenarioOpSurvivesARestart() {
     host.Terminate();
     Check(server.output.find("event=op-granted identifier=license:") != std::string::npos);
     Check(server.output.find("name=Second Player (player ") != std::string::npos);
+    Check(server.output.find("event=speed-status-sent actor=1 speed=1 may-change=0", server.output.find("event=op-revoked ")) !=
+          std::string::npos);
 
     std::filesystem::remove(server.logPath);
     LaunchServer(server, {});

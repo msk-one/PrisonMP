@@ -378,9 +378,14 @@ PRISONMP_TEST(console_parses_admin_commands) {
     Check(prisonmp::ParseOperatorCommand("speed 2", command, error));
     Check(command.kind == OperatorCommandKind::Speed && command.speed == 2);
     Check(prisonmp::ParseOperatorCommand(" speed 1 ", command, error) && command.speed == 1);
-    Check(!prisonmp::ParseOperatorCommand("speed 3", command, error));
+    for (const int32_t speed : prisonmp::kRoomSpeeds) {
+        Check(prisonmp::ParseOperatorCommand("speed " + std::to_string(speed), command, error) && command.speed == speed);
+    }
+    Check(!prisonmp::ParseOperatorCommand("speed 9", command, error) && error == "speed needs 0 (paused), 1, 2 or " +
+                                                                                     std::to_string(prisonmp::kFastestSpeed));
     Check(!prisonmp::ParseOperatorCommand("speed", command, error));
-    Check(!prisonmp::ParseOperatorCommand("speed 0", command, error));
+    Check(!prisonmp::ParseOperatorCommand("speed 10", command, error));
+    Check(!prisonmp::ParseOperatorCommand("speed -1", command, error));
 }
 
 PRISONMP_TEST(launcher_passes_the_steam_id_to_the_game) {

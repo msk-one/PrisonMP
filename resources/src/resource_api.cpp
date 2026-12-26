@@ -11,6 +11,7 @@ const std::vector<ResourceFunctionSpec>& ResourceFunctionRegistry() {
         {"prisonmp.getConfig", ResourceSide::Server, "key: string", ""},
         {"prisonmp.emit", ResourceSide::Server, "event: string, value: boolean|integer|string", ""},
         {"prisonmp.setGameSpeed", ResourceSide::Server, "speed: integer", "game.speed"},
+        {"prisonmp.getGameSpeed", ResourceSide::Server, "", ""},
         {"prisonmp.triggerClient", ResourceSide::Server, "event: string, target: integer, ...: value", ""},
         {"prisonmp.trigger", ResourceSide::Server, "event: string, ...: value", ""},
         {"prisonmp.setGlobalState", ResourceSide::Server, "key: string, value: value", ""},

@@ -27,6 +27,7 @@
 #include <vector>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 
 #include <enet/enet.h>
 #include "chat_model.h"
@@ -45,6 +46,7 @@
 #include "game_runtime.h"
 #include "game_session.h"
 #include "game_snapshot.h"
+#include "speed_strip.h"
 #include "prisonmp/stock_rpc_policy.h"
 #include "required_signatures.h"
 #include "prisonmp/game_signatures.h"
@@ -567,6 +569,9 @@ constexpr std::array<SpeedControlSite, 4> kSpeedControlSites{{
     {"ResumeKeyAuthorityCheck", 0x14},
 }};
 std::array<uintptr_t, kSpeedControlSites.size()> g_speedControlReturns{};
+// Where the drawing of an idle speed button asks the same check whether the
+// button may light up under the mouse.
+uintptr_t g_buttonLightReturn = 0;
 
 using DebugLogFn = void(__cdecl*)(const char*, ...);
 using RpcStringConstructorFn = void*(__fastcall*)(void*, int, void*, std::function<void(int, std::string)>*);
@@ -804,10 +809,17 @@ void __fastcall GameSpeedCallbackHook(void* unused1, void* unused2, int32_t spee
 // Game speed is fixed by the server in a PrisonMP session: 1x unless the
 // server (or a server resource with game.speed) sets another speed.
 std::atomic<int32_t> g_serverSpeed = 1;
-uint64_t g_lastSpeedCorrectionMs = 0;
+prisonmp::SpeedKeeper g_speedKeeper;
+
+// A server's world is loaded: from the end of its load to the next map close.
+std::atomic<bool> g_serverWorldLoaded{false};
+// From the server's acceptance to the end of the session or the player leaving
+// it. g_standaloneForwardingReady stays set after a leave, because the player's
+// own prison needs the full simulation.
+std::atomic<bool> g_inRoom{false};
 
 bool SpeedControlsLocked() {
-    return g_runtime.StandaloneSessionEnabled() && g_standaloneForwardingReady.load();
+    return g_runtime.StandaloneSessionEnabled() && g_inRoom.load();
 }
 
 // On the authority the stock speed buttons and keys write the world's speed
@@ -820,10 +832,17 @@ ManagerIsAuthorityFn g_managerIsAuthority = nullptr;
 
 bool __fastcall ManagerIsAuthorityHook(void* self) {
     const bool authority = g_managerIsAuthority(self);
-    if (!authority || !SpeedControlsLocked()) {
+    if (!SpeedControlsLocked()) {
         return authority;
     }
     const auto caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+    if (caller == g_buttonLightReturn) {
+        // Only drawn for a player who may press it.
+        return true;
+    }
+    if (!authority) {
+        return false;
+    }
     for (size_t site = 0; site < g_speedControlReturns.size(); ++site) {
         if (caller == g_speedControlReturns[site]) {
             Postf("event=speed-control-blocked site=%s", kSpeedControlSites[site].name);
@@ -834,38 +853,160 @@ bool __fastcall ManagerIsAuthorityHook(void* self) {
 }
 
 // The clock window's speed and pause buttons are named "Speed_N" (N is the
-// speed, 0 pauses). In a PrisonMP session they are removed right after the
-// window is built, the same way the build drops its own debug Speed_5 and
-// Speed_10, so there is nothing to click. The keys stay, inert through the
-// authority hook above.
+// speed, 0 pauses). In a PrisonMP session their strip shows what SpeedStrip
+// says: the buttons, which send /speed, for a player the server allows that,
+// or a line of text. Outside a session they are the game's own. The keys stay
+// inert through the authority hook. The game's third button is its 5x and the
+// one after it 10x. In a session the third is kFastestSpeed, which its name
+// has to say, because the game lights the button whose name is the current
+// speed, and the last is gone.
+prisonmp::SpeedStrip g_speedStrip;
+std::mutex g_speedStripLock;
+
+// A game std::string.
 struct GameSmallString {
     char text[16];
     uint64_t size;
     uint64_t capacity;
 };
 static_assert(sizeof(GameSmallString) == 32);
-constexpr int kHighestSpeedButton = 10;
-using ClockWindowCreateFn = void(__fastcall*)(void*);
-using WindowRemoveButtonFn = bool(__fastcall*)(void*, const GameSmallString*);
-ClockWindowCreateFn g_clockWindowCreate = nullptr;
-WindowRemoveButtonFn g_windowRemoveButton = nullptr;
 
-void __fastcall ClockWindowCreateHook(void* window) {
-    g_clockWindowCreate(window);
-    if (!g_runtime.StandaloneSessionEnabled() || !g_windowRemoveButton) {
+std::string_view GameStringView(const void* string) {
+    const auto* game = static_cast<const GameSmallString*>(string);
+    const char* text = game->text;
+    if (game->capacity >= sizeof(game->text)) {
+        std::memcpy(&text, game->text, sizeof(text));
+    }
+    return std::string_view(text, static_cast<size_t>(game->size));
+}
+
+struct ClockButton {
+    unsigned char head[0x18];
+    float x;
+    float y;
+    float width;
+    float height;
+    unsigned char caption[0x48];
+    GameSmallString name;
+};
+static_assert(offsetof(ClockButton, name) == 0x70);
+struct ClockButtonDraw {
+    ClockButton* button;
+    float x;
+    float y;
+};
+struct ClockButtonInput {
+    int32_t kind;
+    int32_t mouseButton;
+    unsigned char rest[0x58];
+    ClockButton* button;
+};
+static_assert(offsetof(ClockButtonInput, button) == 0x60);
+constexpr int32_t kClickInput = 3;
+constexpr size_t kWindowWidthOffset = 0x14;
+constexpr uintptr_t kButtonLightAuthorityReturn = 0xFE;
+constexpr uintptr_t kWindowEventCall = 0x25;
+static_assert(sizeof(std::u32string) == 32);
+
+using ClockButtonRenderFn = void(__fastcall*)(void*, ClockButtonDraw*);
+using ClockButtonEventFn = void(__fastcall*)(void*, ClockButtonInput*);
+using DrawCentredTextFn = void(__fastcall*)(void*, float, float, const uint8_t*, float, const std::u32string*);
+ClockButtonRenderFn g_clockButtonRender = nullptr;
+ClockButtonEventFn g_clockButtonEvent = nullptr;
+ClockButtonEventFn g_windowButtonEvent = nullptr;
+DrawCentredTextFn g_drawCentredText = nullptr;
+
+void QueueChatLine(std::string text);
+
+constexpr int kStockFastestButton = 5;
+static_assert(prisonmp::kFastestSpeed > 2 && prisonmp::kFastestSpeed < 10);
+
+// The N of a "Speed_N" button, or -1.
+int SpeedOfButton(const ClockButton* button) {
+    constexpr std::string_view kPrefix = "Speed_";
+    const std::string_view name = button ? GameStringView(&button->name) : std::string_view();
+    if (name.size() <= kPrefix.size() || name.substr(0, kPrefix.size()) != kPrefix) {
+        return -1;
+    }
+    return std::atoi(std::string(name.substr(kPrefix.size())).c_str());
+}
+
+// Gives the third button the speed it stands for; returns the button's speed.
+int NameThirdButton(ClockButton* button, int speed, bool inSession) {
+    if (speed != kStockFastestButton && speed != prisonmp::kFastestSpeed) {
+        return speed;
+    }
+    const int wanted = inSession ? prisonmp::kFastestSpeed : kStockFastestButton;
+    button->name.text[button->name.size - 1] = static_cast<char>('0' + wanted);
+    return wanted;
+}
+
+prisonmp::SpeedStripView SpeedStripNow() {
+    int32_t speed = 0;
+    ReadStockGameSpeed(&speed);
+    std::lock_guard<std::mutex> guard(g_speedStripLock);
+    g_speedStrip.OnGameSpeed(speed);
+    return g_speedStrip.View(SpeedControlsLocked(), g_serverWorldLoaded.load());
+}
+
+void __fastcall ClockButtonRenderHook(void* window, ClockButtonDraw* draw) {
+    int speed = SpeedOfButton(draw->button);
+    if (speed < 0) {
+        g_clockButtonRender(window, draw);
         return;
     }
-    int removed = 0;
-    for (int speed = 0; speed <= kHighestSpeedButton; ++speed) {
-        GameSmallString name{};
-        const int length = std::snprintf(name.text, sizeof(name.text), "Speed_%d", speed);
-        name.size = static_cast<uint64_t>(length);
-        name.capacity = sizeof(name.text) - 1;
-        if (g_windowRemoveButton(window, &name)) {
-            ++removed;
-        }
+    const prisonmp::SpeedStripView view = SpeedStripNow();
+    speed = NameThirdButton(draw->button, speed, view.mode != prisonmp::SpeedStripMode::Game);
+    static prisonmp::SpeedStripMode shown = prisonmp::SpeedStripMode::Game;
+    if (view.mode != shown) {
+        shown = view.mode;
+        Postf("event=speed-strip mode=%s", shown == prisonmp::SpeedStripMode::Controls ? "controls"
+                                           : shown == prisonmp::SpeedStripMode::Status ? "status"
+                                                                                       : "game");
     }
-    Postf("event=speed-buttons-removed count=%d", removed);
+    if (view.mode == prisonmp::SpeedStripMode::Game ||
+        (view.mode == prisonmp::SpeedStripMode::Controls && prisonmp::IsRoomSpeed(speed))) {
+        g_clockButtonRender(window, draw);
+        return;
+    }
+    if (view.mode == prisonmp::SpeedStripMode::Status && speed == 1) {
+        const float windowWidth = *reinterpret_cast<const float*>(static_cast<const char*>(window) + kWindowWidthOffset);
+        const float height = draw->button->height * 0.7f;
+        const std::u32string text(view.text.begin(), view.text.end());
+        constexpr uint8_t kWhite[4] = {255, 255, 255, 255};
+        g_drawCentredText(nullptr, draw->x - draw->button->x + windowWidth * 0.5f,
+                          draw->y + (draw->button->height - height) * 0.5f, kWhite, height, &text);
+    }
+}
+
+void __fastcall ClockButtonEventHook(void* window, ClockButtonInput* input) {
+    int speed = SpeedOfButton(input->button);
+    if (speed < 0) {
+        g_clockButtonEvent(window, input);
+        return;
+    }
+    const prisonmp::SpeedStripMode mode = SpeedStripNow().mode;
+    speed = NameThirdButton(input->button, speed, mode != prisonmp::SpeedStripMode::Game);
+    if (mode == prisonmp::SpeedStripMode::Game) {
+        g_clockButtonEvent(window, input);
+        return;
+    }
+    if (mode != prisonmp::SpeedStripMode::Controls || !prisonmp::IsRoomSpeed(speed)) {
+        return;
+    }
+    g_windowButtonEvent(window, input);
+    if (input->kind != kClickInput || input->mouseButton != 0) {
+        return;
+    }
+    std::optional<std::string> command;
+    {
+        std::lock_guard<std::mutex> guard(g_speedStripLock);
+        command = g_speedStrip.Press(speed, SpeedControlsLocked(), prisonmp::CurrentTimeMs());
+    }
+    Postf("event=speed-button-pressed speed=%d sent=%d", speed, command ? 1 : 0);
+    if (command) {
+        QueueChatLine(std::move(*command));
+    }
 }
 
 // The game's autosave timer writes the loaded prison over the player's own
@@ -875,7 +1016,6 @@ void __fastcall ClockWindowCreateHook(void* window) {
 // timer is told no, and it starts over as it does after a save.
 using CanAutosaveFn = bool(__fastcall*)(void*);
 CanAutosaveFn g_canAutosave = nullptr;
-std::atomic<bool> g_serverWorldLoaded{false};
 
 void HoldAutosave(bool hold) {
     if (g_serverWorldLoaded.exchange(hold) != hold) {
@@ -901,15 +1041,6 @@ MainMenuBuildFn g_mainMenuBuild = nullptr;
 constexpr size_t kMainMenuEntries = 0xC0;
 constexpr size_t kMainMenuEntryCount = 0xCC;
 constexpr std::string_view kOnlineMenuEntries[] = {"StartOnlineGame", "JoinOnlineGame", "MultiplayerOptions"};
-
-std::string_view GameStringView(const void* string) {
-    const auto* game = static_cast<const GameSmallString*>(string);
-    const char* text = game->text;
-    if (game->capacity >= sizeof(game->text)) {
-        std::memcpy(&text, game->text, sizeof(text));
-    }
-    return std::string_view(text, static_cast<size_t>(game->size));
-}
 
 void* __fastcall MainMenuBuildHook(void* menu) {
     void* result = g_mainMenuBuild(menu);
@@ -976,6 +1107,12 @@ WorldUpdateFn g_worldClientUpdate = nullptr;
 std::atomic<bool> g_worldSimulateHeldLogged = false;
 
 void __fastcall WorldSimulateHook(void* world, float dt) {
+    if (SpeedControlsLocked() && g_serverSpeed.load() == 0) {
+        // The game itself lifts a pause in places, such as after an event's
+        // call. A paused room does not move until EnforceServerSpeed has put
+        // the speed back.
+        return;
+    }
     if (!g_runtime.StandaloneSessionEnabled() || g_standaloneForwardingReady.load() || !g_worldClientUpdate) {
         g_worldSimulateHeldLogged = false;
         g_worldSimulate(world, dt);
@@ -1545,6 +1682,8 @@ void __fastcall LeaveHook(void* self, bool a, bool b) {
         }
     }
     prisonmp::game_mods::OnWorldLeft();
+    // The room's speed, or its pause, is not the next prison's.
+    g_inRoom = false;
     g_stockActorId = 0;
     g_stockRole = static_cast<uint8_t>(prisonmp::StockRole::Unknown);
 }
@@ -1878,7 +2017,8 @@ bool InstallHooks() {
     ok &= CreateNamedHook("ManagerConstructor", &ManagerConstructorHook, &g_managerConstructor);
     ok &= CreateNamedHook("SynchronisationError", &SynchronisationErrorHook, &g_synchronisationError);
     ok &= CreateNamedHook("ManagerIsAuthority", &ManagerIsAuthorityHook, &g_managerIsAuthority);
-    ok &= CreateNamedHook("ClockWindowCreate", &ClockWindowCreateHook, &g_clockWindowCreate);
+    ok &= CreateNamedHook("ClockButtonRender", &ClockButtonRenderHook, &g_clockButtonRender);
+    ok &= CreateNamedHook("ClockButtonEvent", &ClockButtonEventHook, &g_clockButtonEvent);
     ok &= CreateNamedHook("MainMenuBuild", &MainMenuBuildHook, &g_mainMenuBuild);
     ok &= CreateNamedHook("ReadNewObject", &ReadNewObjectHook, &g_readNewObject);
     ok &= CreateNamedHook("WorldSimulate", &WorldSimulateHook, &g_worldSimulate);
@@ -1892,7 +2032,14 @@ bool InstallHooks() {
             ok &= ResolveDirectCall(kSpeedControlSites[site].name, address);
             g_speedControlReturns[site] = address + kSpeedControlSites[site].returnOffset;
         }
-        ok &= ResolveDirectCall("WindowRemoveButton", g_windowRemoveButton);
+        ok &= ResolveDirectCall("ClockButtonRender", g_buttonLightReturn);
+        g_buttonLightReturn += kButtonLightAuthorityReturn;
+        uintptr_t buttonEvent = 0;
+        ok &= ResolveDirectCall("ClockButtonEvent", buttonEvent);
+        if (buttonEvent) {
+            g_windowButtonEvent = reinterpret_cast<ClockButtonEventFn>(RelativeCallTarget(buttonEvent + kWindowEventCall));
+        }
+        ok &= ResolveDirectCall("DrawCentredText", g_drawCentredText);
         uintptr_t updateDispatch = 0;
         ok &= ResolveDirectCall("WorldUpdateDispatch", updateDispatch);
         if (updateDispatch) {
@@ -1959,18 +2106,22 @@ bool g_resourceReadySent = false;
 // An authorized server speed control takes the same stock paths the
 // snapshot resume uses: RPC96 through the wrong-thread dispatch queue on the
 // host (the authority), the joiner-speed control on the game thread otherwise.
-void ApplyServerResourceSpeed(int32_t speed) {
-    g_serverSpeed = speed;
+void ApplySpeedHere(int32_t speed) {
+    g_speedKeeper.OnChange(prisonmp::CurrentTimeMs());
     if (LocalIsAuthority()) {
         SubmitStockGameSpeed(speed);
-        Postf("event=resource-speed-submitted value=%d role=host", speed);
         return;
     }
     prisonmp::ControlMessage apply;
     apply.kind = prisonmp::ControlKind::ApplyJoinerSpeed;
     apply.speed = speed;
     SubmitControlMessage(apply);
-    Postf("event=resource-speed-submitted value=%d role=joiner", speed);
+}
+
+void ApplyServerResourceSpeed(int32_t speed) {
+    g_serverSpeed = speed;
+    ApplySpeedHere(speed);
+    Postf("event=resource-speed-submitted value=%d role=%s", speed, LocalIsAuthority() ? "host" : "joiner");
 }
 
 // Client entry points of the verified set, run on this ENet worker thread.
@@ -2242,11 +2393,12 @@ void DriveStandaloneSession(ENetPeer* server) {
 // Sends snapshot controls the game-thread driver emitted (host Paused, joiner
 // Loaded, host Resumed) and the joiner's post-resume SessionReady with the
 // bound transfer id. Wire order rules from DriveStandaloneSession apply.
-// Any other path that changes the authority's speed (none known besides the
-// blocked controls) is put back to the server's speed, at most once a
-// second, and never while a snapshot transfer owns the speed.
+// Any other path that changes this game's speed is put back to the server's
+// speed when SpeedKeeper says so, and never while a snapshot transfer owns the
+// speed. The game has a few: it ends its own pauses and slows down for some
+// events.
 void EnforceServerSpeed() {
-    if (!SpeedControlsLocked() || !LocalIsAuthority() || !g_snapshotDriver) {
+    if (!SpeedControlsLocked() || !(LocalIsAuthority() || g_serverWorldLoaded.load()) || !g_snapshotDriver) {
         return;
     }
     const auto state = g_snapshotDriver->State();
@@ -2260,13 +2412,11 @@ void EnforceServerSpeed() {
         return;
     }
     const int32_t expected = g_serverSpeed.load();
-    const uint64_t now = prisonmp::CurrentTimeMs();
-    if (observed == expected || now - g_lastSpeedCorrectionMs < 1000) {
+    if (!g_speedKeeper.Due(LocalIsAuthority(), observed, expected, prisonmp::CurrentTimeMs())) {
         return;
     }
-    g_lastSpeedCorrectionMs = now;
     Postf("event=speed-corrected observed=%d expected=%d", observed, expected);
-    SubmitStockGameSpeed(expected);
+    ApplySpeedHere(expected);
 }
 
 void DriveSnapshotTransfer(ENetPeer* server) {
@@ -2290,12 +2440,17 @@ void DriveSnapshotTransfer(ENetPeer* server) {
                 prisonmp::ControlMessage apply;
                 apply.kind = prisonmp::ControlKind::ApplyJoinerSpeed;
                 apply.speed = event.speed;
+                g_serverSpeed = event.speed;
+                g_speedKeeper.OnChange(prisonmp::CurrentTimeMs());
                 SubmitControlMessage(apply);
                 Postf("event=joiner-speed-requested value=%d tid=%lu", event.speed,
                       GetCurrentThreadId());
                 continue;
             }
-            SubmitStockGameSpeed(event.speed);
+            // A restored speed is the server's: what was read at the pause can
+            // be older than a change that was on its way.
+            SubmitStockGameSpeed(event.speed == 0 ? 0 : g_serverSpeed.load());
+            g_speedKeeper.OnChange(prisonmp::CurrentTimeMs());
             if (event.speed == 0) {
                 prisonmp::ControlMessage confirm;
                 confirm.kind = prisonmp::ControlKind::ConfirmSpeed;
@@ -2776,8 +2931,19 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 Postf("event=chat-overlay-started ok=%d", started ? 1 : 0);
             }
             g_chatOverlay.Invalidate();
+            {
+                std::lock_guard<std::mutex> guard(g_speedStripLock);
+                g_speedStrip.OnPlayers(presence.players.size());
+            }
             Postf("event=presence-received change=%u actor=%u players=%zu", static_cast<unsigned>(presence.change),
                   presence.actorId, presence.players.size());
+        }
+    } else if (type == prisonmp::MessageType::SpeedStatus) {
+        prisonmp::SpeedStatus status;
+        if (prisonmp::DecodeSpeedStatus(event.packet->data, event.packet->dataLength, status)) {
+            std::lock_guard<std::mutex> guard(g_speedStripLock);
+            g_speedStrip.OnStatus(status);
+            Postf("event=speed-status-received speed=%d may-change=%d", status.speed, status.mayChange ? 1 : 0);
         }
     } else if (type == prisonmp::MessageType::Chat) {
         prisonmp::Chat chat;
@@ -3309,6 +3475,7 @@ void WireAdapterDependencies() {
         g_stockActorId = identity.actorId;
         g_stockRole = static_cast<uint8_t>(role);
         g_standaloneForwardingReady = true;
+        g_inRoom = true;
         Postf("event=standalone-forwarding-bound actor=%u session=%llu tid=%lu", identity.actorId,
               static_cast<unsigned long long>(identity.sessionId), GetCurrentThreadId());
         EnsureJoinerManagerQueues(role);
@@ -3317,8 +3484,13 @@ void WireAdapterDependencies() {
         g_stockActorId = 0;
         g_localAuthority = false;
         g_serverSpeed = 1;
+        {
+            std::lock_guard<std::mutex> guard(g_speedStripLock);
+            g_speedStrip.OnSessionReset();
+        }
         g_stockRole = static_cast<uint8_t>(prisonmp::StockRole::Unknown);
         g_standaloneForwardingReady = false;
+        g_inRoom = false;
         if (g_serviceGuard.RequestReset()) {
             RunManagerReset("immediate");
         } else {
