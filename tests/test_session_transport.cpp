@@ -1055,8 +1055,8 @@ void ScenarioOpSurvivesARestart() {
     Check(answered.find("event=op-granted") == std::string::npos);
     SendLine(server, "op " + number);
     ExpectServerLog(server, "event=op-granted identifier=license:", 5000);
-    ExpectProcessExit(named, "by-name", namedOut, 30000);
-    RequireContains(prisonmp::test::ReadTextFile(namedOut), "text=The server made you an admin.", "by-name");
+    ExpectOutput(namedOut, "text=The server made you an admin.", 5000, "by-name");
+    ExpectProcessExit(named, "by-name", 30000);
     const std::string file = prisonmp::test::ReadTextFile(server.dir / "ops.txt");
     Check(file.find("license:") != std::string::npos && file.find(" Second Player\n") != std::string::npos);
     StopServer(server);
