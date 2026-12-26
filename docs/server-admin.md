@@ -56,14 +56,18 @@ An admin makes another player an admin in the game's chat, and the console
 does the same without the slash:
 
 ```
-/op 2
 /op Warden Alpha
+/op 2
 /deop Warden Alpha
 ```
 
-- Name the player by number, by exact name (upper and lower case count) or
-  by `license:` identifier. A number is always the player's number. Someone
-  who is not in the room needs the identifier.
+- Players pick their own names, so a name does not prove who someone is.
+  `/op` with a name makes nobody an admin: it answers with the player's number
+  and the end of their `license:` identifier. When you are sure it is them,
+  type `/op` with the number.
+- `deop` takes a number or the exact name (upper and lower case count). Both
+  take a whole `license:` identifier too, which someone who is not in the room
+  needs.
 - `op` puts the player's `license:` identifier in `group.admin`, just as an
   `add_principal` line does. What an admin may do still comes from the
   `add_ace group.admin ...` lines in server.conf, and without one `op`
@@ -173,6 +177,9 @@ sees. A player without the permission gets "You are not allowed to use
 `aces`) and `quit`, `world save` and the ACE lines stay on the console
 and the panel. A resource command with the same name as one of these never
 runs from the game's chat.
+
+`/help` lists the commands a player may use, the resources' and the
+server's, so a player without rights sees none of these.
 
 The sample resource `admin_tools` adds two more. Turn it on with
 `resources=admin_tools`:

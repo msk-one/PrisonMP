@@ -1668,6 +1668,24 @@ void SendConsoleLine(ServerGuard& server, const std::string& line) {
     Check(written == bytes.size());
 }
 
+// Scenario: /help answers the player who typed it with the commands that
+// player may use, and leaves the others out.
+void ScenarioHelpCommand() {
+    ServerGuard server;
+    StartRunningServer(server, "help-command", 8, {},
+                       "sync_check_seconds=0\nadd_ace builtin.everyone command.speed allow\n");
+    std::filesystem::path hostOut;
+    std::vector<std::string> hostArgs = SimHostArgs(12, "host-sim");
+    hostArgs.insert(hostArgs.end(), {"--chat", "/help"});
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", hostArgs, hostOut);
+    ExpectServerLog(server, "event=command actor=1 name=help handled=1", 15000);
+    ExpectProcessExit(host, "host", hostOut, 45000);
+    StopServer(server);
+    RequireContains(server.output, "event=chat-private to=1 text=/speed 0|1|2|3: ", "server");
+    Check(prisonmp::test::CountOccurrences(server.output, "event=chat-private to=1 ") == 1);
+    RequireContains(prisonmp::test::ReadTextFile(hostOut), "event=chat-received actor=0 text=/speed 0|1|2|3: ", "host");
+}
+
 // Scenario: every game that knows SpeedStatus hears the speed and whether its
 // player may change it: when it is ready, when the speed changes and when the
 // permission does. A 0.2.0 game in the same room is never sent one.
@@ -2842,6 +2860,7 @@ const NamedScenario kSnapshotScenarios[] = {
     {"sync-probes-flag-divergence", ScenarioSyncProbesFlagDivergence},
     {"game-speed-is-server-only", ScenarioGameSpeedIsServerOnly},
     {"admin-speed-command", ScenarioAdminSpeedCommand},
+    {"help-command", ScenarioHelpCommand},
     {"speed-status", ScenarioSpeedStatus},
     {"paused-room", ScenarioPausedRoom},
     {"full-room-handover", ScenarioFullRoomHandover},

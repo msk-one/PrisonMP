@@ -571,6 +571,13 @@ PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
     }
     tools.Expect(2, "money", to + "Balance: $100000000");
 
+    // Both commands tell /help what they do, and that they are for admins.
+    const std::vector<prisonmp::CommandInfo> commands = tools.manager->Commands();
+    Check(commands.size() == 2 && commands[0].name == "money" && commands[1].name == "research");
+    for (const prisonmp::CommandInfo& command : commands) {
+        Check(command.restricted && !command.description.empty());
+    }
+
     // Player 1 may not: nothing reaches the game.
     const size_t before = tools.evals.size();
     tools.Type(1, "money 1");

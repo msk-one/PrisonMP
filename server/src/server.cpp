@@ -1,6 +1,7 @@
 #include "server.h"
 
 #include "prisonmp/chat.h"
+#include "prisonmp/command_help.h"
 #include "prisonmp/crypto.h"
 #include "prisonmp/log_time.h"
 #include "prisonmp/resource_api.h"
@@ -3888,6 +3889,7 @@ void Server::LogWorld() {
          world_.stats.directories, world_.stats.data, world_.snapshot.uncompressedBytes,
          world_.snapshot.block.size(), world_.snapshot.chunks.size(), world_.snapshot.sha256.c_str(),
          world_.contentMask, command_.config.failureConditions ? "world" : "off");
+    Logf("event=world-options %s", DescribeWorldOptions(world_.root).c_str());
 }
 
 void Server::SaveWorld(const std::string& path) {
@@ -4461,6 +4463,7 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
     std::string license = byLicense ? target : std::string();
     std::string name = target;
     size_t matches = 0;
+    uint16_t number = 0;
     for (const auto& [id, client] : clients_) {
         const SessionRecord* record = SessionFor(client);
         if (!record || record->state == SessionState::Disconnected || client.rejected) {
@@ -4479,7 +4482,9 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
                       : byNumber ? record->actorId == target[0] - '0' : client.displayName == target) {
             ++matches;
             license = own;
-            name = client.displayName + " (player " + std::to_string(record->actorId) + ")";
+            number = record->actorId;
+            name = client.displayName + " (player " + std::to_string(number) +
+                   (own.empty() ? "" : ", license ending " + own.substr(own.size() - 6)) + ")";
         }
     }
     if (!byLicense && matches != 1) {
@@ -4500,6 +4505,11 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
         }
         if (!access_.GroupAllowsAnything(kAdminGroup)) {
             error = "group.admin may do nothing yet. Add this line to server.conf: add_ace group.admin command allow";
+            return false;
+        }
+        if (!byLicense && !byNumber) {
+            error = name + ": anyone can pick that name. If you are sure who it is, use " +
+                    (byActor == 0 ? "op " : "/op ") + std::to_string(number) + ".";
             return false;
         }
     } else {
@@ -4587,11 +4597,15 @@ bool Server::SetServerSpeed(int32_t speed, const std::string& by, const std::str
 }
 
 bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
-    static const char* const kVerbs[] = {"speed", "say", "kick", "ban", "unban", "checkpoint", "start", "stop", "restart",
-                                          "op", "deop"};
     const std::string verb = line.substr(0, line.find(' '));
-    if (std::find(std::begin(kVerbs), std::end(kVerbs), verb) == std::end(kVerbs)) {
+    const bool help = verb == "help";
+    if (!help && FindBuiltInCommand(verb) == nullptr) {
         return false;
+    }
+    const std::vector<CommandInfo> resourceCommands = help ? resources_.Commands() : std::vector<CommandInfo>();
+    if (std::any_of(resourceCommands.begin(), resourceCommands.end(),
+                    [](const CommandInfo& command) { return command.name == "help"; })) {
+        return false; // The server's own resource answers it.
     }
     std::string name;
     std::vector<std::string> identifiers;
@@ -4601,6 +4615,24 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
             name = client.displayName;
             identifiers = client.identifiers;
         }
+    }
+    if (help) {
+        std::vector<std::string> entries;
+        for (const CommandInfo& command : resourceCommands) {
+            if (FindBuiltInCommand(command.name) == nullptr &&
+                (!command.restricted || access_.IsAllowed(identifiers, "command." + command.name))) {
+                entries.push_back(HelpEntry(command.name, "", command.description));
+            }
+        }
+        for (const BuiltInCommand& command : BuiltInCommands()) {
+            if (access_.IsAllowed(identifiers, std::string("command.") + command.verb)) {
+                entries.push_back(HelpEntry(command.verb, command.arguments, command.description));
+            }
+        }
+        for (const std::string& text : HelpLines(entries, ParseHelpRequest(line))) {
+            SendChatTo(actor, text);
+        }
+        return true;
     }
     if (!access_.IsAllowed(identifiers, "command." + verb)) {
         Logf("event=player-command actor=%u name=%s result=denied", actor, verb.c_str());

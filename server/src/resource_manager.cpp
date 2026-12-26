@@ -438,6 +438,22 @@ bool ResourceManager::OnCommand(uint16_t actor, const std::string& line) {
     return handled;
 }
 
+std::vector<CommandInfo> ResourceManager::Commands() const {
+    std::vector<CommandInfo> out;
+    for (const Instance& instance : instances_) {
+        if (instance.state != ResourceRunState::Running) {
+            continue;
+        }
+        for (CommandInfo& command : instance.runtime.Commands()) {
+            if (std::none_of(out.begin(), out.end(),
+                             [&command](const CommandInfo& other) { return other.name == command.name; })) {
+                out.push_back(std::move(command));
+            }
+        }
+    }
+    return out;
+}
+
 void ResourceManager::Tick() {
     for (size_t i = 0; i < instances_.size(); ++i) {
         if (instances_[i].state != ResourceRunState::Running) {

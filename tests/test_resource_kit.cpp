@@ -506,6 +506,7 @@ PRISONMP_TEST(guide_hello_resource_runs_on_both_sides) {
     Check(host.OnEvent(start, error));
     Check(host.Running("hello"));
     Check(host.KeyBindings().size() == 1 && host.KeyBindings()[0].key == "F9");
+    Check(host.Commands().size() == 1 && host.Commands()[0].name == "wave" && !host.Commands()[0].description.empty());
     Check(host.RunCommand("wave"));
     Check(toServer.size() == 1 && toServer[0].name == "hello:wave");
     prisonmp::ScriptEvent greet;
