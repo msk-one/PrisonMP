@@ -1888,21 +1888,16 @@ PRISONMP_TEST(game_proxy_joiner_directory_queue_wiring) {
 // simulator that sends them and for the games that play them.
 PRISONMP_TEST(game_proxy_shared_sounds_wiring) {
     const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
-    const size_t fnAt = source.find("void EnsureJoinerManagerQueues(");
-    Check(fnAt != std::string::npos);
-    const std::string body = source.substr(fnAt, source.find("
-}
-", fnAt) - fnAt);
+    const auto bodyOf = [&source](const char* start) {
+        const size_t at = source.find(start);
+        Check(at != std::string::npos);
+        return source.substr(at, source.find("\n}\n", at) - at);
+    };
     // After both queues and outside their role checks.
-    Check(body.find("save-queue-started") < body.find("
-    EnsureSharedSounds(manager);"));
-    Check(body.find("
-    EnsureSharedSounds(manager);") != std::string::npos);
-    const size_t startAt = source.find("void EnsureSharedSounds(");
-    Check(startAt != std::string::npos);
-    const std::string start = source.substr(startAt, source.find("
-}
-", startAt) - startAt);
+    const std::string queues = bodyOf("void EnsureJoinerManagerQueues(");
+    const size_t call = queues.find("\n    EnsureSharedSounds(manager);");
+    Check(call != std::string::npos && queues.find("save-queue-started") < call);
+    const std::string start = bodyOf("void EnsureSharedSounds(");
     Check(start.find("kSharedSounds = 0x930") != std::string::npos);
     Check(start.find("kRegistered = 0x28") != std::string::npos);
     Check(start.find("return;") < start.find("\"ManagerStartSharedSounds\""));
