@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # The one place the version lives: logs, the launcher and the admin panel show
 # it, and a release tag has to be "v" plus this version.
-project(PrisonMP VERSION 0.2.0 LANGUAGES C CXX)
+project(PrisonMP VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -114,6 +114,7 @@ add_library(prisonmp_game_session STATIC
     client/src/chat_model.cpp
     client/src/ui_model.cpp
     client/src/connection_notice.cpp
+    client/src/speed_strip.cpp
     client/src/lab_control_file.cpp
 )
 target_include_directories(prisonmp_game_session PUBLIC client/src)
@@ -208,6 +209,7 @@ if(BUILD_TESTING)
         tests/test_player_name.cpp
         tests/test_chat_model.cpp
         tests/test_ui_model.cpp
+        tests/test_speed_strip.cpp
         tests/test_lab_control_file.cpp
         tests/test_launcher_core.cpp
         tests/test_connection_notice.cpp

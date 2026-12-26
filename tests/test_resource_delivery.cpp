@@ -267,7 +267,7 @@ void ScenarioTamperedDeliveryRejected() {
 // the loaded set hash.
 void ScenarioStartupValidationAndContract() {
     Fixture bad;
-    PrepareResources(bad, "resource-bad-config", "3");
+    PrepareResources(bad, "resource-bad-config", "9");
     std::string error;
     Check(bad.server.Start(prisonmp::test::ServerExecutable(), {"--config", bad.configPath.string()},
                            bad.outPath, true, error));
@@ -277,7 +277,8 @@ void ScenarioStartupValidationAndContract() {
     }
     Check(exitCode != 0);
     const std::string output = prisonmp::test::ReadTextFile(bad.outPath);
-    Check(output.find("resource 'world_rules': configuration 'world_rules.speed' must be 1 or 2") !=
+    Check(output.find("resource 'world_rules': configuration 'world_rules.speed' must be 1, 2 or " +
+                      std::to_string(prisonmp::kFastestSpeed)) !=
           std::string::npos);
     Check(prisonmp::test::ReadTextFile(bad.logPath).find("event=server-listen") == std::string::npos);
 

@@ -269,6 +269,8 @@ void GameSnapshotDriver::QueueRestoreIfEligible() {
     speedChangePending_ = false;
     if (restoreDue) {
         QueueSpeedChange(previousSpeed_);
+        // Restoring a paused room is no new pause of ours to undo.
+        speedChangePending_ = false;
     }
 }
 
