@@ -110,6 +110,9 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // (count at +0xCC); an entry starts with its name as a std::string, which
     // the click handler (vtable slot 11, 0x24EDA0) compares. Create (slot 4)
     // lays the entries out from that list later.
+    {"MainMenuCreate", 0x24E9E0u, "48 8B C4 55 57 41 56 48 8D 68 C8 48 81 EC 20 01 00 00 48 C7 45 80 FE FF FF FF 48 89 58 10 48 89 70 18 48 8B F9 45 33 F6 44 89 75 40 48 C7 44 24 38 0F 00 00 00 4C 89 74 24 30 44 88 74 24 20 45 8D 46 12 48 8D 15 ? ? ? ? 48 8D 4C 24 20 E8 ? ? ? ?"},
+    {"MainMenuClick", 0x24EDA0u, "48 8B C4 55 57 41 54 41 56 41 57 48 8D 68 C8 48 81 EC 10 01 00 00 48 C7 45 C0 FE FF FF FF 48 89 58 08 48 89 70 20 48 8B DA 48 8B F9 45 33 E4 44 89 65 48 E8 ? ? ? ? 48 85 DB 0F 84 ? ? ? ? 48 8B 43 60 48 85 C0 0F 84 ? ? ? ? 83 3B 03 0F 85 ? ? ? ? 44 39 63 04"},
+    {"MainMenuDraw", 0x24FA60u, "48 8B C4 55 53 56 57 41 54 41 56 41 57 48 8D A8 F8 FD FF FF 48 81 EC D0 02 00 00 48 C7 45 68 FE FF FF FF 0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98 44 0F 29 48 88 48 8B F2 48 8B F9 45 33 E4 44 89 A5 20 02 00 00 E8 ? ? ? ? 48 85 F6 0F 84 ? ? ? ?"},
     {"MainMenuBuild", 0x24BEE0u, "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 E8 FE FF FF 48 81 EC 18 02 00 00 48 C7 85 C0 00 00 00 FE FF FF FF 4C 8B F9 45 33 ED 44 89 AD 68 01 00 00 44 89 AD 70 01 00 00 41 8B F5 44 89 AD 78 01 00 00 44 89 AD 70 01 00 00 44 89 6D 50 E8"},
     // ReadNewObject (0x7CC150), the save loader's per-object reader (only
     // caller: the object list loader 0x7D3620): resolves "Type" by name (-1

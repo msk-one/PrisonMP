@@ -1,5 +1,6 @@
 #include "prisonmp/config.h"
 #include "prisonmp/protocol.h"
+#include "prisonmp/server_menu.h"
 
 #include <algorithm>
 #include <charconv>
@@ -223,6 +224,18 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.serverName = std::string(value);
+        } else if (key == "server_message") {
+            std::string message(value);
+            for (size_t at = message.find("\\n"); at != std::string::npos; at = message.find("\\n", at + 1)) {
+                message.replace(at, 2, "\n");
+            }
+            if (!message.empty() && !ValidMenuMessage(message)) {
+                error = LinePrefix(lineNumber) + "server_message must be up to " +
+                        std::to_string(kMaxMenuMessageBytes) + " bytes of plain UTF-8 text on up to " +
+                        std::to_string(kMaxMenuMessageLines) + " lines (\\n starts a new one)";
+                return false;
+            }
+            config.serverMessage = std::move(message);
         } else if (key == "listen_host") {
             if (value.empty()) {
                 error = LinePrefix(lineNumber) + "listen_host must not be empty";

@@ -38,8 +38,11 @@ struct ResourceHostActions {
     std::function<bool(const std::string& resource, const std::string& source, const std::string& resultEvent)>
         simulatorEval;
     // Player administration from a resource: "kickPlayer" and "banPlayer"
-    // with {actor, reason}. False when there is no such player.
+    // with {actor, reason}. False when there is no such player. The server
+    // menu: "setMenuName" and "setMenuMessage" with a string or nil.
     std::function<bool(const std::string& resource, const std::string& kind, const ScriptValue& argument)> control;
+    // The resource stopped or failed: what it set outside itself goes.
+    std::function<void(const std::string& resource)> resourceEnded;
 };
 
 // Local events a script raised, delivered after the invocation that raised

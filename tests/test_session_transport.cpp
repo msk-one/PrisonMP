@@ -1016,7 +1016,8 @@ void ScenarioOpSurvivesARestart() {
     {
         std::ofstream config(server.configPath, std::ios::app);
         config << "bans_path=" << (server.dir / "bans.txt").string()
-               << "\nadd_ace group.admin command allow\nadd_ace builtin.everyone command.op allow\n";
+               << "\nadd_ace group.admin command allow\nadd_ace builtin.everyone command.op allow\n"
+               << "server_message=Mind the east yard\n";
     }
     const std::string key = (server.dir / "second.key").string();
     const auto startHost = [&](const std::string& tag, std::filesystem::path& out) {
@@ -1037,6 +1038,14 @@ void ScenarioOpSurvivesARestart() {
     std::filesystem::path hostOut;
     prisonmp::test::ChildProcess host = startHost("host-1", hostOut);
     ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    // The server menu says who is an admin the moment it changes.
+    ExpectOutput(hostOut, "event=server-menu bag=0 key=prisonmp:menu.message value=Mind the east yard", 5000, "host");
+    ExpectOutput(hostOut, "event=server-menu bag=0 key=prisonmp:menu.name value=", 5000, "host");
+    Check(prisonmp::test::ReadTextFile(hostOut).find("key=prisonmp:menu.admin") == std::string::npos);
+    SendLine(server, "op Warden");
+    ExpectOutput(hostOut, "event=server-menu bag=1 key=prisonmp:menu.admin value=yes", 5000, "host");
+    SendLine(server, "deop Warden");
+    ExpectOutput(hostOut, "event=server-menu bag=1 key=prisonmp:menu.admin value=none", 5000, "host");
     Check(second("nobody", "/op Nobody Here").find("text=Nobody here is called Nobody Here.") != std::string::npos);
     Check(second("denied", "/kick 1").find("text=You are not allowed to use /kick.") != std::string::npos);
     Check(second("promotes", "/op Second Player").find("text=Second Player made you an admin.") != std::string::npos);

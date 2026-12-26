@@ -70,7 +70,7 @@ unit test, so a function missing here fails the build's tests. Start with
 
 | Function | Notes |
 |---|---|
-| `prisonmp.setGlobalState(key, value)`, `prisonmp.getGlobalState(key)` | bag 0, synced to every game; nil deletes; keys up to 63 bytes, 256 per bag |
+| `prisonmp.setGlobalState(key, value)`, `prisonmp.getGlobalState(key)` | bag 0, synced to every game; nil deletes; keys up to 63 bytes, 256 per bag; keys starting with `prisonmp:` belong to the server |
 | `prisonmp.setPlayerState(actor, key, value)`, `prisonmp.getPlayerState(actor, key)` | one ready player's bag, cleared when they leave |
 | `prisonmp.setObjectState(object, key, value)`, `prisonmp.getObjectState(object, key)` | per object id, also `Entity(id).state.key`; 4096 objects, 32 keys each |
 
@@ -95,6 +95,19 @@ unit test, so a function missing here fails the build's tests. Start with
 | `prisonmp.banPlayer(actor, reason)` | ban every identifier of a player, then remove them; needs `players.admin` |
 
 Rules live in server.conf; see [server-admin.md](server-admin.md).
+
+### The server menu
+
+The page Escape opens in the game ([hosting.md](hosting.md#the-server-menu)).
+
+| Function | Notes |
+|---|---|
+| `prisonmp.setMenuName(name)` | the name on it, up to 63 bytes on one line. The server list keeps `server_name` |
+| `prisonmp.setMenuMessage(message)` | the owner's message, up to 300 bytes on up to 6 lines |
+
+`nil` brings back the text from server.conf, and so does stopping the
+resource that set it. When two resources set the same one, the last call
+counts. Both are plain text; control characters are an error.
 
 ### Timers, threads and commands
 

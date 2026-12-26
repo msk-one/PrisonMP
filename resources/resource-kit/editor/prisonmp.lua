@@ -157,6 +157,16 @@ function prisonmp.kickPlayer(actor, reason) end
 ---@return boolean
 function prisonmp.banPlayer(actor, reason) end
 
+---Server. Set the name on the server menu. nil brings back the one from server.conf.
+---@param name string?
+---@return boolean
+function prisonmp.setMenuName(name) end
+
+---Server. Set the owner's message on the server menu. nil brings back the one from server.conf.
+---@param message string?
+---@return boolean
+function prisonmp.setMenuMessage(message) end
+
 ---Server. Read source, sha256, bytes, directories, contentMask or checkpoints.
 ---@param key string
 ---@return string|integer|nil

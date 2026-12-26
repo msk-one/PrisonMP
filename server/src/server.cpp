@@ -5,6 +5,7 @@
 #include "prisonmp/log_time.h"
 #include "prisonmp/resource_api.h"
 #include "prisonmp/script_json.h"
+#include "prisonmp/server_menu.h"
 #include "prisonmp/stock_rpc_policy.h"
 #include "prisonmp/stock_save.h"
 #include "prisonmp/version.h"
@@ -507,6 +508,15 @@ Server::Server(ServerCommandLine command, std::vector<ResourcePackage> packages,
     }
     modIndex_ = IndexModFiles(command_.config.modRoot, mods_);
     checkpointPath_ = CheckpointPathFor(command_.config);
+    if (world_.Loaded() && world_.source == "checkpoint") {
+        std::error_code ec;
+        const auto written = std::filesystem::last_write_time(checkpointPath_, ec);
+        if (!ec) {
+            const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::filesystem::file_time_type::clock::now() - written);
+            savedAtMs_ = static_cast<int64_t>(CurrentTimeMs()) - (std::max)(int64_t{0}, int64_t{age.count()});
+        }
+    }
     // The log grows across starts; each start begins with this line, so the
     // run before a crash or restart is still there to read.
     if (!command_.config.logPath.empty()) {
@@ -1752,6 +1762,7 @@ void Server::FinishCheckpoint() {
              static_cast<unsigned long long>(transferId), checkpointPath_.string().c_str(), error.c_str());
     } else {
         ++checkpointsSaved_;
+        savedAtMs_ = static_cast<int64_t>(CurrentTimeMs());
         Logf("event=checkpoint-saved transfer=%llu path=%s bytes=%zu chunks=%zu directories=%zu "
              "sha256=%s content-mask=0x%04x",
              static_cast<unsigned long long>(transferId), checkpointPath_.string().c_str(),
@@ -1760,6 +1771,7 @@ void Server::FinishCheckpoint() {
     }
     const std::string trigger = transfer_.checkpointTrigger;
     SendResumeToLoadedClients();
+    RefreshMenu();
     resources_.OnGameEvent("checkpoint_saved", {ScriptString(trigger)});
 }
 
@@ -1844,6 +1856,7 @@ void Server::FinishCheckpointUpload(ClientState& client) {
                  checkpointPath_.string().c_str(), error.c_str());
         } else {
             ++checkpointsSaved_;
+            savedAtMs_ = static_cast<int64_t>(CurrentTimeMs());
             ack.saved = true;
             Logf("event=checkpoint-saved trigger=simulator-close upload=%u path=%s bytes=%zu chunks=%zu "
                  "directories=%zu sha256=%s content-mask=0x%04x",
@@ -1854,6 +1867,7 @@ void Server::FinishCheckpointUpload(ClientState& client) {
     }
     Send(client, Channel::Control, EncodeCheckpointUploadAck(ack), true);
     if (ack.saved) {
+        RefreshMenu();
         resources_.OnGameEvent("checkpoint_saved", {ScriptString("simulator-close")});
     }
 }
@@ -3209,6 +3223,7 @@ void Server::EndClientSession(ClientState& client, DisconnectReason reason) {
         BroadcastPresence(PresenceChange::Left, actorId, reason);
         if (wasReady) {
             resources_.OnPlayerLeft(actorId);
+            RefreshMenu();
         }
         if (hostLoss && world_.Loaded()) {
             resources_.OnGameEvent("simulator_left", {ScriptInteger(actorId)});
@@ -3309,6 +3324,7 @@ void Server::HandOverWorld(uint16_t hostTransportId) {
     for (const uint16_t actor : readyLeft) {
         resources_.OnPlayerLeft(actor);
     }
+    RefreshMenu();
 }
 
 void Server::OnTransportGone(uint16_t transportId, DisconnectReason reason) {
@@ -3519,7 +3535,18 @@ void Server::AttachResources() {
         return SendScriptEvent(target, event);
     };
     actions.sendStateChange = [this](const StateBagChange& change) { SendStateChange(change); };
+    actions.resourceEnded = [this](const std::string& resource) {
+        for (MenuText* text : {&menuName_, &menuMessage_}) {
+            if (text->resource == resource) {
+                *text = MenuText{};
+            }
+        }
+        RefreshMenu();
+    };
     actions.control = [this](const std::string& resource, const std::string& kind, const ScriptValue& argument) {
+        if (kind == "setMenuName" || kind == "setMenuMessage") {
+            return SetMenuText(resource, kind == "setMenuMessage", argument);
+        }
         if (kind != "kickPlayer" && kind != "banPlayer") {
             return false;
         }
@@ -3774,6 +3801,7 @@ void Server::RunConsoleLine(const std::string& rawLine) {
     case OperatorCommandKind::Ace:
         if (access_.Apply(command.ace, error)) {
             Logf("event=ace-changed line=%s", rawLine.c_str());
+            RefreshMenu();
         } else {
             Logf("event=console-error error=%s", error.c_str());
         }
@@ -3892,6 +3920,8 @@ void Server::OnSessionBecameReady(uint16_t transportId, uint16_t actorId) {
     for (const ScriptEvent& change : resources_.ObjectStateSnapshot()) {
         Send(it->second, Channel::Control, EncodeScriptEvent(change), true);
     }
+    RefreshMenu();
+    SendMenuTo(it->second);
     BroadcastPresence(PresenceChange::Ready, actorId, DisconnectReason::None);
     resources_.OnPlayerReady(actorId);
 }
@@ -4070,6 +4100,92 @@ bool Server::SendScriptEvent(int32_t target, const ScriptEvent& event) {
         }
     }
     return sent;
+}
+
+namespace {
+
+bool SameMenuValue(const ScriptValue& a, const ScriptValue& b) {
+    return a.type == b.type && a.boolValue == b.boolValue && a.integerValue == b.integerValue &&
+           a.stringValue == b.stringValue;
+}
+
+} // namespace
+
+std::map<std::pair<uint16_t, std::string>, ScriptValue> Server::MenuState() const {
+    std::map<std::pair<uint16_t, std::string>, ScriptValue> state;
+    ScriptValue yes;
+    yes.type = ScriptValueType::Bool;
+    yes.boolValue = true;
+    const std::string& name = menuName_.text.empty() ? command_.config.serverName : menuName_.text;
+    const std::string& message = menuMessage_.text.empty() ? command_.config.serverMessage : menuMessage_.text;
+    state[{uint16_t{0}, kMenuNameKey}] = ScriptString(name);
+    if (!message.empty()) {
+        state[{uint16_t{0}, kMenuMessageKey}] = ScriptString(message);
+    }
+    if (savedAtMs_) {
+        state[{uint16_t{0}, kMenuSavedKey}] = ScriptInteger(*savedAtMs_);
+    }
+    for (const auto& [id, client] : clients_) {
+        const SessionRecord* record = SessionFor(client);
+        if (!record || record->state != SessionState::Ready || client.rejected) {
+            continue;
+        }
+        if (access_.IsAllowed(client.identifiers, kMenuAdminObject)) {
+            state[{record->actorId, kMenuAdminKey}] = yes;
+        }
+        if (world_.Loaded() && access_.IsAllowed(client.identifiers, "command.checkpoint")) {
+            state[{record->actorId, kMenuCheckpointKey}] = yes;
+        }
+    }
+    return state;
+}
+
+void Server::RefreshMenu() {
+    std::map<std::pair<uint16_t, std::string>, ScriptValue> state = MenuState();
+    for (const auto& [where, value] : menuSent_) {
+        if (state.find(where) == state.end()) {
+            StateBagChange gone;
+            gone.bag = where.first;
+            gone.key = where.second;
+            SendStateChange(gone);
+        }
+    }
+    for (const auto& [where, value] : state) {
+        const auto sent = menuSent_.find(where);
+        if (sent == menuSent_.end() || !SameMenuValue(sent->second, value)) {
+            StateBagChange change;
+            change.bag = where.first;
+            change.key = where.second;
+            change.present = true;
+            change.value = value;
+            SendStateChange(change);
+        }
+    }
+    menuSent_ = std::move(state);
+}
+
+void Server::SendMenuTo(ClientState& client) {
+    for (const auto& [where, value] : menuSent_) {
+        StateBagChange change;
+        change.bag = where.first;
+        change.key = where.second;
+        change.present = true;
+        change.value = value;
+        Send(client, Channel::Control, EncodeStateBagChange(change), true);
+    }
+}
+
+bool Server::SetMenuText(const std::string& resource, bool message, const ScriptValue& text) {
+    const bool clear = text.type == ScriptValueType::Nil;
+    if (!clear && (text.type != ScriptValueType::String ||
+                   !(message ? ValidMenuMessage(text.stringValue) : ValidMenuName(text.stringValue)))) {
+        return false;
+    }
+    (message ? menuMessage_ : menuName_) = clear ? MenuText{} : MenuText{resource, text.stringValue};
+    Logf("event=menu-text-set kind=%s resource=%s bytes=%zu", message ? "message" : "name", resource.c_str(),
+         text.stringValue.size());
+    RefreshMenu();
+    return true;
 }
 
 void Server::SendStateChange(const StateBagChange& change) {
@@ -4386,6 +4502,7 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
     } else {
         access_.Revoke(license);
     }
+    RefreshMenu();
     Logf("event=%s identifier=%s name=%s by=%s", grant ? "op-granted" : "op-revoked", license.c_str(), name.c_str(),
          byActor == 0 ? "console" : ("actor:" + std::to_string(byActor)).c_str());
     const std::string who = byName.empty() ? "The server" : byName;

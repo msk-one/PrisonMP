@@ -258,7 +258,22 @@ permissions=world.edit
 `world.checkpoint` covers `checkpoint`, `game.speed` covers
 `setGameSpeed`.
 
-## 10. A command for admins
+## 10. Words on the server menu
+
+Escape opens the server menu, with a message from the owner. server.conf sets
+it with `server_message`, and a resource can change it while people play:
+
+```lua
+prisonmp.on('day_changed', function(day)
+  prisonmp.setMenuMessage('Day ' .. day .. '\nVisits are open until 18:00.')
+end)
+```
+
+An open menu shows the new text at once. `prisonmp.setMenuMessage(nil)`, or
+stopping the resource, brings back the one from server.conf.
+`prisonmp.setMenuName` does the same for the name at the top.
+
+## 11. A command for admins
 
 `admin_tools` in `resources/` gives admins `/money` and `/research`. The
 heart of it is a restricted command, a world native and a private answer:
@@ -287,7 +302,7 @@ end, true)
   playing, the name is wrong, or that game needs a newer PrisonMP.
 - Send the answer to `source`, not to `-1`, and only that player sees it.
 
-## 11. When things go wrong
+## 12. When things go wrong
 
 - Each resource runs in its own Lua 5.4 sandbox with 4 MiB of memory and
   100,000 instructions per call. A handler that loops forever ends with

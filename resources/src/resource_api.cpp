@@ -25,6 +25,8 @@ const std::vector<ResourceFunctionSpec>& ResourceFunctionRegistry() {
         {"prisonmp.isAllowed", ResourceSide::Server, "actor: integer, object: string", ""},
         {"prisonmp.kickPlayer", ResourceSide::Server, "actor: integer, reason: string", "players.admin"},
         {"prisonmp.banPlayer", ResourceSide::Server, "actor: integer, reason: string", "players.admin"},
+        {"prisonmp.setMenuName", ResourceSide::Server, "name: string|nil", ""},
+        {"prisonmp.setMenuMessage", ResourceSide::Server, "message: string|nil", ""},
         {"prisonmp.worldInfo", ResourceSide::Server, "key: string", ""},
         {"prisonmp.worldValue", ResourceSide::Server, "path: string", ""},
         {"prisonmp.worldCount", ResourceSide::Server, "path: string", ""},

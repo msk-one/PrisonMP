@@ -64,6 +64,7 @@ PRISONMP_TEST(resource_api_registry_has_narrow_surface) {
         "prisonmp.completeAllResearch", "prisonmp.export", "prisonmp.callExport",
         "prisonmp.setKvp", "prisonmp.getKvp", "prisonmp.deleteKvp", "prisonmp.getKvpKeys",
         "prisonmp.getPlayerIdentifiers", "prisonmp.isAllowed", "prisonmp.kickPlayer", "prisonmp.banPlayer",
+        "prisonmp.setMenuName", "prisonmp.setMenuMessage",
         "resource_start", "resource_stop",         "player_ready",
         "player_left",            "simulator_elected",       "simulator_left",        "checkpoint_saved",
         "chat_message",          "day_changed",             "hour_changed",          "misconduct",

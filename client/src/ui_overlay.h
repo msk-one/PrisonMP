@@ -33,6 +33,8 @@ public:
     static void Stop();
     // While an NUI page has the cursor, clicks go to the page, not the panels.
     static void SetPaused(bool paused);
+    // While the server menu is open the panels neither show nor take clicks.
+    static void SetHidden(bool hidden);
     // Called from the game's SwapBuffers hook on its render thread, with the
     // game's GL context current, just before the frame is presented.
     static void DrawInFrame(void* deviceContext);

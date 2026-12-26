@@ -2082,6 +2082,10 @@ void ScenarioScriptingRoundTrip() {
     write(root / "script_probe" / "server.lua",
           "prisonmp.on('resource_start', function()\n"
           "  prisonmp.setGlobalState('motd', {text = 'hello', level = 3})\n"
+          "  prisonmp.setMenuName('Northbank Prison')\n"
+          "  prisonmp.setMenuMessage('Shift change at noon')\n"
+          "  prisonmp.log('probe own-key=' .. tostring(pcall(prisonmp.setGlobalState, 'prisonmp:menu.name', 'x')) ..\n"
+          "    ' bad-text=' .. tostring(pcall(prisonmp.setMenuMessage, 'a\\tb')))\n"
           "  prisonmp.log('probe sim-early=' .. tostring(prisonmp.simulatorEval('return 1', 'script_probe:sim')))\n"
           "end)\n"
           "prisonmp.on('script_probe:sim', function(ok, who, bytes)\n"
@@ -2196,6 +2200,18 @@ void ScenarioScriptingRoundTrip() {
                      "message=probe during ok=true who=connector bytes=16"},
                     "server");
     RequireAbsent(log, "event=simulator-eval-refused resource=script_probe reason=transfer-active", "server");
+    // The menu's texts and the time of the checkpoint reach the games, and no
+    // resource sees or sets the server's own keys.
+    Check(log.find("message=probe own-key=false") != std::string::npos);
+    Check(log.find(" bad-text=false") != std::string::npos);
+    const std::string aLog = prisonmp::test::ReadTextFile(aOut);
+    RequireSequence(aLog,
+                    {"event=server-menu bag=0 key=prisonmp:menu.message value=Shift change at noon",
+                     "event=server-menu bag=0 key=prisonmp:menu.name value=Northbank Prison",
+                     "event=server-menu bag=0 key=prisonmp:menu.saved value=number"},
+                    "a");
+    RequireAbsent(aLog, "key=prisonmp:menu.admin", "a");
+    RequireAbsent(aLog, "probe state bag=0 key=prisonmp:", "a");
     RequireAbsent(log, "event=reject", "server");
     RequireAbsent(log, "event=resource-failed", "server");
     RequireAbsent(log, "event=script-event-dropped", "server");

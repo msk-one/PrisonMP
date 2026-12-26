@@ -9,6 +9,7 @@
   uses the code loaded at server startup. Restart the server to pick up edits.
 
 Players:
+- Escape opens the server menu while you are in a server's prison: the server's name and message, who is online and who is an admin, and when the prison was last saved. Disconnect has its own page, with loading or creating a prison of your own. It does not pause the prison. The game's own menu is back as soon as you play a prison of your own.
 - Pick your name for the game on [hub.prison.mp](https://hub.prison.mp). Join takes it along, PrisonMP asks once whether to play as that name, and remembers it. Chat, join and leave notices, the player list and the server's log and admin panel all show it. Your Steam name is only used until you pick one.
 - Change it without the hub: `change-name.bat` in the PrisonMP folder, or `PrisonMP Launcher.exe --name`.
 - [What a name can be](docs/troubleshooting.md#how-do-i-change-my-name): up to 32 letters in any language, no invisible characters, nothing that reads like the server or an admin.
@@ -16,6 +17,7 @@ Players:
 - The launcher refuses a join link that is followed by launcher options.
 
 Server owners:
+- `server_message` in `server.conf` is your message on the [server menu](docs/hosting.md#the-server-menu). Players allowed `command.checkpoint` can save the prison from it. Resources set the name and message with `prisonmp.setMenuName` and `prisonmp.setMenuMessage`.
 - The server applies the same rules to every name. It leaves out what is not allowed, and a player whose name reads like the server or an admin shows as Player N.
 
 ## 0.2.0

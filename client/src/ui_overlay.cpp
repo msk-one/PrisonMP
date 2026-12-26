@@ -61,6 +61,7 @@ struct UiState {
 
 UiState g_ui;
 std::atomic<bool> g_paused{false};
+std::atomic<bool> g_hidden{false};
 std::atomic<bool> g_running{false};
 std::atomic<HWND> g_gameWindow{nullptr};
 
@@ -302,7 +303,7 @@ bool CursorHit(UiHit& hit) {
 }
 
 LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM param) {
-    if (code != HC_ACTION || g_paused.load() || !g_ui.visible || !GameFocused()) {
+    if (code != HC_ACTION || g_paused.load() || g_hidden.load() || !g_ui.visible || !GameFocused()) {
         g_ui.leftSwallowed = false;
         g_ui.rightSwallowed = false;
         return CallNextHookEx(nullptr, code, message, param);
@@ -464,6 +465,10 @@ void UiOverlay::SetPaused(bool paused) {
     g_paused = paused;
 }
 
+void UiOverlay::SetHidden(bool hidden) {
+    g_hidden = hidden;
+}
+
 void UiOverlay::Stop() {
     if (!g_running.exchange(false)) {
         return;
@@ -475,7 +480,7 @@ void UiOverlay::Stop() {
 }
 
 void UiOverlay::DrawInFrame(void* deviceContext) {
-    if (!g_running.load()) {
+    if (!g_running.load() || g_hidden.load()) {
         return;
     }
     const HWND game = g_gameWindow.load();

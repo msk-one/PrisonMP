@@ -3,6 +3,9 @@
 # are errors, so the server refuses a typo instead of guessing.
 config_version=1
 server_name=PrisonMP
+# Your words on the server menu, the page Escape opens in the game: up to 300
+# bytes on up to 6 lines, \n starts a new one.
+# server_message=Welcome! Ask before you build in the east yard.
 listen_host=0.0.0.0
 listen_port=27150
 max_players=8

@@ -171,6 +171,9 @@ void ResourceManager::Failed(size_t index, const std::string& error, bool notify
     instances_[index].runtime.Stop();
     instances_[index].state = ResourceRunState::Failed;
     Log("event=resource-failed resource=" + packages_[index].name + " error=" + error);
+    if (actions_.resourceEnded) {
+        actions_.resourceEnded(packages_[index].name);
+    }
     if (notifyClients) {
         SendClientLifecycle(index, ResourceEventKind::Stop);
     }
@@ -252,6 +255,9 @@ bool ResourceManager::Stop(const std::string& name, std::string& error) {
     instance->state = ResourceRunState::Stopped;
     FlushStorage(index);
     Log("event=resource-stopped resource=" + name);
+    if (actions_.resourceEnded) {
+        actions_.resourceEnded(name);
+    }
     SendClientLifecycle(index, ResourceEventKind::Stop);
     return true;
 }
