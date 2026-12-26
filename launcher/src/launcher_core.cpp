@@ -1,5 +1,6 @@
 #include "launcher_core.h"
 
+#include "prisonmp/player_name.h"
 #include "prisonmp/version.h"
 
 #include <algorithm>
@@ -21,6 +22,59 @@ bool IsDigits(std::string_view text) {
         }
     }
     return true;
+}
+
+// Decodes %XX; nullopt when one is cut off or not hexadecimal.
+std::optional<std::string> PercentDecode(std::string_view text) {
+    const auto digit = [](char c) {
+        return c >= '0' && c <= '9'   ? c - '0'
+               : c >= 'a' && c <= 'f' ? c - 'a' + 10
+               : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                      : -1;
+    };
+    std::string out;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '%') {
+            out.push_back(text[i]);
+            continue;
+        }
+        const int high = i + 2 < text.size() ? digit(text[i + 1]) : -1;
+        const int low = i + 2 < text.size() ? digit(text[i + 2]) : -1;
+        if (high < 0 || low < 0) {
+            return std::nullopt;
+        }
+        out.push_back(static_cast<char>(high * 16 + low));
+        i += 2;
+    }
+    return out;
+}
+
+// A browser encodes these, so a link that has one was not made by one.
+bool ValidParameters(std::string_view parameters) {
+    return std::all_of(parameters.begin(), parameters.end(), [](char c) {
+        return static_cast<unsigned char>(c) > ' ' && c != '"' && c != '#' && c != '\x7F';
+    });
+}
+
+void ReadNameParameter(std::string_view parameters, JoinTarget& target) {
+    constexpr std::string_view key = "name=";
+    size_t names = 0;
+    while (!parameters.empty()) {
+        const size_t end = parameters.find('&');
+        const std::string_view parameter = parameters.substr(0, end);
+        parameters = end == std::string_view::npos ? std::string_view() : parameters.substr(end + 1);
+        if (parameter.substr(0, key.size()) != key) {
+            continue;
+        }
+        ++names;
+        const auto name = PercentDecode(parameter.substr(key.size()));
+        if (names == 1 && name && CheckPlayerName(*name) == PlayerNameProblem::None) {
+            target.playerName = *name;
+        } else {
+            target.playerName.clear();
+            target.nameRefused = true;
+        }
+    }
 }
 
 bool ValidHost(std::string_view host) {
@@ -48,6 +102,19 @@ std::string_view Trim(std::string_view value) {
     return value;
 }
 
+// The first value of key, which ends with its =, or empty.
+std::string SettingsValue(std::string_view text, std::string_view key) {
+    while (!text.empty()) {
+        const size_t newline = text.find('\n');
+        const std::string_view line = Trim(text.substr(0, newline));
+        text = newline == std::string_view::npos ? std::string_view() : text.substr(newline + 1);
+        if (line.substr(0, key.size()) == key && line.size() > key.size()) {
+            return std::string(line.substr(key.size()));
+        }
+    }
+    return {};
+}
+
 }
 
 bool EqualsIgnoreCase(std::string_view a, std::string_view b) {
@@ -68,7 +135,14 @@ std::optional<JoinTarget> ParseJoinUri(std::string_view uri) {
         return std::nullopt;
     }
     std::string_view rest = uri.substr(scheme.size());
-    if (!rest.empty() && rest.back() == '/') {
+    std::string_view parameters;
+    if (const size_t query = rest.find("/?"); query != std::string_view::npos) {
+        parameters = rest.substr(query + 2);
+        rest = rest.substr(0, query);
+        if (!ValidParameters(parameters)) {
+            return std::nullopt;
+        }
+    } else if (!rest.empty() && rest.back() == '/') {
         rest.remove_suffix(1);
     }
     const size_t colon = rest.rfind(':');
@@ -84,7 +158,9 @@ std::optional<JoinTarget> ParseJoinUri(std::string_view uri) {
     if (port < 1 || port > 65535) {
         return std::nullopt;
     }
-    return JoinTarget{std::string(host), static_cast<uint16_t>(port)};
+    JoinTarget target{std::string(host), static_cast<uint16_t>(port)};
+    ReadNameParameter(parameters, target);
+    return target;
 }
 
 std::vector<std::filesystem::path> ParseSteamLibraryFolders(std::string_view vdf) {
@@ -301,20 +377,24 @@ std::wstring QuoteArgument(const std::wstring& argument) {
 }
 
 std::optional<std::filesystem::path> ReadSettingsGameDir(std::string_view text) {
-    while (!text.empty()) {
-        const size_t newline = text.find('\n');
-        const std::string_view line = Trim(text.substr(0, newline));
-        text = newline == std::string_view::npos ? std::string_view() : text.substr(newline + 1);
-        constexpr std::string_view key = "game_dir=";
-        if (line.substr(0, key.size()) == key && line.size() > key.size()) {
-            return std::filesystem::u8path(std::string(line.substr(key.size())));
-        }
-    }
-    return std::nullopt;
+    const std::string value = SettingsValue(text, "game_dir=");
+    return value.empty() ? std::nullopt : std::optional(std::filesystem::u8path(value));
 }
 
-std::string WriteSettingsGameDir(const std::filesystem::path& gameDir) {
-    return "# PrisonMP launcher settings\ngame_dir=" + gameDir.u8string() + "\n";
+std::string ReadSettingsPlayerName(std::string_view text) {
+    std::string name = SettingsValue(text, "name=");
+    return CheckPlayerName(name) == PlayerNameProblem::None ? name : std::string();
+}
+
+std::string WriteSettings(const std::filesystem::path& gameDir, const std::string& playerName) {
+    std::string text = "# PrisonMP launcher settings\n";
+    if (!gameDir.empty()) {
+        text += "game_dir=" + gameDir.u8string() + "\n";
+    }
+    if (!playerName.empty()) {
+        text += "name=" + playerName + "\n";
+    }
+    return text;
 }
 
 }

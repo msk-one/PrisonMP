@@ -169,6 +169,26 @@ settings and saves if you hosted.
 PrisonMP is an unofficial community project, not affiliated with or endorsed by
 Introversion Software or Paradox Interactive.
 
+## How do I change my name?
+
+Type a new one on [hub.prison.mp](https://hub.prison.mp) and press Join.
+PrisonMP asks whether to play as that name and remembers it, also for links
+from friends. Without the hub, open **Change my player name** in the Start menu
+under PrisonMP, or run `change-name.bat` in the folder of the zip. Leave the
+name empty there to go back to your Steam name.
+
+A name has up to 32 letters or numbers in any language, fewer with accents or
+in other alphabets. Invisible characters, `"`, `\`, `<` and `>` are not
+allowed, and neither is a name that reads like the server or an admin.
+
+- **I am "Player 3"**: your name is not allowed, or there is none. Pick one.
+- **I am "Name (2)"**: another player on that server has the same name.
+- **The hub has no name field**: it says that names need PrisonMP 0.2.1. If you
+  have that or a newer one, press "I have it".
+- **I join through `install.bat`**: run it again after you change your name.
+- **PrisonMP asks "Play as ...?" and that is not me**: the link came with
+  somebody else's name. Choose No and you join under your own.
+
 ## How do I uninstall it?
 
 Close the game and uninstall PrisonMP in the Windows settings, under Apps. That

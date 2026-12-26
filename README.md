@@ -53,6 +53,11 @@ PrisonMP finds the game, checks it is the supported build, installs itself
 into it and starts the game straight into the session. Uninstalling it in the
 Windows settings restores the stock files and your own mods.
 
+Type the name you want to play under on [hub.prison.mp](https://hub.prison.mp).
+PrisonMP remembers it; until you pick one, others see your Steam name.
+[Changing it](docs/troubleshooting.md#how-do-i-change-my-name) works without
+the hub too.
+
 Press **Enter** to chat. While typing, scroll over the messages or use
 Page Up and Page Down to read back through the last 50 lines. Home shows
 the oldest line and End returns to the latest. Drag across text and press

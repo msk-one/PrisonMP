@@ -134,7 +134,7 @@ function Find-GameDir {
 }
 
 # The Steam persona name of the most recent account in loginusers.vdf, or
-# $null. The game shows it to the other players.
+# $null.
 function Get-SteamPersonaName {
     $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
     if (-not $steam) { return $null }
@@ -151,6 +151,17 @@ function Get-SteamPersonaName {
         if (-not $first) { $first = $value }
     }
     return $first
+}
+
+# The name the player picked on the hub or in the launcher, which keeps it in
+# launcher.ini, else their Steam name.
+function Get-PlayerName([string]$Settings = "$env:LOCALAPPDATA\PrisonMP\launcher.ini") {
+    if (Test-Path -LiteralPath $Settings) {
+        foreach ($line in [System.IO.File]::ReadAllLines($Settings)) {
+            if ($line -match '^name=(.+)$') { return $Matches[1].Trim() }
+        }
+    }
+    return Get-SteamPersonaName
 }
 
 # prisonmp.ini as UTF-8 without a byte order mark, so names keep their accents.

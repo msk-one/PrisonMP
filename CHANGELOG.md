@@ -9,10 +9,16 @@ Players:
 - Running a newer installer over your version greets you as an update: it says which version you have, what is new and that your settings stay.
 - The installer and the uninstaller have the dark look of hub.prison.mp and stay sharp at every display scale.
 - [Reporting a problem](https://github.com/msk-one/PrisonMP/issues/new/choose) takes one box, what happened, and a place to drop the log zip. Suggestions are one box too.
+- Pick your name for the game on [hub.prison.mp](https://hub.prison.mp). Join takes it along, PrisonMP asks once whether to play as that name, and remembers it. Chat, join and leave notices, the player list and the server's log and admin panel all show it. Your Steam name is only used until you pick one.
+- Change it without the hub: **Change my player name** in the Start menu, or `change-name.bat` with the zip.
+- [What a name can be](docs/troubleshooting.md#how-do-i-change-my-name): up to 32 letters in any language, no invisible characters, nothing that reads like the server or an admin.
+- `install.bat` uses the name you picked as well.
+- The launcher refuses a join link that is followed by launcher options.
 
 Server owners:
 - A newer installer no longer replaces a sample resource or the default prison you changed. It leaves them as they are and tells you at the end, and still updates the samples you never touched. Uninstalling leaves your changed ones too. It does not matter which version you come from.
 - Hosting is a checkbox on the installer's first page. When it is done, one button sets up your server, or starts it if you already have one.
+- The server applies the same rules to every name. It leaves out what is not allowed, and a player whose name reads like the server or an admin shows as Player N.
 
 Resource authors:
 - Start a Lua resource with `prisonmp_server --new-resource night_shift`.

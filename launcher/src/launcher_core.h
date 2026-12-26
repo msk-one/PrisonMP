@@ -20,11 +20,18 @@ constexpr const char* kSteamAppId = "233450";
 struct JoinTarget {
     std::string host;
     uint16_t port = 0;
+    // The name the link asks for, one CheckPlayerName accepts, else empty.
+    std::string playerName = {};
+    // The link had a name that is not allowed. It still joins.
+    bool nameRefused = false;
 };
 
-// prisonmp://HOST:PORT with an optional trailing slash. HOST is an IPv4
+// prisonmp://HOST:PORT with an optional trailing slash, or with parameters:
+// prisonmp://HOST:PORT/?name=NAME, percent-encoded UTF-8. HOST is an IPv4
 // address or a DNS name (letters, digits, dots, dashes); nothing else is
 // accepted, so a page cannot smuggle extra game arguments through the URI.
+// Parameters other than name are ignored, so links can grow without breaking
+// this release.
 std::optional<JoinTarget> ParseJoinUri(std::string_view uri);
 
 // "path" values from Steam's libraryfolders.vdf, unescaped.
@@ -76,9 +83,11 @@ std::string ParseSteamPersonaName(std::string_view loginUsersVdf);
 // Quotes one argument for a Windows command line (CommandLineToArgvW rules).
 std::wstring QuoteArgument(const std::wstring& argument);
 
-// Launcher settings file: key=value lines, only game_dir today.
+// Launcher settings file: key=value lines, game_dir and the name the player
+// picked. A name that CheckPlayerName refuses reads as none.
 std::optional<std::filesystem::path> ReadSettingsGameDir(std::string_view text);
-std::string WriteSettingsGameDir(const std::filesystem::path& gameDir);
+std::string ReadSettingsPlayerName(std::string_view text);
+std::string WriteSettings(const std::filesystem::path& gameDir, const std::string& playerName);
 
 bool EqualsIgnoreCase(std::string_view a, std::string_view b);
 

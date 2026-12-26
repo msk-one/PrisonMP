@@ -26,11 +26,16 @@ public:
     // Shows message and offers to open url, the download page.
     virtual void OfferDownload(const std::string& message, const std::string& url) = 0;
     virtual bool PromptPassword(const std::string& serverName, std::string& password) = 0;
+    // Shows message and a field with name in it to edit. False when the player
+    // closes the window.
+    virtual bool PromptName(const std::string& message, std::string& name) = 0;
+    virtual bool AskYesNo(const std::string& question) = 0;
     virtual std::filesystem::path PromptGameDir() = 0;
     // Folders that may hold the game, best first (Steam libraries and common
     // install roots); the saved folder is tried before these.
     virtual std::vector<std::filesystem::path> GameDirCandidates() = 0;
-    // Steam's config/loginusers.vdf files, best first, for the player name.
+    // Steam's config/loginusers.vdf files, best first, for the name of a player
+    // who has not picked one.
     virtual std::vector<std::filesystem::path> SteamLoginUserFiles() = 0;
     virtual bool GameRunning() = 0;
     virtual bool LaunchGame(const std::filesystem::path& gameDir, const std::vector<std::string>& arguments,

@@ -4,6 +4,7 @@
 //                                           from the installer: open the server list too
 //   PrisonMP Launcher.exe prisonmp://H:P    join H:P (what the browser runs)
 //   --register | --unregister | --uninstall (restore stock DLL, unregister)
+//   --name           change the player's name in the game
 //   --game-dir DIR   use and remember this game folder
 //   --game-running   exit code 2 while Prison Architect runs, else 0
 //   --quiet          no windows, only the exit code and the log
@@ -88,32 +89,43 @@ std::wstring RegString(HKEY root, const wchar_t* subKey, const wchar_t* name) {
 constexpr const wchar_t* kLinkScheme = L"Software\\Classes\\prisonmp";
 constexpr const wchar_t* kLinkClass = L"Software\\Classes\\PrisonMP.Link";
 
-// Password prompt: plain Win32, no resources.
-struct PasswordDialog {
-    std::wstring serverName;
-    std::wstring password;
+constexpr int kPromptWidth = 360;
+
+// A window with a line to type in, for passwords and the player's name: plain
+// Win32, no resources.
+struct TextPrompt {
+    std::wstring message;
+    int messageHeight = 36;
+    bool hidden = false;
+    size_t maxLength = 0;
+    const wchar_t* button = L"OK";
+    std::wstring text;
     bool accepted = false;
     bool done = false;
     HWND edit = nullptr;
 };
 
-LRESULT CALLBACK PasswordProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    auto* state = reinterpret_cast<PasswordDialog*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+LRESULT CALLBACK TextPromptProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    auto* state = reinterpret_cast<TextPrompt*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     switch (message) {
     case WM_CREATE: {
-        state = static_cast<PasswordDialog*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+        state = static_cast<TextPrompt*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
         const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        const std::wstring prompt = L"Join password for " + state->serverName + L":";
-        HWND label = CreateWindowW(L"STATIC", prompt.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 12, 12,
-                                   336, 36, window, nullptr, nullptr, nullptr);
-        state->edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                      WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL, 12, 52, 336,
-                                      24, window, nullptr, nullptr, nullptr);
-        SendMessageW(state->edit, EM_SETLIMITTEXT, prisonmp::kMaxJoinSecretBytes, 0);
-        HWND ok = CreateWindowW(L"BUTTON", L"Join", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 186, 88,
-                                78, 26, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)), nullptr, nullptr);
-        HWND cancel = CreateWindowW(L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 270, 88, 78, 26, window,
+        const int editTop = 16 + state->messageHeight;
+        const int buttonTop = editTop + 36;
+        HWND label = CreateWindowW(L"STATIC", state->message.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+                                   12, 12, 336, state->messageHeight, window, nullptr, nullptr, nullptr);
+        state->edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", state->text.c_str(),
+                                      WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL |
+                                          (state->hidden ? ES_PASSWORD : 0),
+                                      12, editTop, 336, 24, window, nullptr, nullptr, nullptr);
+        SendMessageW(state->edit, EM_SETLIMITTEXT, state->maxLength, 0);
+        SendMessageW(state->edit, EM_SETSEL, 0, -1);
+        HWND ok = CreateWindowW(L"BUTTON", state->button, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 186,
+                                buttonTop, 78, 26, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)), nullptr,
+                                nullptr);
+        HWND cancel = CreateWindowW(L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 270, buttonTop, 78, 26, window,
                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)), nullptr, nullptr);
         for (HWND control : {label, state->edit, ok, cancel}) {
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -128,7 +140,7 @@ LRESULT CALLBACK PasswordProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                 std::wstring text(static_cast<size_t>(length) + 1, L'\0');
                 GetWindowTextW(state->edit, text.data(), length + 1);
                 text.resize(static_cast<size_t>(length));
-                state->password = text;
+                state->text = text;
                 state->accepted = true;
             }
             DestroyWindow(window);
@@ -149,6 +161,40 @@ LRESULT CALLBACK PasswordProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
+// Shows prompt until the player answers. Returns prompt.accepted.
+bool ShowTextPrompt(const wchar_t* windowName, TextPrompt& prompt) {
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    WNDCLASSW windowClass{};
+    windowClass.lpfnWndProc = TextPromptProc;
+    windowClass.hInstance = instance;
+    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    windowClass.lpszClassName = windowName;
+    RegisterClassW(&windowClass);
+    RECT rect = {0, 0, kPromptWidth, prompt.messageHeight + 90};
+    const DWORD style = WS_CAPTION | WS_SYSMENU | WS_POPUP;
+    AdjustWindowRect(&rect, style, FALSE);
+    const int width = rect.right - rect.left;
+    const int height = rect.bottom - rect.top;
+    HWND window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_DLGMODALFRAME, windowName, kTitle, style,
+                                  (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
+                                  (GetSystemMetrics(SM_CYSCREEN) - height) / 2, width, height, nullptr, nullptr, instance,
+                                  &prompt);
+    if (!window) {
+        return false;
+    }
+    ShowWindow(window, SW_SHOW);
+    SetForegroundWindow(window);
+    MSG message;
+    while (!prompt.done && GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (!IsDialogMessageW(window, &message)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    return prompt.accepted;
+}
+
 class WindowsPlatform : public Platform {
 public:
     void ShowError(const std::string& message) override {
@@ -167,43 +213,36 @@ public:
     }
 
     bool PromptPassword(const std::string& serverName, std::string& password) override {
-        const HINSTANCE instance = GetModuleHandleW(nullptr);
-        WNDCLASSW windowClass{};
-        windowClass.lpfnWndProc = PasswordProc;
-        windowClass.hInstance = instance;
-        windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-        windowClass.lpszClassName = L"PrisonMPPassword";
-        RegisterClassW(&windowClass);
-        PasswordDialog state;
-        state.serverName = Widen(serverName);
-        RECT rect = {0, 0, 360, 126};
-        const DWORD style = WS_CAPTION | WS_SYSMENU | WS_POPUP;
-        AdjustWindowRect(&rect, style, FALSE);
-        const int width = rect.right - rect.left;
-        const int height = rect.bottom - rect.top;
-        HWND window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_DLGMODALFRAME, windowClass.lpszClassName, kTitle, style,
-                                      (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
-                                      (GetSystemMetrics(SM_CYSCREEN) - height) / 2, width, height, nullptr, nullptr,
-                                      instance, &state);
-        if (!window) {
+        TextPrompt prompt;
+        prompt.message = L"Join password for " + Widen(serverName) + L":";
+        prompt.hidden = true;
+        prompt.maxLength = prisonmp::kMaxJoinSecretBytes;
+        prompt.button = L"Join";
+        if (!ShowTextPrompt(L"PrisonMPPassword", prompt)) {
             return false;
         }
-        ShowWindow(window, SW_SHOW);
-        SetForegroundWindow(window);
-        MSG message;
-        while (!state.done && GetMessageW(&message, nullptr, 0, 0) > 0) {
-            if (!IsDialogMessageW(window, &message)) {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-        }
-        if (!state.accepted) {
-            return false;
-        }
-        password = Narrow(state.password);
-        SecureZeroMemory(state.password.data(), state.password.size() * sizeof(wchar_t));
+        password = Narrow(prompt.text);
+        SecureZeroMemory(prompt.text.data(), prompt.text.size() * sizeof(wchar_t));
         return true;
+    }
+
+    bool PromptName(const std::string& message, std::string& name) override {
+        TextPrompt prompt;
+        prompt.message = Widen(message);
+        prompt.messageHeight = 88;
+        prompt.maxLength = 64;
+        prompt.button = L"Save";
+        prompt.text = Widen(name);
+        if (!ShowTextPrompt(L"PrisonMPName", prompt)) {
+            return false;
+        }
+        name = Narrow(prompt.text);
+        return true;
+    }
+
+    bool AskYesNo(const std::string& question) override {
+        return MessageBoxW(nullptr, Widen(question).c_str(), kTitle,
+                           MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
     }
 
     fs::path PromptGameDir() override {
