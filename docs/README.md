@@ -2,7 +2,7 @@
 
 ## Players
 
-- [Troubleshooting](troubleshooting.md): Windows warnings, the antivirus, the game build, joining, port forwarding, uninstalling, reporting a problem
+- [Troubleshooting](troubleshooting.md): Windows warnings, the antivirus, the game build, joining, port forwarding, what PrisonMP changes on your PC, uninstalling, reporting a problem
 
 ## Server owners
 
