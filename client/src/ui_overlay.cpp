@@ -218,7 +218,13 @@ void Redraw(bool force) {
         GetTextExtentPoint32W(memory, wide.c_str(), static_cast<int>(wide.size()), &size);
         return static_cast<int32_t>(size.cx);
     };
-    g_ui.layout = LayoutUi(std::move(panels), std::move(notices), width, height, fontHeight, measure);
+    auto measureTitle = [memory, &measure](const std::string& text) {
+        SelectObject(memory, g_ui.boldFont);
+        const int32_t size = measure(text);
+        SelectObject(memory, g_ui.font);
+        return size;
+    };
+    g_ui.layout = LayoutUi(std::move(panels), std::move(notices), width, height, fontHeight, measure, measureTitle);
     g_ui.visible = true;
     const UiLayout& layout = g_ui.layout;
 

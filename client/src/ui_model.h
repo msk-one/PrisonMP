@@ -129,9 +129,11 @@ private:
 };
 
 // Lays panels out in client pixels for a font height; textWidth measures one
-// line of UTF-8 text in that font.
+// line of UTF-8 text in that font, titleWidth one title where titles are drawn
+// in another.
 UiLayout LayoutUi(std::vector<UiPanel> panels, std::vector<UiNotice> notices, int32_t clientWidth,
-                  int32_t clientHeight, int32_t fontHeight, const std::function<int32_t(const std::string&)>& textWidth);
+                  int32_t clientHeight, int32_t fontHeight, const std::function<int32_t(const std::string&)>& textWidth,
+                  const std::function<int32_t(const std::string&)>& titleWidth = {});
 // The topmost panel (and button) under a client point.
 bool HitTestUi(const UiLayout& layout, int32_t x, int32_t y, UiHit& hit);
 

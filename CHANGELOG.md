@@ -7,6 +7,7 @@ Players:
 - While a server restarts, a panel says the game joins again by itself, and it waits fifteen minutes instead of five.
 - A refused join says why in plain words, with the admin's reason for a kick or ban. A banned player used to get nothing at all.
 - With Prison Architect already running, Join now offers to close it and join, instead of only asking you to close it.
+- A panel's title is no longer cut off when it is the widest line in it, in server panels too.
 
 Server owners:
 - Start a Lua resource with `prisonmp_server --new-resource night_shift`.
