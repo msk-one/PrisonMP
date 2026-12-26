@@ -60,6 +60,8 @@ Server* g_interceptServer = nullptr;
 // explicit log - never an unbounded buffer.
 constexpr size_t kMaxHeldGameplayPerClient = 1024;
 constexpr size_t kMaxHeldGameplayBytesPerClient = 8u * 1024u * 1024u;
+// The room plays on while a joiner loads its world, a minute on a slow PC.
+constexpr size_t kMaxHeldGameplayForJoiner = 16384;
 constexpr size_t kMaxPendingJoiners = 7; // actors 2..8 minus the active joiner
 // World loads one connection may fail in a row before it is refused. Each
 // failed load of a live world pauses the room until it is aborted.
@@ -507,6 +509,9 @@ Server::Server(ServerCommandLine command, std::vector<ResourcePackage> packages,
     }
     modIndex_ = IndexModFiles(command_.config.modRoot, mods_);
     checkpointPath_ = CheckpointPathFor(command_.config);
+    if (world_.Loaded()) {
+        roomSpeed_ = LoadRoomSpeed(checkpointPath_);
+    }
     // The log grows across starts; each start begins with this line, so the
     // run before a crash or restart is still there to read.
     if (!command_.config.logPath.empty()) {
@@ -591,7 +596,7 @@ int Server::Run() {
          command_.config.listenHost.c_str(), command_.config.listenPort,
          command_.config.maxPlayers,
          command_.config.joinPassword.empty() ? 0 : 1,
-         serverSpeed_, command_.config.syncCheckSeconds);
+         roomSpeed_.speed, command_.config.syncCheckSeconds);
     Logf("event=connection-limits address-pending-max=%u address-connects-per-minute=%u address-joins-per-minute=%u "
          "session-deadline-seconds=%u",
          command_.config.addressLimits.pendingMax, command_.config.addressLimits.connectsPerMinute,
@@ -934,6 +939,7 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     client.ready = true;
     client.name = hello.clientName.empty() ? "client" : hello.clientName;
     client.requestedName = hello.clientName;
+    client.features = hello.features;
     Logf("event=hello-accepted transport=%u name=%s nonce=%u", id, client.name.c_str(),
          hello.nonce);
     Logf("event=client-info transport=%u release=%s launcher=%s package=%s platform=%s", id, hello.release.c_str(),
@@ -1201,7 +1207,8 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
     // it is in the save is unknowable here. Everyone is paused, so it waits
     // and is replayed in order right after the cut: post-save for the host,
     // held for the joiner.
-    if (hasTransfer_ && !transfer_.hostSaveCut && record->role != StockRole::Host) {
+    // A checkpoint has no joiner to keep in step, so nothing waits for it.
+    if (hasTransfer_ && !transfer_.checkpoint && !transfer_.hostSaveCut && record->role != StockRole::Host) {
         if (deferredNonHost_.size() >= kMaxHeldGameplayPerClient ||
             deferredNonHostBytes_ + packet->dataLength > kMaxHeldGameplayBytesPerClient) {
             Reject(client, DisconnectReason::TooLarge, "gameplay overflow during snapshot pause");
@@ -1523,7 +1530,7 @@ void Server::BeginServedTransfer(ClientState& client, const SessionRecord& recor
          static_cast<unsigned long long>(progress.transferId),
          static_cast<unsigned long long>(record.sessionId), record.actorId);
     SendPause(client, record.actorId, 0, Channel::Bulk);
-    if (!coordinator_.Paused(progress.transferId, serverSpeed_, 1, now) ||
+    if (!coordinator_.Paused(progress.transferId, roomSpeed_.speed, 1, now) ||
         !coordinator_.Drain(progress.transferId, 2, now) ||
         !coordinator_.Serializing(progress.transferId, chunks, static_cast<uint32_t>(token),
                                   now)) {
@@ -1546,8 +1553,13 @@ void Server::BeginServedTransfer(ClientState& client, const SessionRecord& recor
          "bytes=%zu sha256=%s",
          static_cast<unsigned long long>(progress.transferId), chunks, token,
          world_.contentMask, snapshot.block.size(), snapshot.sha256.c_str());
-    if (!SendServedChunk(client)) {
-        AbortTransfer(DisconnectReason::Malformed);
+    // Everything goes out at once: waiting for an ack per chunk costs a round
+    // trip each, and the joiner's transport keeps the order.
+    while (transfer_.chunksRelayed < chunks) {
+        if (!SendServedChunk(client)) {
+            AbortTransfer(DisconnectReason::Malformed);
+            return;
+        }
     }
 }
 
@@ -1579,7 +1591,6 @@ bool Server::SendServedChunk(ClientState& joiner) {
 }
 
 // A served join's RPC 2: exactly one ack per chunk sent, to actor 1, empty.
-// Each ack releases the next chunk until the whole world is out.
 void Server::HandleServedSaveAck(ClientState& client, const StockEvent& stock) {
     if (stock.targetCount != 1 || stock.targetActors[0] != 1) {
         Reject(client, DisconnectReason::Malformed, "save ack must target actor 1");
@@ -1593,12 +1604,6 @@ void Server::HandleServedSaveAck(ClientState& client, const StockEvent& stock) {
     Logf("event=snapshot-ack transfer=%llu actor=%u index=%u source=world",
          static_cast<unsigned long long>(transfer_.transferId), stock.sourceActor,
          transfer_.chunksAcked - 1);
-    if (transfer_.chunksRelayed < world_.snapshot.chunks.size()) {
-        if (!SendServedChunk(client)) {
-            AbortTransfer(DisconnectReason::Malformed);
-        }
-        return;
-    }
     if (transfer_.servedLoaded && transfer_.chunksAcked == transfer_.chunksRelayed) {
         FinishServedTransfer();
     }
@@ -1608,7 +1613,7 @@ void Server::HandleServedSaveAck(ClientState& client, const StockEvent& stock) {
 // confirms its own resume.
 void Server::FinishServedTransfer() {
     const uint64_t transferId = transfer_.transferId;
-    SendResumeToLoadedClients();
+    SendResume(transfer_.joinerTransport);
     coordinator_.Resumed(transferId, CurrentTimeMs());
     Logf("event=snapshot-resumed transfer=%llu source=world",
          static_cast<unsigned long long>(transferId));
@@ -1616,9 +1621,11 @@ void Server::FinishServedTransfer() {
 }
 
 // A checkpoint asks the simulator for its save the way a joiner does, as
-// stock actor kCheckpointActorId: the simulator alone pauses, drains and
-// gets the AuthoriseConnection replay; its stock save path streams RPC 4, 8,
-// 1 and 3 to that actor and the server acknowledges each chunk itself. The
+// stock actor kCheckpointActorId: the simulator gets an AuthoriseConnection
+// and its stock save path streams RPC 4, 8, 1 and 3 to that actor, and the
+// server acknowledges each chunk itself. The game writes its whole world in
+// one call on its own thread and compresses that copy on another, so the save
+// is one moment of the prison without a pause, and play goes on. The
 // decoded world replaces the server's and is written to the checkpoint file.
 // Only one transfer runs at a time, so a checkpoint asked for during a join
 // waits for it.
@@ -1681,7 +1688,23 @@ void Server::BeginCheckpoint(const char* reason) {
     Logf("event=checkpoint-begin transfer=%llu trigger=%s simulator=%u credential=%s",
          static_cast<unsigned long long>(progress.transferId), reason, hostRecord->actorId,
          own.empty() ? "empty" : "own");
-    SendPause(hostIt->second, hostRecord->actorId, transfer_.hostGameplaySnapshot);
+    if (!coordinator_.Paused(progress.transferId, roomSpeed_.speed, 1, now) ||
+        !coordinator_.Drain(progress.transferId, 2, now)) {
+        AbortTransfer(DisconnectReason::Aborted);
+        return;
+    }
+    ReplayAuthorization();
+}
+
+void Server::ReplayAuthorization() {
+    const auto hostIt = clients_.find(transfer_.hostTransport);
+    if (hostIt == clients_.end()) {
+        return;
+    }
+    Send(hostIt->second, Channel::Bulk, EncodeStockEvent(transfer_.authorization), true);
+    Logf("event=snapshot-auth-replay transfer=%llu actor=%u payload-size=%llu",
+         static_cast<unsigned long long>(transfer_.transferId), transfer_.authorization.sourceActor,
+         static_cast<unsigned long long>(transfer_.authorization.payload.size()));
 }
 
 void Server::HandleCheckpointSaveRpc(ClientState& host, const StockEvent& stock) {
@@ -1759,7 +1782,8 @@ void Server::FinishCheckpoint() {
              world_.snapshot.sha256.c_str(), world_.contentMask);
     }
     const std::string trigger = transfer_.checkpointTrigger;
-    SendResumeToLoadedClients();
+    coordinator_.Resumed(transferId, CurrentTimeMs());
+    CompleteTransfer();
     resources_.OnGameEvent("checkpoint_saved", {ScriptString(trigger)});
 }
 
@@ -2041,6 +2065,9 @@ void Server::HandleHostSaveRpc(ClientState& client, const StockEvent& stock) {
         Logf("event=snapshot-save-count transfer=%llu chunks=%u second=%u",
              static_cast<unsigned long long>(transferId), chunks, uncompressedSize);
         ReleaseDeferredNonHost();
+        // The save is complete, so the room plays on while it travels and
+        // loads. What happens meanwhile is held for the joiner.
+        ResumeRoom();
         return;
     }
     if (progress->state != SnapshotState::TransferringChunks) {
@@ -2126,15 +2153,7 @@ void Server::OnSnapshotControl(ClientState& client, const ENetPacket* packet) {
         // authorization through the stock host save path. The replay is
         // save-path traffic: it travels on the Bulk channel so it never
         // pollutes the gameplay sequence barrier.
-        const auto hostIt = clients_.find(transfer_.hostTransport);
-        if (hostIt != clients_.end()) {
-            Send(hostIt->second, Channel::Bulk, EncodeStockEvent(transfer_.authorization),
-                 true);
-            Logf("event=snapshot-auth-replay transfer=%llu actor=%u payload-size=%llu",
-                 static_cast<unsigned long long>(transferId),
-                 transfer_.authorization.sourceActor,
-                 static_cast<unsigned long long>(transfer_.authorization.payload.size()));
-        }
+        ReplayAuthorization();
         break;
     }
     case SnapshotPhase::Loaded: {
@@ -2166,7 +2185,9 @@ void Server::OnSnapshotControl(ClientState& client, const ENetPacket* packet) {
             }
             break;
         }
-        SendResumeToLoadedClients();
+        SendResume(transfer_.joinerTransport);
+        transfer_.joinerLoaded = true;
+        FinishJoinTransfer();
         break;
     }
     case SnapshotPhase::Resumed: {
@@ -2174,13 +2195,16 @@ void Server::OnSnapshotControl(ClientState& client, const ENetPacket* packet) {
             Logf("event=snapshot-reject transport=%u phase=6 reason=not-host", id);
             return;
         }
-        if (!coordinator_.Resumed(transferId, now)) {
+        // The simulator resumes long before the joiner has loaded, so its
+        // answer can outlive a transfer the joiner ended.
+        if (control.transferId != transferId || !transfer_.hostSaveCut || transfer_.hostResumed) {
             Logf("event=snapshot-reject transport=%u phase=6 reason=stale-transfer", id);
             return;
         }
         Logf("event=snapshot-resumed transfer=%llu",
              static_cast<unsigned long long>(transferId));
-        CompleteTransfer();
+        transfer_.hostResumed = true;
+        FinishJoinTransfer();
         break;
     }
     case SnapshotPhase::Abort: {
@@ -2208,41 +2232,46 @@ void Server::OnSnapshotControl(ClientState& client, const ENetPacket* packet) {
     }
 }
 
-void Server::SendResumeToLoadedClients() {
-    if (!hasTransfer_) {
+void Server::SendResume(uint16_t transportId) {
+    const auto it = clients_.find(transportId);
+    if (!hasTransfer_ || it == clients_.end()) {
         return;
     }
-    const auto* progress = coordinator_.Progress();
+    const SessionRecord* record = SessionFor(it->second);
     SnapshotControl resume{};
     resume.transferId = transfer_.transferId;
+    resume.actorId = record ? record->actorId : 0;
     resume.phase = SnapshotPhase::Resume;
-    resume.sequence = progress->sequence;
-    resume.previousSpeed = progress->previousSpeed;
-    const auto sendResume = [&](uint16_t transportId) {
-        const auto it = clients_.find(transportId);
-        if (it == clients_.end()) {
-            return;
-        }
-        const SessionRecord* record = SessionFor(it->second);
-        resume.actorId = record ? record->actorId : 0;
-        Send(it->second, Channel::Control, EncodeSnapshotControl(resume), true);
-        Logf("event=snapshot-resume-sent transfer=%llu actor=%u prev-speed=%d",
-             static_cast<unsigned long long>(resume.transferId), resume.actorId,
-             resume.previousSpeed);
-    };
-    sendResume(transfer_.hostTransport);
-    sendResume(transfer_.joinerTransport);
-    if (transfer_.served || transfer_.checkpoint) {
-        return;
-    }
+    resume.sequence = coordinator_.Progress()->sequence;
+    // The room's speed rather than what the simulator read as it stopped: a
+    // change on its way to it then would leave the joiner at the old one.
+    resume.previousSpeed = roomSpeed_.speed;
+    Send(it->second, Channel::Control, EncodeSnapshotControl(resume), true);
+    Logf("event=snapshot-resume-sent transfer=%llu actor=%u prev-speed=%d",
+         static_cast<unsigned long long>(resume.transferId), resume.actorId, resume.previousSpeed);
+}
+
+// Everyone who was playing when the join began: the simulator and the other
+// loaded games, not the joiner.
+void Server::ResumeRoom() {
+    SendResume(transfer_.hostTransport);
     for (auto& [otherId, other] : clients_) {
         if (otherId == transfer_.hostTransport || otherId == transfer_.joinerTransport) {
             continue;
         }
         const SessionRecord* otherRecord = SessionFor(other);
         if (otherRecord && otherRecord->state == SessionState::Ready) {
-            sendResume(otherId);
+            SendResume(otherId);
         }
+    }
+}
+
+// A join is over once the simulator plays again and the joiner has loaded,
+// whichever comes last.
+void Server::FinishJoinTransfer() {
+    if (transfer_.hostResumed && transfer_.joinerLoaded &&
+        coordinator_.Resumed(transfer_.transferId, CurrentTimeMs())) {
+        CompleteTransfer();
     }
 }
 
@@ -2475,7 +2504,7 @@ bool Server::HoldGameplayFor(uint16_t transportId, const std::vector<uint8_t>& e
         return true;
     }
     auto& held = heldGameplay_[transportId];
-    if (heldOverflowTransport_ == transportId || held.messages.size() >= kMaxHeldGameplayPerClient ||
+    if (heldOverflowTransport_ == transportId || held.messages.size() >= kMaxHeldGameplayForJoiner ||
         held.bytes + encoded.size() > kMaxHeldGameplayBytesPerClient) {
         // A dropped event would desync the joiner's world; FailHeldOverflow
         // fails the joiner once the caller's delivery loop ends.
@@ -2655,6 +2684,9 @@ void Server::OnSessionRequest(ClientState& client, const ENetPacket* packet) {
     }
     if (!HasPlayerSlot(request)) {
         Reject(client, DisconnectReason::ServerFull, ReasonText(DisconnectReason::ServerFull));
+        return;
+    }
+    if (RefuseOlderGame(client)) {
         return;
     }
     if (!client.modsActive) {
@@ -2864,6 +2896,10 @@ bool Server::HasPlayerSlot(const SessionRequest& request) const {
 
 void Server::AcceptSession(ClientState& client, const SessionRequest& request) {
     const uint16_t id = IdFor(client);
+    // The room may have been paused while it fetched mods and resources.
+    if (RefuseOlderGame(client)) {
+        return;
+    }
     if (!HasPlayerSlot(request)) {
         Reject(client, DisconnectReason::ServerFull, ReasonText(DisconnectReason::ServerFull));
         return;
@@ -3209,6 +3245,9 @@ void Server::EndClientSession(ClientState& client, DisconnectReason reason) {
         BroadcastPresence(PresenceChange::Left, actorId, reason);
         if (wasReady) {
             resources_.OnPlayerLeft(actorId);
+            if (roomSpeed_.speed == 0 && MayChangeSpeed(client)) {
+                TellWhoCanResume();
+            }
         }
         if (hostLoss && world_.Loaded()) {
             resources_.OnGameEvent("simulator_left", {ScriptInteger(actorId)});
@@ -3512,7 +3551,7 @@ void Server::AttachResources() {
     actions.log = [this](const std::string& line) { Logf("%s", line.c_str()); };
     actions.sendToReadyClients = [this](const ResourceEvent& event) { SendToReadyClients(event); };
     actions.requestGameSpeed = [this](const std::string& resource, int32_t speed) {
-        return ApplyResourceSpeed(resource, speed);
+        return ApplyResourceSpeed(resource, speed, "resource " + resource);
     };
     actions.readyActors = [this] { return ReadyActors(); };
     actions.sendScriptEvent = [this](int32_t target, const ScriptEvent& event) {
@@ -3668,13 +3707,18 @@ std::string Server::AdminStateJson() const {
         resources += (resources.empty() ? "" : ",") + std::string("{\"name\":") + JsonString(name) +
                      ",\"state\":" + JsonString(ResourceRunStateName(state)) + "}";
     }
+    std::string speeds;
+    for (const int32_t speed : kRoomSpeeds) {
+        speeds += (speeds.empty() ? "" : ",") + std::to_string(speed);
+    }
     return "{\"server\":{\"name\":" + JsonString(command_.config.serverName) +
            ",\"port\":" + std::to_string(command_.config.listenPort) +
            ",\"maxPlayers\":" + std::to_string(command_.config.maxPlayers) +
            ",\"version\":" + JsonString(kVersion) + ",\"protocol\":" + std::to_string(kProtocolVersion) +
            ",\"uptimeSeconds\":" + std::to_string((CurrentTimeMs() - startedMs_) / 1000) +
            ",\"world\":" + JsonString(world_.Loaded() ? world_.path.filename().u8string() : std::string("none")) +
-           ",\"checkpoints\":" + std::to_string(checkpointsSaved_) + ",\"speed\":" + std::to_string(serverSpeed_) +
+           ",\"checkpoints\":" + std::to_string(checkpointsSaved_) + ",\"speed\":" + std::to_string(roomSpeed_.speed) +
+           ",\"speeds\":[" + speeds + "],\"paused\":" + JsonString(PausedText()) +
            "},\"players\":[" + players +
            "],\"bans\":[" + bans + "],\"resources\":[" + resources + "],\"logNext\":" + std::to_string(logSeq_) + "}";
 }
@@ -3774,6 +3818,7 @@ void Server::RunConsoleLine(const std::string& rawLine) {
     case OperatorCommandKind::Ace:
         if (access_.Apply(command.ace, error)) {
             Logf("event=ace-changed line=%s", rawLine.c_str());
+            SendSpeedStatus();
         } else {
             Logf("event=console-error error=%s", error.c_str());
         }
@@ -3866,8 +3911,9 @@ void Server::LogStatus() {
         }
     }
     const auto status = resources_.Status();
-    Logf("event=status sessions=%zu ready=%zu transfer=%d resources=%zu", sessions, ready, hasTransfer_ ? 1 : 0,
-         status.size());
+    Logf("event=status sessions=%zu ready=%zu transfer=%d resources=%zu speed=%d%s", sessions, ready,
+         hasTransfer_ ? 1 : 0, status.size(), roomSpeed_.speed,
+         roomSpeed_.speed == 0 ? (" " + PausedText()).c_str() : "");
     for (const auto& [name, state] : status) {
         Logf("event=resource-status resource=%s state=%s", name.c_str(), ResourceRunStateName(state));
     }
@@ -3894,7 +3940,107 @@ void Server::OnSessionBecameReady(uint16_t transportId, uint16_t actorId) {
         Send(it->second, Channel::Control, EncodeScriptEvent(change), true);
     }
     BroadcastPresence(PresenceChange::Ready, actorId, DisconnectReason::None);
+    it->second.speedStatus.reset();
+    SendSpeedStatus();
+    if (roomSpeed_.speed == 0) {
+        SendChatTo(actorId, MayChangeSpeed(it->second)
+                                ? "The game is paused. A speed button under the clock or /speed 1 resumes it."
+                                : "The game is paused. An admin can resume it.");
+    }
     resources_.OnPlayerReady(actorId);
+}
+
+bool Server::MayChangeSpeed(const ClientState& client) const {
+    return access_.IsAllowed(client.identifiers, "command.speed");
+}
+
+void Server::StoreRoomSpeed(int32_t speed, const std::string& by) {
+    if (speed != roomSpeed_.speed) {
+        roomSpeed_ = {speed, static_cast<uint64_t>(std::time(nullptr)), by};
+        if (world_.Loaded() && !SaveRoomSpeed(checkpointPath_, roomSpeed_)) {
+            Logf("error=speed-not-saved path=%s", checkpointPath_.u8string().c_str());
+        }
+    }
+    SendSpeedStatus();
+}
+
+std::string Server::PausedText() const {
+    if (roomSpeed_.speed != 0) {
+        return {};
+    }
+    return "paused since " + FormatLogTime(roomSpeed_.sinceUnixSeconds * 1000).substr(0, 19) + "Z by " + roomSpeed_.by;
+}
+
+std::string Server::SpeedRefusal(int32_t speed) const {
+    if (OlderGamesKnowSpeed(speed)) {
+        return {};
+    }
+    std::string names;
+    size_t older = 0;
+    for (const auto& [id, client] : clients_) {
+        const SessionRecord* record = SessionFor(client);
+        const bool inRoom = client.handoverPending || (record && record->state != SessionState::Disconnected);
+        if (!inRoom || client.rejected || (client.features & kFeatureSpeedStatus) != 0) {
+            continue;
+        }
+        if (++older <= 2) {
+            names += (names.empty() ? "" : ", ") + client.displayName;
+        }
+    }
+    if (older == 0) {
+        return {};
+    }
+    if (older > 2) {
+        names += " and " + std::to_string(older - 2) + " more";
+    }
+    return "every game here needs PrisonMP 0.2.1 for that; to update: " + names;
+}
+
+bool Server::RefuseOlderGame(ClientState& client) {
+    if (OlderGamesKnowSpeed(roomSpeed_.speed) || (client.features & kFeatureSpeedStatus) != 0) {
+        return false;
+    }
+    Logf("event=older-game-refused transport=%u speed=%d", IdFor(client), roomSpeed_.speed);
+    const std::string state = roomSpeed_.speed == 0 ? "is paused" : "runs at " + std::to_string(roomSpeed_.speed) + "x";
+    Reject(client, DisconnectReason::ProtocolMismatch,
+           "The game on this server " + state + ", which your PrisonMP cannot follow. Update it from " +
+               kDownloadShort + ", or come back when the game runs at normal speed.");
+    return true;
+}
+
+void Server::TellWhoCanResume() {
+    bool anyone = false;
+    for (const auto& [id, client] : clients_) {
+        const SessionRecord* record = SessionFor(client);
+        if (!record || record->state != SessionState::Ready || client.rejected) {
+            continue;
+        }
+        if (MayChangeSpeed(client)) {
+            return;
+        }
+        anyone = true;
+    }
+    if (anyone) {
+        SendChat(0, "The game stays paused until an admin is back or the server resumes it.");
+    }
+}
+
+void Server::SendSpeedStatus() {
+    for (auto& [id, client] : clients_) {
+        const SessionRecord* record = SessionFor(client);
+        if ((client.features & kFeatureSpeedStatus) == 0 || client.rejected || !record ||
+            record->state != SessionState::Ready) {
+            continue;
+        }
+        const SpeedStatus status{roomSpeed_.speed, MayChangeSpeed(client)};
+        if (client.speedStatus == status) {
+            continue;
+        }
+        client.speedStatus = status;
+        Send(client, Channel::Control, EncodeSpeedStatus(status), true);
+        Logf("event=speed-status-sent actor=%u speed=%d may-change=%d", record->actorId, status.speed,
+             status.mayChange ? 1 : 0);
+    }
 }
 
 // The player holding actor 1 of the server's world loaded it like everyone
@@ -4149,6 +4295,10 @@ bool Server::ScriptQuery(const std::string& kind, const ScriptValue& argument, S
         }
         return true;
     }
+    if (kind == "gameSpeed") {
+        out = ScriptInteger(roomSpeed_.speed);
+        return true;
+    }
     if (kind == "playerIdentifiers") {
         if (argument.type != ScriptValueType::Integer || argument.integerValue < 1 ||
             argument.integerValue > kMaxActorId) {
@@ -4389,6 +4539,8 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
     }
     Logf("event=%s identifier=%s name=%s by=%s", grant ? "op-granted" : "op-revoked", license.c_str(), name.c_str(),
          byActor == 0 ? "console" : ("actor:" + std::to_string(byActor)).c_str());
+    // The speed buttons come and go with the right.
+    SendSpeedStatus();
     const std::string who = byName.empty() ? "The server" : byName;
     for (const uint16_t actor : told) {
         SendChatTo(actor, grant        ? who + " made you an admin."
@@ -4400,24 +4552,35 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
 }
 
 bool Server::SetServerSpeed(int32_t speed, const std::string& by, const std::string& name, std::string& error) {
-    if (speed != 1 && speed != 2) {
-        error = "speed needs 1 or 2 (normal or fast)";
+    if (!IsRoomSpeed(speed)) {
+        error = "speed needs " + RoomSpeedChoices();
         return false;
     }
+    error = SpeedRefusal(speed);
+    if (!error.empty()) {
+        return false;
+    }
+    const bool wasPaused = roomSpeed_.speed == 0;
+    const std::string setter = name.empty() ? "the " + by : name;
     if (hasTransfer_) {
         error = "a player is joining; set the speed again in a moment";
         return false;
     }
     if (HasReadyHost()) {
-        if (!ApplyResourceSpeed("", speed)) {
+        if (!ApplyResourceSpeed("", speed, setter)) {
             error = "the speed could not be sent";
             return false;
         }
     } else {
-        serverSpeed_ = speed;
+        StoreRoomSpeed(speed, setter);
     }
     Logf("event=server-speed speed=%d by=%s", speed, by.c_str());
-    SendChat(0, "Game speed set to " + std::to_string(speed) + "x" + (name.empty() ? "" : " by " + name) + ".");
+    const std::string who = name.empty() ? "" : " by " + name;
+    if (speed == 0) {
+        SendChat(0, "Game paused" + who + ". An admin can resume it.");
+    } else {
+        SendChat(0, (wasPaused ? "Game resumed at " : "Game speed set to ") + std::to_string(speed) + "x" + who + ".");
+    }
     return true;
 }
 
@@ -4675,9 +4838,13 @@ void Server::SendToReadyClients(const ResourceEvent& event) {
     }
 }
 
-bool Server::ApplyResourceSpeed(const std::string& resource, int32_t speed) {
+bool Server::ApplyResourceSpeed(const std::string& resource, int32_t speed, const std::string& by) {
     if (hasTransfer_) {
         Logf("event=resource-speed-refused resource=%s reason=transfer-active", resource.c_str());
+        return false;
+    }
+    if (const std::string refusal = SpeedRefusal(speed); !refusal.empty()) {
+        Logf("event=resource-speed-refused resource=%s reason=older-game detail=%s", resource.c_str(), refusal.c_str());
         return false;
     }
     const ClientState* host = nullptr;
@@ -4706,8 +4873,8 @@ bool Server::ApplyResourceSpeed(const std::string& resource, int32_t speed) {
             Send(client, Channel::Control, encoded, true);
         }
     }
-    serverSpeed_ = speed;
     Logf("event=resource-speed-sent resource=%s speed=%d", resource.c_str(), speed);
+    StoreRoomSpeed(speed, by);
     return true;
 }
 
@@ -4861,9 +5028,9 @@ void Server::SendServerSpeed(ClientState& authority) {
     control.kind = ResourceEventKind::Custom;
     control.name = kResourceSpeedControlName;
     control.value.type = ScriptValueType::Integer;
-    control.value.integerValue = serverSpeed_;
+    control.value.integerValue = roomSpeed_.speed;
     Send(authority, Channel::Control, EncodeResourceEvent(control), true);
-    Logf("event=server-speed-sent transport=%u speed=%d", IdFor(authority), serverSpeed_);
+    Logf("event=server-speed-sent transport=%u speed=%d", IdFor(authority), roomSpeed_.speed);
 }
 
 void Server::Shutdown() {

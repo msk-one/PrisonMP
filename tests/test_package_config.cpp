@@ -97,6 +97,15 @@ PRISONMP_TEST(package_server_conf_works_in_a_folder_with_any_name) {
     Check(fs::is_directory(package.root / "logs"));
 }
 
+PRISONMP_TEST(package_install_uses_the_name_the_player_picked) {
+    const Package package(L"name");
+    std::ofstream(package.root / "launcher.ini", std::ios::binary) << "# PrisonMP launcher settings\ngame_dir=C:\\x\nname=Zo\xC3\xAB = 1\n";
+    package.Run(L"Write-ProxyIni '" + (package.root / "prisonmp.ini").wstring() +
+                L"' @('mode=connect', 'server=203.0.113.7:27150', ('name=' + (Get-PlayerName '" +
+                (package.root / "launcher.ini").wstring() + L"')))");
+    Check(ReadIni(Read(package.root / "prisonmp.ini")).playerName == "Zo\xC3\xAB = 1");
+}
+
 PRISONMP_TEST(package_server_conf_can_be_open) {
     const Package package(L"open");
     const std::string text = package.Run(L"Initialize-ServerConfig -Open; Get-JoinPasswordText");

@@ -42,6 +42,14 @@ PRISONMP_TEST(version_mismatch_text_says_who_updates_and_where) {
     }
 }
 
+// The installer sends players to this heading of the troubleshooting page.
+PRISONMP_TEST(installer_links_to_a_heading_of_the_troubleshooting_page) {
+    const std::string script = ReadSource("package/installer/PrisonMP.iss");
+    Check(script.find("/docs/troubleshooting.md") != std::string::npos);
+    Check(script.find("#what-does-prisonmp-change-on-my-pc") != std::string::npos);
+    Check(ReadSource("docs/troubleshooting.md").find("\n## What does PrisonMP change on my PC?\n") != std::string::npos);
+}
+
 PRISONMP_TEST(version_has_a_changelog_section_release_notes_and_the_readme_status) {
     const std::string version = prisonmp::kVersion;
     Check(ReadSource("CHANGELOG.md").find("\n## " + version) != std::string::npos);

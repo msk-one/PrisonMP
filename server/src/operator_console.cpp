@@ -135,8 +135,8 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         return true;
     }
     if (text.rfind("speed", 0) == 0 && (text.size() == 5 || text[5] == ' ')) {
-        if (text != "speed 1" && text != "speed 2") {
-            error = "speed needs 1 or 2 (normal or fast)";
+        if (text.size() != 7 || !IsRoomSpeed(text[6] - '0')) {
+            error = "speed needs " + RoomSpeedChoices();
             return false;
         }
         out.kind = OperatorCommandKind::Speed;
@@ -171,7 +171,7 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
     } else {
         error = "unknown command (expected status, players, world, world save PATH, checkpoint, say TEXT, start NAME, "
                 "stop NAME, restart NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, op PLAYER, deop PLAYER, aces, "
-                "add_ace, add_principal, speed 1|2 or quit)";
+                "add_ace, add_principal, speed N or quit)";
         return false;
     }
     if (space == std::string_view::npos) {

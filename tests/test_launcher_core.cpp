@@ -2,8 +2,16 @@
 
 #include "prisonmp/version.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 #include "test_support.h"
 
@@ -23,6 +31,80 @@ PRISONMP_TEST(launcher_parses_join_uris) {
         Check(!launcher::ParseJoinUri(bad));
     }
 }
+
+PRISONMP_TEST(launcher_reads_a_name_from_a_join_link) {
+    const auto name = [](const std::string& parameters) {
+        const auto target = launcher::ParseJoinUri("prisonmp://203.0.113.7:27150/?" + parameters);
+        Check(target && target->host == "203.0.113.7" && target->port == 27150);
+        Check(!target->nameRefused);
+        return target->playerName;
+    };
+    Check(name("name=Warden") == "Warden");
+    Check(name("name=Warden%20Alpha") == "Warden Alpha");
+    Check(name("name=%C5%81ucja") == "\xC5\x81ucja");
+    Check(name("name=%e6%97%a5%e6%9c%ac") == "\xE6\x97\xA5\xE6\x9C\xAC");
+    Check(name("name=a%26name%3Db%2B+") == "a&name=b++");
+    // Later links may say more than this release knows.
+    Check(name("") == "" && name("theme=dark") == "" && name("v=2&name=Bob&x") == "Bob" && name("Name=Bob") == "");
+    const auto plain = launcher::ParseJoinUri("prisonmp://203.0.113.7:27150");
+    Check(plain && plain->playerName.empty() && !plain->nameRefused);
+}
+
+// Any web page can make a link. The worst one can do is bring a name that is
+// not allowed, which counts as none.
+PRISONMP_TEST(launcher_refuses_hostile_names_in_links) {
+    for (const char* bad :
+         {"name=", "name=%20", "name=%20Bob", "name=Bob%20", "name=Bob%0A", "name=Bob%0D%0Agame_dir%3DC:%5CWindows",
+          "name=Bob%00", "name=%1B%5B31mBob", "name=%E2%80%AEBob", "name=B%E2%80%8Bob", "name=Server", "name=%5BAdmin%5D",
+          "name=%D0%90dmin", "name=Bob%22%20--prisonmp-host", "name=Bob%22%20--prisonmp-connect%3D6.6.6.6:1",
+          "name=..%5C..%5Cpops_api.dll", "name=%3Cscript%3E", "name=Bob%", "name=Bob%2", "name=Bob%GG", "name=%FF",
+          "name=%C0%AF", "name=%ED%A0%80", "name=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name=Bob&name=Eve",
+          "name=Server&name=Bob", "name=Bob&name=Bob"}) {
+        const auto target = launcher::ParseJoinUri(std::string("prisonmp://203.0.113.7:27150/?") + bad);
+        Check(target && target->host == "203.0.113.7" && target->port == 27150);
+        Check(target->playerName.empty() && target->nameRefused);
+    }
+    const auto huge = launcher::ParseJoinUri("prisonmp://203.0.113.7:27150/?name=" + std::string(100000, 'a'));
+    Check(huge && huge->playerName.empty() && huge->nameRefused);
+    // Not something a browser sends: no join at all.
+    for (const char* bad : {"prisonmp://host:27150/?name=Bob --prisonmp-host", "prisonmp://host:27150/?name=Bob\" --uninstall",
+                            "prisonmp://host:27150/?name=Bob\nx", "prisonmp://host:27150/?name=Bob#x",
+                            "prisonmp://host:27150?name=Bob", "prisonmp://host:27150//?name=Bob",
+                            "prisonmp://host:27150/x/?name=Bob", "prisonmp:///?name=Bob", "prisonmp://?name=Bob",
+                            "prisonmp://host/?name=Bob:27150", "prisonmp://Bob@host:27150/?name=Bob"}) {
+        Check(!launcher::ParseJoinUri(bad));
+    }
+}
+
+#ifdef _WIN32
+// However a name looks, the game gets it as one argument.
+PRISONMP_TEST(launcher_passes_a_name_as_one_argument) {
+    for (const char* name : {"--uninstall", "-x --connect=6.6.6.6:1", "%PATH% & calc", "'quoted'", "a^b|c", "/s ?"}) {
+        const std::string link = [&] {
+            std::string encoded = "prisonmp://203.0.113.7:27150/?name=";
+            char hex[4];
+            for (const char* c = name; *c; ++c) {
+                std::snprintf(hex, sizeof(hex), "%%%02X", static_cast<unsigned>(static_cast<unsigned char>(*c)));
+                encoded += hex;
+            }
+            return encoded;
+        }();
+        const auto target = launcher::ParseJoinUri(link);
+        Check(target && target->playerName == name);
+        const auto arguments = launcher::GameArguments(*target, "", target->playerName);
+        std::wstring commandLine = L"game.exe";
+        for (const auto& argument : arguments) {
+            commandLine += L" " + launcher::QuoteArgument(std::wstring(argument.begin(), argument.end()));
+        }
+        int count = 0;
+        wchar_t** parsed = CommandLineToArgvW(commandLine.c_str(), &count);
+        Check(parsed && count == static_cast<int>(arguments.size()) + 1);
+        const std::wstring expected = L"--prisonmp-name=" + std::wstring(name, name + std::strlen(name));
+        Check(std::count_if(parsed, parsed + count, [&](const wchar_t* one) { return expected == one; }) == 1);
+        LocalFree(parsed);
+    }
+}
+#endif
 
 PRISONMP_TEST(launcher_reads_steam_library_folders) {
     const std::string vdf =
@@ -102,8 +184,15 @@ PRISONMP_TEST(launcher_reads_steam_persona_name) {
 }
 
 PRISONMP_TEST(launcher_settings_roundtrip) {
-    const auto text = launcher::WriteSettingsGameDir("D:\\Games\\Prison Architect");
+    const auto text = launcher::WriteSettings("D:\\Games\\Prison Architect", "");
     const auto dir = launcher::ReadSettingsGameDir(text);
     Check(dir && dir->string() == "D:\\Games\\Prison Architect");
+    Check(launcher::ReadSettingsPlayerName(text).empty());
     Check(!launcher::ReadSettingsGameDir("# nothing\ngame_dir=\n"));
+    const auto both = launcher::WriteSettings("D:\\Games", "Zo\xC3\xAB = #1");
+    Check(launcher::ReadSettingsGameDir(both)->string() == "D:\\Games");
+    Check(launcher::ReadSettingsPlayerName(both) == "Zo\xC3\xAB = #1");
+    Check(!launcher::ReadSettingsGameDir(launcher::WriteSettings("", "Bob")));
+    // Someone edited the file by hand.
+    Check(launcher::ReadSettingsPlayerName("name=Server\n").empty());
 }

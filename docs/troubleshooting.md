@@ -60,6 +60,10 @@ plays together, and so does everything from 0.2.x, but not one with the other.
   run it over your version, with the game closed. With the zip, unpack the new
   one over the old folder and run `PrisonMP Launcher.exe` once. If you joined
   through `install.bat`, run that again too. Your identity and settings stay.
+- **You did update and still read this?** An older copy of PrisonMP is still on
+  your PC, for example in the folder of a zip, and it opened the link. Open
+  **PrisonMP** on your desktop or in the Start menu, press Join again and
+  delete the old folder. From 0.2.1 on, older copies no longer take the links.
 - **"Its owner has to update it"**: the server is the older one. Pick another
   on [hub.prison.mp](https://hub.prison.mp), or tell its owner.
 
@@ -68,9 +72,9 @@ PrisonMP version (protocol 14)". The answer is the same: update.
 
 ## I press Join and nothing happens
 
-1. Run the installer again, then press Join again. That sets up the links.
-   With the zip, run `PrisonMP Launcher.exe` once instead, and again whenever
-   you move the folder.
+1. Open **PrisonMP** on your desktop or in the Start menu, then press Join
+   again. That sets up the links. With the zip, run `PrisonMP Launcher.exe`
+   once instead, and again whenever you move the folder.
 2. When the browser asks whether to open PrisonMP, allow it.
 3. Close Prison Architect if it is running, and start Steam.
 4. Look for a PrisonMP window behind the browser, such as the password
@@ -95,6 +99,18 @@ then on the game joins that server every time it starts, until you run
 - If your PrisonMP is 0.1.2 or older and the server is newer, the game stays in
   its menu and tries again and again. The reason shows at the lower left.
   [Update PrisonMP](#this-server-runs-prisonmp--you-have-prisonmp-).
+
+## The bottom of the game's interface is cut off
+
+This is the game's own, with or without PrisonMP, and depends on two of your
+settings. Try borderless first, in the game's graphics options:
+
+- **Windowed at the full size of your screen.** The title bar takes space the
+  game still draws for, so the toolbar loses the top of its buttons and the
+  ends of long names. Borderless looks the same without the title bar and cuts
+  none of that. Fullscreen or a smaller window works too.
+- **Windows display scaling of 150% or more.** The second line of "Walls &
+  Doors" and "Quick Build" does not fit, in fullscreen too. At 125% it does.
 
 ## "The server did not answer"
 
@@ -140,6 +156,50 @@ server's window shows `event=master-check` once the list has reached it. If
 that line does not come within a minute, the port is not reachable from the
 internet. Everything else about
 running a server is in [hosting.md](hosting.md).
+
+## What does PrisonMP change on my PC?
+
+**In the game folder:** nothing until you join a server. Then PrisonMP replaces
+one file, `pops_api.dll`, and keeps the original next to it as
+`pops_api_original.dll`. A normal start from Steam still plays stock. The
+game's EXE is never modified.
+
+**Outside the game folder:** PrisonMP installs into
+`%LOCALAPPDATA%\Programs\PrisonMP` for your Windows user only, without
+administrator rights. It registers `prisonmp://` links, adds a PrisonMP folder
+to the Start menu and an icon to the desktop, and keeps its data in
+`%LOCALAPPDATA%\PrisonMP`.
+
+**Your mods:** a server can bring its own. One of yours that would clash is set
+aside while you play there and comes back when you leave
+([more on mods](mods.md#what-players-see)).
+
+[Uninstalling](#how-do-i-uninstall-it) undoes all of it. Only your player
+identity and logs stay, in `%LOCALAPPDATA%\PrisonMP`, and your own server's
+settings and saves if you hosted.
+
+PrisonMP is an unofficial community project, not affiliated with or endorsed by
+Introversion Software or Paradox Interactive.
+
+## How do I change my name?
+
+Type a new one on [hub.prison.mp](https://hub.prison.mp) and press Join.
+PrisonMP asks whether to play as that name and remembers it, also for links
+from friends. Without the hub, open **Change my player name** in the Start menu
+under PrisonMP, or run `change-name.bat` in the folder of the zip. Leave the
+name empty there to go back to your Steam name.
+
+A name has up to 32 letters or numbers in any language, fewer with accents or
+in other alphabets. Invisible characters, `"`, `\`, `<` and `>` are not
+allowed, and neither is a name that reads like the server or an admin.
+
+- **I am "Player 3"**: your name is not allowed, or there is none. Pick one.
+- **I am "Name (2)"**: another player on that server has the same name.
+- **The hub has no name field**: it says that names need PrisonMP 0.2.1. If you
+  have that or a newer one, press "I have it".
+- **I join through `install.bat`**: run it again after you change your name.
+- **PrisonMP asks "Play as ...?" and that is not me**: the link came with
+  somebody else's name. Choose No and you join under your own.
 
 ## How do I uninstall it?
 
