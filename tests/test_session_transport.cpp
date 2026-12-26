@@ -1039,7 +1039,15 @@ void ScenarioOpSurvivesARestart() {
     ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
     Check(second("nobody", "/op Nobody Here").find("text=Nobody here is called Nobody Here.") != std::string::npos);
     Check(second("denied", "/kick 1").find("text=You are not allowed to use /kick.") != std::string::npos);
-    Check(second("promotes", "/op Second Player").find("text=Second Player made you an admin.") != std::string::npos);
+    // A name proves nothing: it only says who that is and what to type.
+    const std::string byName = second("by-name", "/op Second Player");
+    Check(byName.find("text=Second Player (player 2, license ending ") != std::string::npos);
+    Check(byName.find("use /op 2.") != std::string::npos && byName.find("made you an admin") == std::string::npos);
+    Check(!std::filesystem::exists(server.dir / "ops.txt") ||
+          prisonmp::test::ReadTextFile(server.dir / "ops.txt").find("license:") == std::string::npos);
+    const std::string promoted = second("promotes", "/op 2");
+    Check(promoted.find("text=Second Player made you an admin.") != std::string::npos);
+    Check(promoted.find("text=Second Player (player 2, license ending ") != std::string::npos);
     const std::string file = prisonmp::test::ReadTextFile(server.dir / "ops.txt");
     Check(file.find("license:") != std::string::npos && file.find(" Second Player\n") != std::string::npos);
     StopServer(server);
