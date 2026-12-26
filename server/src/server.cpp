@@ -831,7 +831,8 @@ void Server::OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet
         break;
     case MessageType::StockEvent: {
         StockEvent peek;
-        const bool saveRpc = DecodeStockEvent(packet->data, packet->dataLength, peek) &&
+        const bool decoded = DecodeStockEvent(packet->data, packet->dataLength, peek);
+        const bool saveRpc = decoded &&
                              (peek.rpcId == kSaveChunkCountRpcId || peek.rpcId == kSaveDataChunkRpcId ||
                               peek.rpcId == kSaveAckRpcId);
         if (!saveRpc) {
@@ -843,7 +844,12 @@ void Server::OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet
             if (!client.stockEvents.Take(1, events, events * kStockBurstSeconds, now) ||
                 !client.stockBytes.Take(static_cast<double>(packet->dataLength), bytes,
                                         bytes * kStockBurstSeconds, now)) {
-                Reject(client, DisconnectReason::RateLimited, "stock event rate limit");
+                if (decoded) {
+                    RejectStockEvent(client, peek, "rate-limited", DisconnectReason::RateLimited,
+                                     "stock event rate limit", "too many messages at once");
+                } else {
+                    Reject(client, DisconnectReason::RateLimited, "stock event rate limit");
+                }
                 break;
             }
         }
@@ -1138,32 +1144,48 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
         return;
     }
     StockEvent stock;
-    if (!DecodeStockEvent(packet->data, packet->dataLength, stock) ||
-        stock.sourceActor != record->actorId) {
-        Reject(client, DisconnectReason::Malformed, "invalid stock event or source actor");
+    if (!DecodeStockEvent(packet->data, packet->dataLength, stock)) {
+        Reject(client, DisconnectReason::Malformed, "invalid stock event");
+        return;
+    }
+    if (stock.sourceActor != record->actorId) {
+        RejectStockEvent(client, stock, "wrong-actor", DisconnectReason::Malformed, "invalid stock source actor",
+                         "a message in another player's name");
         return;
     }
     const StockRpcVerdict verdict =
         CheckStockRpc(stock.rpcId, stock.payload.size(), record->role == StockRole::Host);
     if (verdict == StockRpcVerdict::Unregistered) {
-        Reject(client, DisconnectReason::Malformed, "stock rpc not registered");
+        RejectStockEvent(client, stock, StockRpcVerdictName(verdict), DisconnectReason::Malformed,
+                         "stock rpc not registered", "a message the server does not know");
         return;
     }
-    if (verdict != StockRpcVerdict::Allowed &&
-        command_.config.stockRpcPolicy == StockRpcPolicyMode::Enforce) {
-        if (verdict == StockRpcVerdict::Oversize) {
-            Reject(client, DisconnectReason::TooLarge, "stock rpc payload too large");
-        } else {
-            Reject(client, DisconnectReason::PermissionDenied, "stock rpc not allowed for joiners");
+    if (command_.config.stockRpcPolicy == StockRpcPolicyMode::Enforce) {
+        switch (StockRpcActionFor(verdict)) {
+        case StockRpcAction::Forward:
+            break;
+        case StockRpcAction::Drop:
+            LogStockRefusal(client, stock, StockRpcVerdictName(verdict), "dropped");
+            return;
+        case StockRpcAction::Disconnect:
+            if (verdict == StockRpcVerdict::Oversize) {
+                RejectStockEvent(client, stock, StockRpcVerdictName(verdict), DisconnectReason::TooLarge,
+                                 "stock rpc payload too large", "a message that is too large");
+            } else {
+                RejectStockEvent(client, stock, StockRpcVerdictName(verdict), DisconnectReason::PermissionDenied,
+                                 "stock rpc not allowed for joiners",
+                                 "a message only the game that runs the prison may send");
+            }
+            return;
         }
-        return;
     }
     // Observe mode logs each client's first event per RPC and verdict.
     if (verdict != StockRpcVerdict::Allowed &&
         client.rpcPolicyLogged.insert(stock.rpcId * 4u + static_cast<uint32_t>(verdict)).second) {
-        Logf("event=stock-rpc-policy transport=%u actor=%u rpc=%u verdict=%s size=%llu mode=observe", id,
-             stock.sourceActor, stock.rpcId, StockRpcVerdictName(verdict),
-             static_cast<unsigned long long>(stock.payload.size()));
+        Logf("event=stock-rpc-policy transport=%u actor=%u rpc=%u verdict=%s size=%llu mode=observe role=%s name=%s",
+             id, stock.sourceActor, stock.rpcId, StockRpcVerdictName(verdict),
+             static_cast<unsigned long long>(stock.payload.size()), RoleText(record->role),
+             StockRpcLimitsFor(stock.rpcId).name);
     }
     // Game speed is fixed: a game's speed or pause change goes nowhere,
     // host or simulator included. Stock applies RPC 96 only when it comes
@@ -1240,16 +1262,28 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
             }
         }
     }
+    // A target may have left while the message was on its way.
+    uint16_t present = 0;
     for (uint16_t i = 0; i < stock.targetCount; ++i) {
         const int32_t target = stock.targetActors[i];
         if (target < 1 || target > static_cast<int32_t>(kMaxActorId)) {
-            Reject(client, DisconnectReason::Malformed, "invalid target actor");
+            RejectStockEvent(client, stock, "invalid-target", DisconnectReason::Malformed, "invalid target actor",
+                             "a message for a player who cannot exist");
             return;
         }
         const SessionRecord* targetRecord =
             registry_.FindActor(static_cast<uint16_t>(target));
-        if (!targetRecord || targetRecord->state == SessionState::Disconnected) {
-            Reject(client, DisconnectReason::Malformed, "unknown target actor");
+        if (targetRecord && targetRecord->state != SessionState::Disconnected) {
+            stock.targetActors[present++] = target;
+        }
+    }
+    if (present != stock.targetCount) {
+        for (uint16_t i = present; i < stock.targetCount; ++i) {
+            stock.targetActors[i] = 0;
+        }
+        stock.targetCount = present;
+        if (present == 0) {
+            LogStockRefusal(client, stock, "target-left", "dropped");
             return;
         }
     }
@@ -3451,6 +3485,25 @@ void Server::Reject(ClientState& client, DisconnectReason reason, const std::str
     client.disconnectAtMs = CurrentTimeMs() + 300;
     client.disconnectData = static_cast<uint16_t>(reason);
     client.rejected = true;
+}
+
+void Server::LogStockRefusal(const ClientState& client, const StockEvent& stock, const char* verdict,
+                             const char* action) {
+    const SessionRecord* record = SessionFor(client);
+    const StockRpcLimits limits = StockRpcLimitsFor(stock.rpcId);
+    Logf("event=stock-rpc-refused transport=%u actor=%u role=%s rpc=%u name=%s size=%llu limit=%u verdict=%s action=%s",
+         IdFor(client), record ? record->actorId : 0u, record ? RoleText(record->role) : "none", stock.rpcId,
+         limits.name, static_cast<unsigned long long>(stock.payload.size()), limits.maxPayloadBytes, verdict, action);
+}
+
+void Server::RejectStockEvent(ClientState& client, const StockEvent& stock, const char* verdict,
+                              DisconnectReason reason, const std::string& message, const std::string& playerText) {
+    LogStockRefusal(client, stock, verdict, "disconnected");
+    if (const SessionRecord* record = SessionFor(client)) {
+        SendChatTo(record->actorId, "The server closed the connection: your game sent " + playerText + " (" +
+                                        StockRpcLimitsFor(stock.rpcId).name + ", " + std::to_string(stock.rpcId) + ").");
+    }
+    Reject(client, reason, message);
 }
 
 void Server::AttachResources() {

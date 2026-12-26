@@ -105,8 +105,9 @@ the `command.speed` permission.
 
 - `resources=a,b` turns on resources from `resource_root` (the package's
   `resources` folder). The package includes samples: `hello`,
-  `quiet_shift` (co-op), `warden_duel` (two teams), `warden_tablet` (an
-  HTML tablet; players who use the zip need the NUI download) and `world_rules`.
+  `admin_tools` (`/money` and `/research` for admins), `quiet_shift`
+  (co-op), `warden_duel` (two teams), `warden_tablet` (an HTML tablet;
+  players who use the zip need the NUI download) and `world_rules`.
   Writing your own: [resource-guide.md](resource-guide.md).
 - `mods=` lists game mods every player runs, by folder name or Steam
   Workshop id. Players download what they are missing when they join. See
@@ -143,7 +144,7 @@ so a typo stops the server instead of being ignored.
 | `join_password` | none | what players type to join; 1-64 printable characters, no spaces. A public server needs this or `open_server=1` |
 | `open_server` | `0` | `1` lets anyone join without a password ([password or open](#password-or-open)) |
 | `mode` | `standalone` | `standalone` is the only mode; `stock_compat` is no longer supported and fails at startup |
-| `stock_rpc_policy` | `enforce` | `enforce` drops players who send game messages their role may not; `observe` only logs (loopback only) |
+| `stock_rpc_policy` | `enforce` | `enforce` refuses game messages a player's role may not send ([what happens then](security.md#game-messages-the-server-refuses)); `observe` only logs (loopback only) |
 | `sync_check_seconds` | `15` | desync probe interval, 0-3600, 0 off |
 | `public_listing` | `0` | `1` lists the server on the hub |
 | `master_server` | `hub.prison.mp:27160` | the list server |

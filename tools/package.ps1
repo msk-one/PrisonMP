@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Force -Path "$stage\bin", "$stage\proxy", "$stage\
 Copy-Item "$root\build\bin\Release\prisonmp_server.exe" "$stage\bin\"
 Copy-Item "$root\build\bin\Release\pops_api.dll" "$stage\proxy\"
 Copy-Item "$root\build\bin\Release\prisonmp_launcher.exe" "$stage\PrisonMP Launcher.exe"
-foreach ($resource in 'hello', 'world_rules', 'quiet_shift', 'warden_duel', 'warden_tablet') {
+foreach ($resource in 'hello', 'admin_tools', 'world_rules', 'quiet_shift', 'warden_duel', 'warden_tablet') {
     Copy-Tracked "resources/$resource" "$stage\resources\$resource"
 }
 New-Item -ItemType Directory -Force -Path "$stage\docs" | Out-Null

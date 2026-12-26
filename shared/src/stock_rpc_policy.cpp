@@ -14,7 +14,8 @@ constexpr StockRpcLimits kLimits[] = {
 } // namespace
 
 StockRpcLimits StockRpcLimitsFor(uint16_t rpcId) {
-    return rpcId < std::size(kLimits) ? kLimits[rpcId] : StockRpcLimits{false, 0, false};
+    return rpcId < std::size(kLimits) ? kLimits[rpcId]
+                                       : StockRpcLimits{false, 0, StockRpcSender::Simulator, "unknown"};
 }
 
 StockRpcVerdict CheckStockRpc(uint16_t rpcId, size_t payloadBytes, bool fromHost) {
@@ -25,8 +26,9 @@ StockRpcVerdict CheckStockRpc(uint16_t rpcId, size_t payloadBytes, bool fromHost
     if (payloadBytes > limits.maxPayloadBytes) {
         return StockRpcVerdict::Oversize;
     }
-    if (!fromHost && !limits.joinerMaySend) {
-        return StockRpcVerdict::UnexpectedRole;
+    if (!fromHost && limits.sender != StockRpcSender::AnyPlayer) {
+        return limits.sender == StockRpcSender::SimulatorJoining ? StockRpcVerdict::Forbidden
+                                                                 : StockRpcVerdict::UnexpectedRole;
     }
     return StockRpcVerdict::Allowed;
 }
@@ -41,8 +43,24 @@ const char* StockRpcVerdictName(StockRpcVerdict verdict) {
         return "oversize";
     case StockRpcVerdict::UnexpectedRole:
         return "unexpected-role";
+    case StockRpcVerdict::Forbidden:
+        return "forbidden";
     }
     return "unknown";
+}
+
+StockRpcAction StockRpcActionFor(StockRpcVerdict verdict) {
+    switch (verdict) {
+    case StockRpcVerdict::Allowed:
+        return StockRpcAction::Forward;
+    case StockRpcVerdict::UnexpectedRole:
+        return StockRpcAction::Drop;
+    case StockRpcVerdict::Unregistered:
+    case StockRpcVerdict::Oversize:
+    case StockRpcVerdict::Forbidden:
+        break;
+    }
+    return StockRpcAction::Disconnect;
 }
 
 } // namespace prisonmp

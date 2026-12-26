@@ -37,6 +37,7 @@ Host (runs the server and the world)
    the server switches the game's failure conditions off
    (failure_conditions=1 in server.conf keeps the prison's own setting).
 6. Game modes and tools are resources. The resources folder has samples:
+   admin_tools (/money and /research for admins),
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
    warden_tablet (a tablet page on F6; players with the zip need the NUI
    download),
