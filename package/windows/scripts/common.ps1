@@ -73,6 +73,7 @@ function Initialize-ServerConfig([switch]$Open) {
         '# Admins (docs\server-admin.md): copy a player''s license: identifier from the console''s players list.',
         '# add_ace group.admin command allow',
         '# add_principal identifier.license:PASTE_HERE group.admin',
+        '# With the first line on, an admin makes others admins with /op PLAYER in the game, or you with op PLAYER on the console.',
         '# The admin web panel: open it with admin-panel.bat while the server runs. Keep it on 127.0.0.1;',
         '# for remote use, reach this PC over a VPN or an SSH tunnel.',
         'admin_web=127.0.0.1:40120',

@@ -352,7 +352,15 @@ std::vector<std::string> AccessControl::Reach(const std::vector<std::string>& id
     std::vector<std::string> reached = {"builtin.everyone"};
     for (const std::string& identifier : identifiers) {
         reached.push_back("identifier." + identifier);
+        if (granted_.count(identifier) != 0 && std::find(reached.begin(), reached.end(), kAdminGroup) == reached.end()) {
+            reached.push_back(kAdminGroup);
+        }
     }
+    FollowLinks(reached);
+    return reached;
+}
+
+void AccessControl::FollowLinks(std::vector<std::string>& reached) const {
     for (size_t i = 0; i < reached.size(); ++i) {
         for (const auto& link : links_) {
             if (link.first == reached[i] &&
@@ -361,7 +369,18 @@ std::vector<std::string> AccessControl::Reach(const std::vector<std::string>& id
             }
         }
     }
-    return reached;
+}
+
+bool AccessControl::HasLink(const std::string& child, const std::string& parent) const {
+    return std::find(links_.begin(), links_.end(), std::make_pair(child, parent)) != links_.end();
+}
+
+bool AccessControl::GroupAllowsAnything(const std::string& group) const {
+    std::vector<std::string> reached = {group};
+    FollowLinks(reached);
+    return std::any_of(rules_.begin(), rules_.end(), [&](const auto& rule) {
+        return rule.second && std::find(reached.begin(), reached.end(), rule.first.first) != reached.end();
+    });
 }
 
 bool AccessControl::IsAllowed(const std::vector<std::string>& identifiers, std::string_view object) const {
@@ -496,7 +515,7 @@ bool BanList::Save(std::string& error) const {
     temporary += ".tmp";
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        out << "# PrisonMP bans: IDENTIFIER UNIX_SECONDS REASON\n";
+        out << "# " << header_ << '\n';
         for (const auto& [identifier, entry] : entries_) {
             out << identifier << ' ' << entry.unixSeconds << ' ' << entry.reason << '\n';
         }
@@ -510,6 +529,49 @@ bool BanList::Save(std::string& error) const {
         error = "cannot replace " + path_.u8string() + ": " + ec.message();
         return false;
     }
+    return true;
+}
+
+bool ValidLicense(std::string_view identifier) {
+    return identifier.rfind("license:", 0) == 0 && ValidIdentifier(identifier);
+}
+
+bool OpList::Load(const std::filesystem::path& path, std::string& error) {
+    if (!list_.Load(path, error)) {
+        return false;
+    }
+    for (const auto& [identifier, entry] : list_.Entries()) {
+        if (!ValidLicense(identifier)) {
+            error = path.u8string() + ": " + identifier + " is not a license: identifier";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool OpList::Add(const std::string& license, uint64_t unixSeconds, const std::string& name, std::string& error) {
+    if (!ValidLicense(license)) {
+        error = "only a license: identifier can be an admin";
+        return false;
+    }
+    BanList changed = list_;
+    if (!changed.Add(license, unixSeconds, name, error) || !changed.Save(error)) {
+        return false;
+    }
+    list_ = std::move(changed);
+    return true;
+}
+
+bool OpList::Remove(const std::string& license, std::string& error) {
+    BanList changed = list_;
+    if (!changed.Remove(license)) {
+        error = license + " was not made an admin with op";
+        return false;
+    }
+    if (!changed.Save(error)) {
+        return false;
+    }
+    list_ = std::move(changed);
     return true;
 }
 
