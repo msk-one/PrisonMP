@@ -70,6 +70,11 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     // PrisonMP joins through its launcher and links: the stock online
     // entries go from the main menu.
     "MainMenuBuild",
+    // The server menu: the same menu's layout, clicks and drawing.
+    "MainMenuCreate",
+    "MainMenuClick",
+    "MainMenuDraw",
+    "WindowRemoveButton",
     // The game Lua bridge: the world's ScriptSystem.
     "ScriptSystemInit",
     // Direct call: finishes a research item for prisonmp.completeResearch.

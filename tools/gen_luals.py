@@ -65,6 +65,8 @@ HELP = {
     "isAllowed": ("boolean", "Check an access rule such as command.kick. Actor 0 is the console."),
     "kickPlayer": ("boolean", "Disconnect an actor with a reason."),
     "banPlayer": ("boolean", "Ban the actor's identifiers and disconnect them."),
+    "setMenuName": ("boolean", "Set the name on the server menu. nil brings back the one from server.conf."),
+    "setMenuMessage": ("boolean", "Set the owner's message on the server menu. nil brings back the one from server.conf."),
     "worldInfo": ("string|integer|nil", "Read source, sha256, bytes, directories, contentMask or checkpoints."),
     "worldValue": ("PrisonValue", "Read the last checkpoint by dotted path, e.g. Finance.Balance."),
     "worldCount": ("integer?", "Count entries at a dotted path in the last checkpoint."),
@@ -125,6 +127,7 @@ ANSWERS = {
 
 TYPES = {
     "value": "PrisonValue",
+    "string|nil": "string?",
     "function(source, args, raw)": "fun(source: integer, args: string[], raw: string)",
     "function(args, raw)": "fun(args: string[], raw: string)",
     "function(data, cb)": "fun(data: table, cb: fun(reply?: table))",

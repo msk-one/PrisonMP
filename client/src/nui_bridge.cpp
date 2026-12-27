@@ -60,6 +60,7 @@ struct State {
 State g;
 std::atomic<bool> g_keyboard{false};
 std::atomic<bool> g_mouse{false};
+std::atomic<bool> g_hidden{false};
 std::atomic<HWND> g_window{nullptr};
 std::atomic<int> g_viewWidth{0};
 std::atomic<int> g_viewHeight{0};
@@ -681,7 +682,14 @@ void LabKey(int key) {
     PostMessageW(window, WM_KEYUP, static_cast<WPARAM>(key), static_cast<LPARAM>(1u | (scan << 16) | (3u << 30)));
 }
 
+void SetHidden(bool hidden) {
+    g_hidden = hidden;
+}
+
 void DrawInFrame(void* deviceContext) {
+    if (g_hidden.load() && !HasFocus()) {
+        return;
+    }
     uint8_t* view = nullptr;
     {
         std::lock_guard<std::mutex> guard(g.lock);

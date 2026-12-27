@@ -6,14 +6,14 @@
 
 namespace prisonmp {
 
-namespace {
-
-bool Refused(uint32_t codePoint) {
+bool RefusedInText(uint32_t codePoint) {
     return codePoint < 0x20 || (codePoint >= 0x7F && codePoint <= 0x9F) ||
            (codePoint >= 0x202A && codePoint <= 0x202E) || (codePoint >= 0x2066 && codePoint <= 0x2069) ||
            codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C || codePoint == 0x2028 ||
            codePoint == 0x2029 || codePoint == 0xFEFF;
 }
+
+namespace {
 
 bool AsciiEqualsIgnoreCase(std::string_view a, std::string_view b) {
     if (a.size() != b.size()) {
@@ -84,7 +84,7 @@ bool ValidChatText(std::string_view text) {
     for (size_t at = 0; at < text.size();) {
         uint32_t codePoint = 0;
         const size_t length = DecodeUtf8(text, at, codePoint);
-        if (length == 0 || Refused(codePoint)) {
+        if (length == 0 || RefusedInText(codePoint)) {
             return false;
         }
         visible = visible || codePoint != ' ';
@@ -121,7 +121,7 @@ std::string CleanPlayerName(std::string_view requested) {
         const bool space = codePoint == ' ' || codePoint == '\t' || codePoint == 0xA0 || codePoint == 0x3000;
         if (space) {
             pendingSpace = !cleaned.empty();
-        } else if (!Refused(codePoint)) {
+        } else if (!RefusedInText(codePoint)) {
             if (pendingSpace) {
                 cleaned.push_back(' ');
                 pendingSpace = false;

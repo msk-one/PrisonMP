@@ -181,7 +181,11 @@ stock. The main hooks:
 - the save build, load and map close, for snapshots and checkpoints;
 - the mod scan, so the server's mod set is enabled for the session only;
 - the frame (SwapBuffers), where chat, panels and HTML pages are drawn;
-- the main menu, whose stock online entries are removed in a session.
+- the main menu. In a server's prison its entries, title and left page are
+  the server menu's, drawn and clicked by the game's own folder, so they
+  scale with it. What the page shows comes from the server as state bag keys
+  starting with `prisonmp:`, which resources neither see nor set. Outside a
+  server's prison only the stock online entries are removed.
 
 ## Repository layout
 
