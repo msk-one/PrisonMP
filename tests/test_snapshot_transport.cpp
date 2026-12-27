@@ -2090,13 +2090,13 @@ void ScenarioWorldReset() {
     const prisonmp::WorldSnapshot played = WriteSimulatorBlock(playedPath, 4500);
     ServerGuard server;
     StartRunningServer(server, "world-reset", 8, {},
-                       "sync_check_seconds=0\nworld=" + worldPath.string() + "\ncheckpoint_seconds=0\ncheckpoint_path=" +
-                           checkpointPath.string() + "\n");
+                       "sync_check_seconds=0\nworld=" + worldPath.string() +
+                           "\ncontent_mask=0x0004\ncheckpoint_seconds=0\ncheckpoint_path=" + checkpointPath.string() + "\n");
     ExpectServerLog(server, "event=world source=file", 5000);
 
     std::filesystem::path simOut;
     std::vector<std::string> simArgs = SimulatorArgs(40, "simulator", "1", playedPath);
-    simArgs.push_back("--handover-rejoin");
+    simArgs.insert(simArgs.end(), {"--snapshot-save-content-mask", "4", "--handover-rejoin"});
     prisonmp::test::ChildProcess sim = StartLongConnector(server.dir, "simulator", simArgs, simOut);
     ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 30000);
     Check(!std::filesystem::exists(checkpointPath));
