@@ -73,6 +73,7 @@ constexpr ObjectText kObjectTexts[] = {
     {"play.build.rooms", "set rooms"},
     {"play.build.planning", "plan"},
     {"play.build", "build"},
+    {"play", "do that"},
     {"play.deployment", "change the deployment"},
     {"play.orders", "give orders"},
     {"play.wiring", "change the wiring"},
@@ -155,7 +156,7 @@ std::string BuildObject(const std::string& type) {
             word += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
     }
-    return word.empty() || word.size() > 24 ? std::string("play.build") : "play.build." + word;
+    return word.empty() || word.size() > 24 ? std::string(kPlayRoot) : "play.build." + word;
 }
 
 void Add(std::vector<std::string>& objects, std::string object) {
@@ -176,8 +177,11 @@ const Directory* FindJobs(const Directory& root) {
     return nullptr;
 }
 
+// A message that cannot be read could hold any order, a hire as well as a
+// wall, so it needs the right to everything: only a game that was tampered
+// with sends one.
 std::vector<std::string> BuildObjects(const std::vector<uint8_t>& payload) {
-    const std::vector<std::string> whole = {"play.build"};
+    const std::vector<std::string> whole = {kPlayRoot};
     size_t at = 0;
     size_t begin = 0;
     size_t length = 0;
@@ -204,7 +208,7 @@ std::vector<std::string> BuildObjects(const std::vector<uint8_t>& payload) {
     for (const Directory& job : jobs->subdirs) {
         const DirectoryData* type = job.FindData("Type");
         Add(objects, type != nullptr && type->type == DirectoryType::String ? BuildObject(type->stringValue)
-                                                                              : std::string("play.build"));
+                                                                              : std::string(kPlayRoot));
     }
     return objects;
 }

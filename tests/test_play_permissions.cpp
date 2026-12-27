@@ -41,15 +41,15 @@ PRISONMP_TEST(play_permissions_name_what_a_building_message_asks_for) {
     Check(PlayObjectsFor(9, Bytes(kSetRoom)) == std::vector<std::string>{"play.build.rooms"});
 
     // Another directory's data is nothing a rule limits. A building message
-    // that cannot be read needs the right to build as a whole.
+    // that cannot be read could hold anything, so it needs the right to everything.
     Check(PlayObjectsFor(9, Bytes("1203466f6f1200")).empty());
-    Check(PlayObjectsFor(9, {}) == std::vector<std::string>{"play.build"});
+    Check(PlayObjectsFor(9, {}) == std::vector<std::string>{"play"});
     std::vector<uint8_t> cut = Bytes(kHireGuard);
     cut.resize(cut.size() - 20);
-    Check(PlayObjectsFor(9, cut) == std::vector<std::string>{"play.build"});
+    Check(PlayObjectsFor(9, cut) == std::vector<std::string>{"play"});
     std::vector<uint8_t> wrong = Bytes(kHireGuard);
     wrong[40] ^= 0x5a;
-    Check(PlayObjectsFor(9, wrong) == std::vector<std::string>{"play.build"});
+    Check(PlayObjectsFor(9, wrong) == std::vector<std::string>{"play"});
 }
 
 PRISONMP_TEST(play_permissions_name_the_other_actions_by_message) {

@@ -17,7 +17,7 @@ constexpr const char* kPlayRoot = "play";
 // The objects a stock message needs: none for what no rule limits (sounds,
 // the join, requests for data), one for a named action, and one for each kind
 // of order in a building message. A building message that cannot be read
-// needs play.build as a whole.
+// needs play itself, the right to everything.
 std::vector<std::string> PlayObjectsFor(uint16_t rpcId, const std::vector<uint8_t>& payload);
 
 // A refusal in a player's words: "hire staff" for play.staff.hire.
