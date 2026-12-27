@@ -259,6 +259,7 @@ private:
     void OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet);
     void OnHello(ClientState& client, const ENetPacket* packet);
     // Tells a game of another version what to do, and logs what it runs.
+    bool AdmitsDlc(ClientState& client, const Hello& hello);
     void RefuseVersion(ClientState& client, const HelloVersion& version);
     void OnHeartbeat(ClientState& client, const ENetPacket* packet);
     void OnCustomEvent(ClientState& client, const ENetPacket* packet);

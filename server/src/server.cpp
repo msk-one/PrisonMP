@@ -3,6 +3,7 @@
 #include "prisonmp/chat.h"
 #include "prisonmp/command_help.h"
 #include "prisonmp/crypto.h"
+#include "prisonmp/dlc.h"
 #include "prisonmp/log_time.h"
 #include "prisonmp/play_permissions.h"
 #include "prisonmp/resource_api.h"
@@ -221,6 +222,8 @@ const char* ReasonText(DisconnectReason reason) {
         return "kicked";
     case DisconnectReason::Banned:
         return "banned";
+    case DisconnectReason::MissingDlc:
+        return "missing dlc";
     case DisconnectReason::None:
         return "none";
     }
@@ -626,6 +629,10 @@ int Server::Run() {
     if (command_.config.openServer) {
         Logf("event=open-server detail=anyone who reaches this server can join, no password is asked");
     }
+    if (command_.config.requiredDlc != 0) {
+        Logf("event=required-dlc dlc=%s detail=a game without them is refused",
+             DlcKeys(command_.config.requiredDlc).c_str());
+    }
     if (command_.config.speedControlIgnored) {
         Logf("event=config-ignored key=speed_control reason=speed-is-fixed");
     }
@@ -971,6 +978,9 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
         Reject(client, DisconnectReason::BuildMismatch, "game build mismatch");
         return;
     }
+    if (!AdmitsDlc(client, hello)) {
+        return;
+    }
     if (!SecureRandomBytes(client.joinChallenge.data(), client.joinChallenge.size())) {
         Reject(client, DisconnectReason::Aborted, "the server has no random numbers");
         return;
@@ -1002,6 +1012,34 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     Logf("event=mod-manifest-sent transport=%u set=%s mods=%zu files=%zu bytes=%llu", id,
          HexDigest(modSetHash_).c_str(), mods_.mods.size(), modIndex_.size(),
          static_cast<unsigned long long>(ModSetBytes(mods_)));
+}
+
+// A server with required_dlc lets in only a game that says it has them. That
+// is the game's own word, what Steam told it, and not a proof of purchase.
+bool Server::AdmitsDlc(ClientState& client, const Hello& hello) {
+    const uint16_t required = command_.config.requiredDlc;
+    const uint16_t id = IdFor(client);
+    if (hello.dlcKnown) {
+        Logf("event=client-dlc transport=%u dlc=%s", id, DlcKeys(hello.dlc).c_str());
+    }
+    if (required == 0 || (hello.dlcKnown && (hello.dlc & required) == required)) {
+        return true;
+    }
+    if (!hello.dlcSent) {
+        // A release that reports no DLC knows no MissingDlc either; it shows
+        // these words as it shows another version's.
+        Logf("event=dlc-refused transport=%u cause=old-game release=%s required=%s", id, hello.release.c_str(),
+             DlcKeys(required).c_str());
+        Reject(client, DisconnectReason::BuildMismatch, OldGameDlcText(required, hello.release, kDownloadShort));
+    } else if (!hello.dlcKnown) {
+        Logf("event=dlc-refused transport=%u cause=unknown required=%s", id, DlcKeys(required).c_str());
+        Reject(client, DisconnectReason::MissingDlc, UnknownDlcText(required));
+    } else {
+        Logf("event=dlc-refused transport=%u cause=missing required=%s missing=%s", id, DlcKeys(required).c_str(),
+             DlcKeys(static_cast<uint16_t>(required & ~hello.dlc)).c_str());
+        Reject(client, DisconnectReason::MissingDlc, MissingDlcText(required, hello.dlc));
+    }
+    return false;
 }
 
 void Server::RefuseVersion(ClientState& client, const HelloVersion& version) {
@@ -3138,6 +3176,8 @@ void Server::AnswerServerQuery(const ENetAddress& from, const uint8_t* data, siz
                                       kServerInfoServerSpeed);
     info.name = command_.config.serverName;
     info.release = kVersion;
+    info.dlcKnown = true;
+    info.requiredDlc = command_.config.requiredDlc;
     const auto reply = firstFormat ? EncodeServerInfo(info) : EncodeServerStatus(info);
     ENetBuffer buffer;
     buffer.data = const_cast<uint8_t*>(reply.data());

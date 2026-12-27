@@ -52,6 +52,7 @@
 #include "speed_strip.h"
 #include "prisonmp/stock_rpc_policy.h"
 #include "required_signatures.h"
+#include "prisonmp/dlc.h"
 #include "prisonmp/game_signatures.h"
 #include "prisonmp/log_time.h"
 #include "prisonmp/protocol.h"
@@ -243,6 +244,46 @@ prisonmp::ClientPlatform RunningPlatform() {
     return ntdll != nullptr && GetProcAddress(ntdll, "wine_get_version") != nullptr
                ? prisonmp::ClientPlatform::Wine
                : prisonmp::ClientPlatform::Windows;
+}
+
+// The game's DLC as Steam names them installed, the question the game itself
+// asks Steam at its start. False when Steam's library is not loaded or has
+// not started, so the server reads "unknown" and not "none".
+bool SteamDlc(uint16_t& mask) {
+    using ClientFn = void*(__cdecl*)();
+    using HandleFn = int32_t(__cdecl*)();
+    using AppsFn = void*(__cdecl*)(void*, int32_t, int32_t, const char*);
+    using InstalledFn = bool(__cdecl*)(void*, uint32_t);
+    const HMODULE steam = GetModuleHandleW(L"steam_api64.dll");
+    if (steam == nullptr) {
+        return false;
+    }
+    const auto client = reinterpret_cast<ClientFn>(GetProcAddress(steam, "SteamClient"));
+    const auto user = reinterpret_cast<HandleFn>(GetProcAddress(steam, "SteamAPI_GetHSteamUser"));
+    const auto pipe = reinterpret_cast<HandleFn>(GetProcAddress(steam, "SteamAPI_GetHSteamPipe"));
+    const auto apps = reinterpret_cast<AppsFn>(GetProcAddress(steam, "SteamAPI_ISteamClient_GetISteamApps"));
+    const auto installed =
+        reinterpret_cast<InstalledFn>(GetProcAddress(steam, "SteamAPI_ISteamApps_BIsDlcInstalled"));
+    if (client == nullptr || user == nullptr || pipe == nullptr || apps == nullptr || installed == nullptr) {
+        return false;
+    }
+    void* const steamClient = client();
+    const int32_t steamPipe = pipe();
+    if (steamClient == nullptr || steamPipe == 0) {
+        return false;
+    }
+    void* const steamApps = apps(steamClient, user(), steamPipe, "STEAMAPPS_INTERFACE_VERSION008");
+    if (steamApps == nullptr) {
+        return false;
+    }
+    uint16_t found = 0;
+    for (const prisonmp::DlcInfo& dlc : prisonmp::KnownDlc()) {
+        if (installed(steamApps, dlc.steamApp)) {
+            found = static_cast<uint16_t>(found | (1u << dlc.bit));
+        }
+    }
+    mask = found;
+    return true;
 }
 
 void SendControl(ENetPeer* peer, const std::vector<uint8_t>& encoded) {
@@ -2864,7 +2905,8 @@ void DriveConnectionPanel() {
     }
     prisonmp::ConnectionStatus status = g_adapter->Status();
     if (status.state == prisonmp::ConnectionState::Stopped && g_refused.load() &&
-        g_refusedReason != prisonmp::DisconnectReason::Banned) {
+        g_refusedReason != prisonmp::DisconnectReason::Banned &&
+        g_refusedReason != prisonmp::DisconnectReason::MissingDlc) {
         status.reason = prisonmp::DisconnectReason::ProtocolMismatch;
         status.canRejoin = false;
     }
@@ -3220,6 +3262,9 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 if (disconnect.reason == prisonmp::DisconnectReason::Banned) {
                     prisonmp::game_mods::StopWaiting("the server banned this address");
                     Postf("event=ban-refused");
+                } else if (disconnect.reason == prisonmp::DisconnectReason::MissingDlc) {
+                    prisonmp::game_mods::StopWaiting("the server needs DLC this game does not have");
+                    Postf("event=dlc-refused");
                 } else {
                     prisonmp::game_mods::StopWaiting("the server runs another version");
                     Postf("event=version-refused reason=%u", static_cast<unsigned>(disconnect.reason));
@@ -3372,6 +3417,9 @@ void RunEnetClient() {
                 hello.package = g_options.package;
                 hello.platform = RunningPlatform();
                 hello.nonce = static_cast<uint32_t>(prisonmp::CurrentTimeMs());
+                hello.dlcKnown = SteamDlc(hello.dlc);
+                Postf("event=dlc-report known=%d dlc=%s", hello.dlcKnown ? 1 : 0,
+                      hello.dlcKnown ? prisonmp::DlcKeys(hello.dlc).c_str() : "unknown");
                 const auto encoded = prisonmp::EncodeHello(hello);
                 ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
                 if (packet) {

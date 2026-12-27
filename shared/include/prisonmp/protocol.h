@@ -150,6 +150,9 @@ enum class DisconnectReason : uint16_t {
     Kicked = 19,
     // One of the player's identifiers is on the server's ban list.
     Banned = 20,
+    // The server needs DLC the game does not have; the message names them.
+    // Only a game that reports its DLC gets this.
+    MissingDlc = 21,
 };
 
 enum class StockRole : uint8_t {
@@ -194,6 +197,11 @@ struct Hello {
     std::string clientName;
     uint32_t nonce = 0;
     uint32_t features = kFeatures;
+    // The DLC the game has, as it says itself (dlc.h); releases up to 0.3.0
+    // end before it. dlcKnown is false when the game could not ask Steam.
+    bool dlcSent = true;
+    bool dlcKnown = false;
+    uint16_t dlc = 0;
 };
 
 struct HelloAccepted {

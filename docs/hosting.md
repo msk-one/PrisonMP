@@ -105,7 +105,7 @@ If your own game joins through `install.bat`, run it again after a switch.
   is saved and kept aside first, nobody has to leave. The server carries on
   with the loaded prison after a restart too. `world reset` goes back to the
   prison of `server.conf`. A prison that uses DLC content needs every player
-  to own that DLC.
+  to have that DLC: name it in [`required_dlc`](#dlc).
 - If the simulator leaves, the other players rejoin automatically and the
   first one back simulates from the last checkpoint.
 - Host near your players. What a player who does not simulate changes
@@ -143,6 +143,42 @@ in `server.conf`, `0` or `1` each, for the prison the server owns:
 - `event=world-options` in the log lists what the prison has. `gangs` and
   `weather` are modes there: `1` is the base game's, and a prison that already
   has another mode keeps it when you set `1`.
+
+### DLC
+
+A prison built with DLC content needs that DLC in every player's game. Say
+which in `server.conf`, and the server lets in only games that have them:
+
+```
+required_dlc=island-bound,gangs
+```
+
+| Name | DLC |
+|---|---|
+| `psych-ward` | Psych Ward: Warden's Edition |
+| `island-bound` | Island Bound |
+| `going-green` | Going Green |
+| `second-chances` | Second Chances |
+| `perfect-storm` | Perfect Storm |
+| `gangs` | Gangs |
+| `undead` | Undead |
+| `future-tech` | Future Tech Pack |
+| `jungle` | Jungle Pack |
+| `cleared-for-transfer`, `free-for-life` | the two free ones, which a player still has to add on Steam |
+
+- A game says which DLC it has when it connects, the answer Steam gave it. A
+  player without one of yours reads which one is missing and is not let in.
+  More DLC than you ask for is fine.
+- Players need PrisonMP 0.3.1 or newer on such a server. An older one cannot
+  say which DLC it has and is told to update.
+- The hub shows what a server needs, and `event=required-dlc` in the log
+  repeats it at the start. `event=client-dlc` is what each game reported.
+- It is the game's own word, not a proof of purchase: PrisonMP cannot ask
+  Steam about somebody else's account. It keeps honest players out of a
+  prison their game cannot show, and does not stop someone who changes
+  their game to lie.
+- Leave it out, or write `none`, and everybody gets in as before. Keep it
+  that way for a prison built with the base game.
 
 ## Game speed
 
@@ -243,6 +279,7 @@ so a typo stops the server instead of being ignored.
 | `address_pending_max`, `address_connects_per_minute`, `address_joins_per_minute`, `session_deadline_seconds` | `16`, `120`, `8`, `120` | what one address may do before it holds a session ([connection limits](#connection-limits)) |
 | `world` | none | the `.prison` the server owns; a public server needs it ([the world](#the-world)) |
 | `content_mask` | `0` | DLC content a joiner must enable, a 15-bit mask |
+| `required_dlc` | none | the DLC a player's game must have to join, by name and separated by commas ([DLC](#dlc)). Players need 0.3.1 or later for it |
 | `failure_conditions` | `0` | `1` keeps the world's own failure conditions; `0` switches them off and brings a failed prison back |
 | `staff_budget_limit` | `1` | `0` lets players hire staff the daily cashflow does not cover yet; the game itself asks for an accountant first. Players need 0.2.2 or later for it |
 | `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather`, `unlimited_funds`, `cheats` | the prison's own | `0` or `1`: what the game asks before it creates a prison ([prison options](#prison-options)) |

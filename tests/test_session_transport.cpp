@@ -529,6 +529,57 @@ void ScenarioClientInfoAndAddedFields() {
                              " launcher=0.2.7 package=installer platform=windows") != std::string::npos);
 }
 
+// Scenario: a server with required_dlc lets in a game that says it has them
+// and tells every other game what is missing, in words its release can show.
+void ScenarioRequiredDlc() {
+    ServerGuard server;
+    PrepareServerDir(server, "required-dlc", 8, {});
+    {
+        std::ofstream config(server.configPath, std::ios::app);
+        config << "required_dlc=island-bound,gangs\n";
+    }
+    LaunchServer(server, {});
+    Check(prisonmp::test::WaitForFileContent(server.logPath, "event=server-listen", 8000));
+    const auto game = [](const std::string& name, const std::string& dlc) {
+        std::vector<std::string> args = BaseConnectorArgs(3);
+        args.insert(args.end(), {"--name", name, "--standalone-host", "--dlc", dlc});
+        return args;
+    };
+    const auto refused = [&](const std::string& name, const std::string& dlc, const std::string& reason) {
+        std::vector<std::string> args = game(name, dlc);
+        args.push_back("--expect-reject");
+        return ExpectConnectorRejected(server.dir, name, args, reason);
+    };
+    // Island Bound is the game's content 5, Gangs 10, Psych Ward 1.
+    Check(refused("base-game", "0", "reason=21")
+              .output.find("message=This server needs DLC your game does not have: Island Bound and Gangs.") !=
+          std::string::npos);
+    Check(refused("one-of-two", "34", "reason=21")
+              .output.find("message=This server needs DLC your game does not have: Gangs.") != std::string::npos);
+    Check(refused("no-steam", "unknown", "reason=21").output.find("could not ask Steam") != std::string::npos);
+    // A release that reports no DLC reads it as another version's refusal.
+    Check(refused("older-release", "unsent", "reason=2")
+              .output.find(std::string("PrisonMP ") + prisonmp::kVersion + " cannot tell a server which DLC you have. "
+                                                                           "Get the newest at hub.prison.mp/download.") !=
+          std::string::npos);
+    {
+        std::vector<std::string> args = game("owner", "1058");
+        args.insert(args.end(), {"--expect-actor", "1"});
+        ExpectConnectorOk(server.dir, "owner", args);
+    }
+    StopServer(server);
+    Check(server.output.find("event=required-dlc dlc=island-bound,gangs") != std::string::npos);
+    Check(server.output.find("event=dlc-refused transport=2 cause=missing required=island-bound,gangs "
+                             "missing=island-bound,gangs") != std::string::npos);
+    Check(server.output.find("event=dlc-refused transport=3 cause=missing required=island-bound,gangs missing=gangs") !=
+          std::string::npos);
+    Check(server.output.find("event=dlc-refused transport=4 cause=unknown") != std::string::npos);
+    Check(server.output.find("event=dlc-refused transport=5 cause=old-game release=" + std::string(prisonmp::kVersion)) !=
+          std::string::npos);
+    Check(server.output.find("event=client-dlc transport=6 dlc=psych-ward,island-bound,gangs") != std::string::npos);
+    Check(server.output.find("event=hello-accepted transport=6 name=owner") != std::string::npos);
+}
+
 // Scenario: a nonzero expected resource-set hash that does not match the
 // server's empty canonical resource list is rejected with ResourceMismatch,
 // while the matching empty-list hash is accepted.
@@ -1397,6 +1448,7 @@ const NamedScenario kSessionScenarios[] = {
     {"full-room-rejoins-from-one-address", ScenarioFullRoomRejoinsFromOneAddress},
     {"ban-by-ip-identifier", ScenarioBanByIpIdentifier},
     {"client-info-and-added-fields", ScenarioClientInfoAndAddedFields},
+    {"required-dlc", ScenarioRequiredDlc},
     {"query-flood-keeps-the-listing", ScenarioQueryFloodKeepsTheListing},
     {"op-survives-a-restart", ScenarioOpSurvivesARestart},
 };

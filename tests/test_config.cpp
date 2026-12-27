@@ -396,6 +396,16 @@ PRISONMP_TEST(config_chat_limit_keys) {
           config.chatLinesPerMinute == 0);
     Check(FailsWith("config_version=1\nchat_lines_per_minute=5\n", "chat_lines_per_minute must be 0 or 6-600"));
     Check(FailsWith("config_version=1\nchat_burst=31\n", "chat_burst must be 0 or 1-30"));
+PRISONMP_TEST(config_required_dlc_reads_names) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error) && config.requiredDlc == 0);
+    Check(ParseServerConfig("config_version=1\nrequired_dlc=island-bound,gangs\n", config, error) &&
+          config.requiredDlc == ((1u << 5) | (1u << 10)));
+    Check(ParseServerConfig("config_version=1\nrequired_dlc=none\n", config, error) && config.requiredDlc == 0);
+    Check(ParseServerConfig("config_version=1\nrequired_dlc=\n", config, error) && config.requiredDlc == 0);
+    Check(FailsWith("config_version=1\nrequired_dlc=island\n", "required_dlc: unknown DLC \"island\"; the names are "
+                                                                "psych-ward,cleared-for-transfer,island-bound"));
 }
 
 PRISONMP_TEST(config_world_options_keep_the_world_unless_set) {

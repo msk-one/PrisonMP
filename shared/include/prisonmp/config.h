@@ -74,6 +74,9 @@ struct ServerConfig {
     std::string worldPath;
     // 15-bit content (DLC) mask a joiner enables for the world (stock RPC 1).
     uint32_t contentMask = 0;
+    // The DLC a player's game must have to join (dlc.h), 0 for none. The
+    // server asks every game that connects and refuses one without them.
+    uint16_t requiredDlc = 0;
     // The game's failure conditions in the world the server serves. Off
     // (false) switches them off and brings a failed prison back; on keeps
     // the world's own setting.

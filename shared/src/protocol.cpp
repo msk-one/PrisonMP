@@ -1,6 +1,7 @@
 #include "prisonmp/protocol.h"
 
 #include "prisonmp/chat.h"
+#include "prisonmp/dlc.h"
 
 #include <algorithm>
 #include <chrono>
@@ -213,8 +214,11 @@ std::vector<uint8_t> EncodeHello(const Hello& message) {
     writer.String(message.gameSha256);
     writer.String(message.clientName);
     writer.U32(message.nonce);
-    if (message.features != 0) {
+    if (message.features != 0 || message.dlcSent) {
         writer.U32(message.features);
+    }
+    if (message.dlcSent) {
+        writer.U16(message.dlcKnown ? static_cast<uint16_t>(message.dlc | kDlcKnownBit) : uint16_t{0});
     }
     return writer.Finish();
 }
@@ -230,7 +234,19 @@ bool DecodeHello(const uint8_t* data, size_t size, Hello& message) {
         (!decoded.launcherRelease.empty() && !IsReleaseText(decoded.launcherRelease)) || !reader.U8(package) ||
         !reader.U8(platform) || !reader.String(decoded.gameSha256, 64) ||
         !reader.String(decoded.clientName, kMaxClientNameBytes) || !reader.U32(decoded.nonce) ||
-        !reader.Features(decoded.features) || !reader.FinishSkippingAdded()) {
+        !reader.Features(decoded.features)) {
+        return false;
+    }
+    // Up to 0.3.0 a Hello ends here. A later one says which DLC the game has,
+    // or 0 when it does not know.
+    uint16_t dlc = 0;
+    decoded.dlcSent = !reader.Finish();
+    if (decoded.dlcSent && (!reader.U16(dlc) || ((dlc & kDlcKnownBit) == 0 && dlc != 0))) {
+        return false;
+    }
+    decoded.dlcKnown = (dlc & kDlcKnownBit) != 0;
+    decoded.dlc = static_cast<uint16_t>(dlc & ~kDlcKnownBit);
+    if (!reader.FinishSkippingAdded()) {
         return false;
     }
     decoded.protocolVersion = version.protocolVersion;

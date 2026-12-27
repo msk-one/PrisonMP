@@ -2363,6 +2363,9 @@ PRISONMP_TEST(game_session_connect_time_ban_is_final) {
     using prisonmp::RefusesForGood;
     Check(RefusesForGood(DisconnectReason::Banned, false));
     Check(!RefusesForGood(DisconnectReason::Banned, true));
+    // Nor does asking again bring a DLC the game does not have.
+    Check(RefusesForGood(DisconnectReason::MissingDlc, false));
+    Check(!RefusesForGood(DisconnectReason::MissingDlc, true));
     Check(RefusesForGood(DisconnectReason::ProtocolMismatch, false));
     Check(!RefusesForGood(DisconnectReason::ServerFull, false));
 }
@@ -2373,7 +2376,7 @@ PRISONMP_TEST(game_session_failure_retry_reasons) {
                                           DisconnectReason::InvalidSession, DisconnectReason::ServerFull}) {
         Check(SessionFailureRetries(reason));
     }
-    for (uint16_t value = 0; value <= static_cast<uint16_t>(DisconnectReason::Banned); ++value) {
+    for (uint16_t value = 0; value <= static_cast<uint16_t>(DisconnectReason::MissingDlc); ++value) {
         const auto reason = static_cast<DisconnectReason>(value);
         const bool retries = reason == DisconnectReason::Timeout || reason == DisconnectReason::ServerShutdown ||
                              reason == DisconnectReason::InvalidSession || reason == DisconnectReason::ServerFull;
@@ -2552,7 +2555,7 @@ PRISONMP_TEST(game_session_refused_rejoin_retries_with_backoff) {
 // room keeps its world, shows no stock popup and waits for its player.
 PRISONMP_TEST(game_session_final_reasons_never_rejoin) {
     for (const DisconnectReason reason :
-         {DisconnectReason::Kicked, DisconnectReason::Banned, DisconnectReason::AuthFailed,
+         {DisconnectReason::Kicked, DisconnectReason::Banned, DisconnectReason::MissingDlc, DisconnectReason::AuthFailed,
           DisconnectReason::ModMismatch, DisconnectReason::ResourceMismatch, DisconnectReason::Aborted,
           DisconnectReason::Malformed, DisconnectReason::RateLimited, DisconnectReason::HostUnavailable}) {
         AdapterFixture fixture;
@@ -2567,7 +2570,7 @@ PRISONMP_TEST(game_session_final_reasons_never_rejoin) {
         const prisonmp::ConnectionStatus status = fixture.adapter->Status();
         Check(status.state == prisonmp::ConnectionState::Stopped);
         Check(status.reason == reason);
-        Check(status.canRejoin == (reason != DisconnectReason::Banned));
+        Check(status.canRejoin == (reason != DisconnectReason::Banned && reason != DisconnectReason::MissingDlc));
         Check(!fixture.adapter->PollRejoin(60000));
     }
 }

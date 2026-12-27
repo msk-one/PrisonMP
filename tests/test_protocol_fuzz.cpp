@@ -37,9 +37,9 @@ using prisonmp::Sha256Digest;
 struct FuzzTarget {
     const char* name;
     bool grows = false;
-    // The message as an older release of this protocol sends it, without the
-    // fields added since: the one truncation that is a message of its own.
-    size_t olderSize = 0;
+    // The message as older releases of this protocol send it, without the
+    // fields added since: the truncations that are messages of their own.
+    std::vector<size_t> olderSizes;
     std::vector<uint8_t> seed;
     // Decodes and re-encodes; returns false when the decoder rejects.
     std::function<bool(const std::vector<uint8_t>&, std::vector<uint8_t>&)> roundtrip;
@@ -89,8 +89,11 @@ std::vector<FuzzTarget> AllTargets() {
     hello.nonce = 77;
     hello.launcherRelease = "0.2.0";
     hello.package = prisonmp::PackageKind::Zip;
+    hello.dlcKnown = true;
+    hello.dlc = 0x0420;
     targets.push_back(MakeTarget("Hello", hello, prisonmp::EncodeHello, prisonmp::DecodeHello, true));
-    targets.back().olderSize = targets.back().seed.size() - 4;
+    // Without the DLC (0.3.0), and without the feature bits before them (0.2.0).
+    targets.back().olderSizes = {targets.back().seed.size() - 2, targets.back().seed.size() - 6};
 
     prisonmp::HelloAccepted accepted;
     accepted.clientId = 3;
@@ -99,7 +102,7 @@ std::vector<FuzzTarget> AllTargets() {
     accepted.joinChallenge = Digest(9);
     targets.push_back(MakeTarget("HelloAccepted", accepted, prisonmp::EncodeHelloAccepted,
                                  prisonmp::DecodeHelloAccepted, true));
-    targets.back().olderSize = targets.back().seed.size() - 4;
+    targets.back().olderSizes = {targets.back().seed.size() - 4};
 
     prisonmp::Heartbeat heartbeat{3, 9, 1000};
     targets.push_back(MakeTarget("Heartbeat", heartbeat, prisonmp::EncodeHeartbeat,
@@ -475,7 +478,8 @@ PRISONMP_TEST(protocol_fuzz_seeds_roundtrip_and_reject_truncation) {
         for (size_t size = 0; size < target.seed.size(); ++size) {
             const std::vector<uint8_t> truncated(target.seed.begin(),
                                                  target.seed.begin() + static_cast<ptrdiff_t>(size));
-            const bool older = target.olderSize != 0 && size == target.olderSize;
+            const bool older =
+                std::find(target.olderSizes.begin(), target.olderSizes.end(), size) != target.olderSizes.end();
             if (target.roundtrip(truncated, again) != older || (older && again != truncated)) {
                 Fail(std::string(target.name) + ": wrong answer to truncation to " + std::to_string(size));
             }

@@ -33,6 +33,8 @@ const char* Title(DisconnectReason reason) {
         return "The server runs another version";
     case DisconnectReason::ModMismatch:
         return "Your mods do not match the server's";
+    case DisconnectReason::MissingDlc:
+        return "This server needs DLC your game does not have";
     case DisconnectReason::ResourceMismatch:
         return "The server's resources did not load";
     case DisconnectReason::AuthFailed:
@@ -74,7 +76,8 @@ std::string JoinFailureMessage(DisconnectReason reason, const std::string& serve
     // The server's own words name both versions and the download page, or the
     // mods that differ.
     if (!serverMessage.empty() && (OtherVersion(reason) || reason == DisconnectReason::Malformed ||
-                                   reason == DisconnectReason::ModMismatch)) {
+                                   reason == DisconnectReason::ModMismatch ||
+                                   reason == DisconnectReason::MissingDlc)) {
         return serverMessage;
     }
     if (reason == DisconnectReason::AuthFailed) {
@@ -158,7 +161,8 @@ UiPanel ConnectionPanel(const ConnectionStatus& status, const std::string& serve
         panel.lines.push_back("Your game sent it more at once than it takes.");
     } else if (status.reason == DisconnectReason::ServerShutdown || status.reason == DisconnectReason::Timeout) {
         panel.lines.push_back("It did not come back in " + std::to_string(kRejoinWindowMs / 60000) + " minutes.");
-    } else if (OtherVersion(status.reason) || status.reason == DisconnectReason::ModMismatch) {
+    } else if (OtherVersion(status.reason) || status.reason == DisconnectReason::ModMismatch ||
+               status.reason == DisconnectReason::MissingDlc) {
         Append(panel.lines, serverMessage);
     }
     panel.lines.push_back("This prison is no longer live.");
