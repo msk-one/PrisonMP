@@ -53,6 +53,10 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         out.kind = OperatorCommandKind::World;
         return true;
     }
+    if (text == "world reset") {
+        out.kind = OperatorCommandKind::WorldReset;
+        return true;
+    }
     if (text == "checkpoint") {
         out.kind = OperatorCommandKind::Checkpoint;
         return true;
@@ -169,7 +173,7 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
     } else if (verb == "restart") {
         kind = OperatorCommandKind::Restart;
     } else {
-        error = "unknown command (expected status, players, world, world save PATH, checkpoint, say TEXT, start NAME, "
+        error = "unknown command (expected status, players, world, world save PATH, world reset, checkpoint, say TEXT, start NAME, "
                 "stop NAME, restart NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, op PLAYER, deop PLAYER, aces, "
                 "add_ace, add_principal, speed N or quit)";
         return false;

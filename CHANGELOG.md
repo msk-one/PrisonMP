@@ -11,6 +11,7 @@ Server owners:
 - `cheats=1` in `server.conf` turns the game's own cheats on for the prison, as the Cheats switch does when the game creates one: every player gets the Spawn menu and everything unlocked. What one player spawns, the others see at once.
 - `/build` in the admin tools sample finishes everything that waits to be built, installed or dismantled, without workmen or deliveries. Resources get it as `prisonmp.finishBuilding()`.
 - The admin tools sample tells the other players who changed the prison and how: the balance, research, a lockdown, a riot started or ended, the clock, `/build`. Only the admin saw an answer before.
+- `world reset` on the console, and `/world reset` for admins in the game, starts the prison over from the server's world file without anyone leaving. The chat says so five seconds before, and the prison as it was is kept on the server next to the checkpoint.
 
 ## 0.2.2
 
