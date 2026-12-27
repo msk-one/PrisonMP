@@ -3950,10 +3950,20 @@ void Server::RunConsoleLine(const std::string& rawLine) {
         SaveWorld(command.text);
         return;
     case OperatorCommandKind::WorldReset:
-        if (!AnnounceWorldReset("console", "", error)) {
+    case OperatorCommandKind::WorldLoad:
+        if (!AnnounceWorldReset("console", "", command.kind == OperatorCommandKind::WorldLoad ? command.text : std::string(),
+                                error)) {
             Logf("event=console-error error=%s", error.c_str());
         }
         return;
+    case OperatorCommandKind::WorldList: {
+        std::string names;
+        for (const std::string& prison : PrisonNames()) {
+            names += (names.empty() ? "" : ", ") + prison;
+        }
+        Logf("event=world-list prisons=%s", names.empty() ? "none" : names.c_str());
+        return;
+    }
     case OperatorCommandKind::Checkpoint:
         RequestCheckpoint("console");
         return;
@@ -4031,12 +4041,50 @@ bool Server::WorldResetBusy() const {
 // Players read it in the chat before their prison is gone: the reset itself
 // runs kWorldResetDelayMs later, after the save it asks for, and waits for a
 // join or another save to end.
-bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, std::string& error) {
+std::vector<std::string> Server::PrisonNames() const {
+    std::vector<std::string> names;
+    if (command_.config.worldPath.empty()) {
+        return names;
+    }
+    std::error_code ec;
+    const std::filesystem::path folder = std::filesystem::path(command_.config.worldPath).parent_path();
+    for (std::filesystem::directory_iterator it(folder.empty() ? std::filesystem::path(".") : folder, ec), end;
+         !ec && it != end; it.increment(ec)) {
+        if (it->is_regular_file(ec) && it->path().extension() == ".prison") {
+            names.push_back(it->path().stem().string());
+        }
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+// name with or without ".prison", in the folder of the server's world only.
+bool Server::FindPrison(const std::string& name, std::filesystem::path& out) const {
+    if (command_.config.worldPath.empty()) {
+        return false;
+    }
+    const std::filesystem::path folder = std::filesystem::path(command_.config.worldPath).parent_path();
+    std::error_code ec;
+    for (const std::string& file : {name, name + ".prison"}) {
+        const std::filesystem::path path = folder / file;
+        if (path.extension() == ".prison" && std::filesystem::is_regular_file(path, ec)) {
+            out = path;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, const std::string& prison,
+                                std::string& error) {
     error.clear();
+    std::filesystem::path file;
     if (!world_.Loaded() || command_.config.worldPath.empty()) {
         error = "the server has no world file to start over from";
     } else if (worldResetAtMs_ != 0) {
         error = "the prison is about to start over already";
+    } else if (!prison.empty() && !FindPrison(prison, file)) {
+        error = "the server's worlds folder has no prison called " + prison;
     }
     if (!error.empty()) {
         Logf("event=world-reset result=skipped by=%s reason=%s", by.c_str(), error.c_str());
@@ -4045,7 +4093,9 @@ bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, 
     worldResetAtMs_ = CurrentTimeMs() + kWorldResetDelayMs;
     worldResetBy_ = by;
     worldResetTries_ = 0;
-    Logf("event=world-reset result=announced by=%s", by.c_str());
+    worldResetFile_ = file;
+    Logf("event=world-reset result=announced by=%s file=%s", by.c_str(),
+         file.empty() ? "own" : file.filename().string().c_str());
     // What is kept aside is the prison as it is now, not as it was at the
     // last timer checkpoint: the simulator saves it first, and the reset
     // waits for that save and does not happen without it. With nobody
@@ -4055,7 +4105,9 @@ bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, 
     if (worldResetNeedsSave_) {
         RequestCheckpoint("reset");
     }
-    SendChat(0, "The prison starts over in " + std::to_string(kWorldResetDelayMs / 1000) + " seconds" +
+    const std::string seconds = std::to_string(kWorldResetDelayMs / 1000) + " seconds";
+    SendChat(0, (file.empty() ? "The prison starts over in " + seconds
+                              : "The server changes to the prison " + file.stem().string() + " in " + seconds) +
                     (name.empty() ? std::string() : ", asked by " + name) + ". The server keeps the old one.");
     return true;
 }
@@ -4093,8 +4145,16 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
             return false;
         }
     }
+    // The live checkpoint is out of the way, so the loader reads the file: the
+    // server's own world, or the prison asked for. Checkpoints go on to the
+    // same place, so a restart carries on with what was loaded.
+    ServerConfig config = command_.config;
+    config.checkpointPath = checkpointPath_.string();
+    if (!worldResetFile_.empty()) {
+        config.worldPath = worldResetFile_.string();
+    }
     ServerWorld fresh;
-    if (!LoadServerWorld(command_.config, fresh, error) || !fresh.Loaded()) {
+    if (!LoadServerWorld(config, fresh, error) || !fresh.Loaded()) {
         if (error.empty()) {
             error = "the world file did not load";
         }
@@ -4104,10 +4164,26 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
         Logf("event=world-reset result=error by=%s error=%s", by.c_str(), error.c_str());
         return false;
     }
+    // Another prison than the server's own is written as the checkpoint at
+    // once: a restart before anybody played it would otherwise go back to
+    // the prison of server.conf.
+    if (!worldResetFile_.empty() && !checkpointPath_.empty()) {
+        std::string saveError;
+        if (!SaveCheckpoint(fresh, checkpointPath_, saveError)) {
+            std::filesystem::remove(checkpointPath_, ec);
+            if (live) {
+                std::filesystem::rename(kept, checkpointPath_, ec);
+            }
+            error = "cannot write the checkpoint: " + saveError;
+            Logf("event=world-reset result=error by=%s error=%s", by.c_str(), error.c_str());
+            return false;
+        }
+    }
     world_ = std::move(fresh);
     checkpointWanted_ = false;
-    Logf("event=world-reset result=ok by=%s kept=%s sha256=%s", by.c_str(), live ? kept.string().c_str() : "none",
-         world_.snapshot.sha256.c_str());
+    Logf("event=world-reset result=ok by=%s kept=%s sha256=%s file=%s", by.c_str(),
+         live ? kept.string().c_str() : "none", world_.snapshot.sha256.c_str(),
+         worldResetFile_.empty() ? "own" : worldResetFile_.filename().string().c_str());
     HandOverWorld(0);
     return true;
 }
@@ -4977,8 +5053,21 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
             done = "Checkpoint requested.";
             break;
         case OperatorCommandKind::WorldReset:
-            ok = AnnounceWorldReset(by, name, error);
+        case OperatorCommandKind::WorldLoad:
+            ok = AnnounceWorldReset(by, name, command.kind == OperatorCommandKind::WorldLoad ? command.text : std::string(),
+                                    error);
             break;
+        case OperatorCommandKind::WorldList: {
+            for (const std::string& prison : PrisonNames()) {
+                done += (done.empty() ? "Prisons on the server: " : ", ") + prison;
+            }
+            if (done.empty()) {
+                done = "The server's worlds folder has no prison to load.";
+            } else if (done.size() > 200) {
+                done = done.substr(0, 197) + "...";
+            }
+            break;
+        }
         case OperatorCommandKind::Start:
             ok = resources_.Start(command.resource, error);
             done = "Started " + command.resource + ".";

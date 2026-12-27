@@ -16,7 +16,7 @@ const std::vector<BuiltInCommand>& BuiltInCommands() {
         {"op", "PLAYER", "make a player an admin"},
         {"deop", "PLAYER", "take a player's admin rights away"},
         {"checkpoint", "", "save the world now"},
-        {"world", "reset", "start the prison over from the server's world file"},
+        {"world", "reset|list|load NAME", "start the prison over, or change to another prison of the server"},
         {"start", "NAME", "start a resource"},
         {"stop", "NAME", "stop a resource"},
         {"restart", "NAME", "restart a resource"},

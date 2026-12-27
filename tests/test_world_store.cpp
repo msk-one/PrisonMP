@@ -54,6 +54,15 @@ PRISONMP_TEST(console_parses_world_commands) {
     Check(prisonmp::ParseOperatorCommand("world reset", command, error) &&
           command.kind == prisonmp::OperatorCommandKind::WorldReset);
     Check(!prisonmp::ParseOperatorCommand("world reset now", command, error));
+    Check(prisonmp::ParseOperatorCommand("world list", command, error) &&
+          command.kind == prisonmp::OperatorCommandKind::WorldList);
+    Check(prisonmp::ParseOperatorCommand("world load Snowy Fort 2.prison", command, error) &&
+          command.kind == prisonmp::OperatorCommandKind::WorldLoad && command.text == "Snowy Fort 2.prison");
+    for (const char* bad : {"world load", "world load ", "world load ../secret", "world load a/b", "world load a\\b",
+                            "world load .hidden", "world load a..b"}) {
+        Check(!prisonmp::ParseOperatorCommand(bad, command, error));
+    }
+    Check(!prisonmp::ParseOperatorCommand("world load " + std::string(65, 'a'), command, error));
     Check(!prisonmp::ParseOperatorCommand("world save", command, error));
     Check(!prisonmp::ParseOperatorCommand("world save ", command, error));
     Check(!prisonmp::ParseOperatorCommand("world saved x", command, error));
