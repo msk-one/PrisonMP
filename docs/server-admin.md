@@ -213,6 +213,7 @@ Admins can type these in the game's chat; each needs `command.<name>`
 /unban IDENTIFIER
 /checkpoint
 /world reset
+/world list, /world load NAME
 /start NAME, /stop NAME, /restart NAME
 /op PLAYER, /deop PLAYER
 ```

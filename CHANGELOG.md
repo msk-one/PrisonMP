@@ -3,6 +3,7 @@
 ## Unreleased
 
 Server owners:
+- Bring your own map: `world load NAME` on the console, and `/world load NAME` for admins in the game, changes the server to another prison of its worlds folder without anyone leaving, and `world list` names what is there. Build a prison in the game with the plot, warden and options you want, copy the save into the worlds folder and load it.
 - Rules about what players may do in the prison: `add_ace` lines on `play` objects such as `play.build`, `play.staff.hire`, `play.policy` or `play.finance` ([server-admin.md](docs/server-admin.md#what-players-may-do-in-the-prison)). Without any such rule everybody may do everything, as before. The player whose game runs the prison is never limited.
 
 ## 0.2.3
