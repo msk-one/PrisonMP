@@ -51,6 +51,9 @@ PRISONMP_TEST(console_parses_world_commands) {
           command.kind == prisonmp::OperatorCommandKind::World);
     Check(prisonmp::ParseOperatorCommand("world save saves/backup 1.prison\r", command, error) &&
           command.kind == prisonmp::OperatorCommandKind::WorldSave && command.text == "saves/backup 1.prison");
+    Check(prisonmp::ParseOperatorCommand("world reset", command, error) &&
+          command.kind == prisonmp::OperatorCommandKind::WorldReset);
+    Check(!prisonmp::ParseOperatorCommand("world reset now", command, error));
     Check(!prisonmp::ParseOperatorCommand("world save", command, error));
     Check(!prisonmp::ParseOperatorCommand("world save ", command, error));
     Check(!prisonmp::ParseOperatorCommand("world saved x", command, error));

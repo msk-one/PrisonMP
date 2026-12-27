@@ -22,6 +22,7 @@ enum class OperatorCommandKind {
     Say,
     World,
     WorldSave,
+    WorldReset,
     Checkpoint,
     Kick,
     Ban,
@@ -51,7 +52,7 @@ struct OperatorCommand {
 
 // Exact grammar: "status", "players", "quit", "world", "checkpoint", "start|stop|restart
 // NAME" with single spaces, "say TEXT" where TEXT follows the chat text
-// rules, or "world save PATH" (PATH in text, 1-260 printable bytes). Admin:
+// rules, "world reset", or "world save PATH" (PATH in text, 1-260 printable bytes). Admin:
 // "kick ACTOR [REASON]", "ban ACTOR|IDENTIFIER [REASON]", "unban IDENTIFIER", "bans",
 // "aces", "op|deop ACTOR|NAME|LICENSE", "speed N" and the ACE lines of
 // access_control.h.

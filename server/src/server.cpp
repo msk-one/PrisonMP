@@ -3893,6 +3893,9 @@ void Server::RunConsoleLine(const std::string& rawLine) {
     case OperatorCommandKind::WorldSave:
         SaveWorld(command.text);
         return;
+    case OperatorCommandKind::WorldReset:
+        ResetWorld("console");
+        return;
     case OperatorCommandKind::Checkpoint:
         RequestCheckpoint("console");
         return;
@@ -3957,6 +3960,46 @@ void Server::SaveWorld(const std::string& path) {
         return;
     }
     Logf("event=world-save path=%s result=ok skipped-data=%zu", path.c_str(), skipped);
+}
+
+// The prison starts over from the world file. The live prison stays next to
+// the checkpoint as <checkpoint>.before-reset, and every player loads the
+// file's world as after a handover: the first one back simulates it.
+bool Server::ResetWorld(const char* trigger) {
+    if (!world_.Loaded() || command_.config.worldPath.empty()) {
+        Logf("event=world-reset result=skipped trigger=%s reason=no-world", trigger);
+        return false;
+    }
+    if (hasTransfer_ || !pendingJoiners_.empty() || awaitingReadyTransfer_ != 0) {
+        Logf("event=world-reset result=skipped trigger=%s reason=transfer-active", trigger);
+        return false;
+    }
+    std::filesystem::path kept = checkpointPath_;
+    kept += ".before-reset";
+    std::error_code ec;
+    const bool live = !checkpointPath_.empty() && std::filesystem::exists(checkpointPath_, ec);
+    if (live) {
+        std::filesystem::rename(checkpointPath_, kept, ec);
+        if (ec) {
+            Logf("event=world-reset result=error trigger=%s error=%s", trigger, ec.message().c_str());
+            return false;
+        }
+    }
+    ServerWorld fresh;
+    std::string error;
+    if (!LoadServerWorld(command_.config, fresh, error) || !fresh.Loaded()) {
+        if (live) {
+            std::filesystem::rename(kept, checkpointPath_, ec);
+        }
+        Logf("event=world-reset result=error trigger=%s error=%s", trigger, error.c_str());
+        return false;
+    }
+    world_ = std::move(fresh);
+    checkpointWanted_ = false;
+    Logf("event=world-reset result=ok trigger=%s kept=%s sha256=%s", trigger,
+         live ? kept.string().c_str() : "none", world_.snapshot.sha256.c_str());
+    HandOverWorld(0);
+    return true;
 }
 
 void Server::LogStatus() {
