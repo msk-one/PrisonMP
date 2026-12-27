@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3
 
 Players:
 - Escape opens the server menu while you are in a server's prison: the server's name and message, who is online and who is an admin, and when the prison was last saved. Disconnect has its own page, with loading or creating a prison of your own. It does not pause the prison. The game's own menu is back as soon as you play a prison of your own.
