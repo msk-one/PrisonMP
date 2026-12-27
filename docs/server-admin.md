@@ -201,6 +201,8 @@ The sample resource `admin_tools` adds more. Turn it on with
 /goto PLAYER          look where that player looks
 /lockdown on|off
 /calm                 every rioting prisoner gives up
+/riot, /riot NUMBER   every prisoner starts a riot, or that many
+/build                finish everything that waits to be built
 /time HH, /time HH:MM run the clock ahead to that time
 ```
 

@@ -122,6 +122,7 @@ ANSWERS = {
     "setLockdown": "Start a lockdown in every sector, or end it.",
     "calmRiot": "Make every rioting prisoner give up. Gets how many did.",
     "startRiot": "Make prisoners start a riot at once: this many, or everyone for 0. Gets how many did.",
+    "finishBuilding": "Finish everything that waits to be built, installed or dismantled. Gets how many jobs.",
 }
 
 TYPES = {

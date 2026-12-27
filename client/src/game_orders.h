@@ -17,10 +17,10 @@ struct NearObject {
 };
 
 // The addresses are the EmergencyChange, LockdownToggle, PrisonerCalmDown,
-// IsStaffType and PrisonerStaysOut signatures. False (wrong bytes) leaves
-// every order unavailable.
+// IsStaffType, PrisonerStaysOut and WorkQueueFinish signatures. False (wrong
+// bytes) leaves every order unavailable.
 bool Install(uint8_t* emergencyChange, uint8_t* lockdownToggle, uint8_t* calmDown, uint8_t* isStaffType,
-             uint8_t* staysOut, LogFn log);
+             uint8_t* staysOut, uint8_t* finishJob, LogFn log);
 // Every door locked down, or the lockdown over in every sector. True when the
 // prison is in the state asked for.
 bool SetLockdown(bool on);
@@ -31,6 +31,10 @@ int32_t CalmRiot();
 // everyone for 0. Those the game keeps out of a forced riot stay out. How
 // many started, -1 when unavailable.
 int32_t StartRiot(int32_t count);
+// Everything that waits to be built, installed or dismantled is done at
+// once, as if a workman had just finished each job. How many jobs, -1 when
+// unavailable.
+int32_t FinishBuilding();
 // Runs the clock ahead to the next time it shows this minute of the day
 // (0-1439), over the next frames. False without a world or in a paused game.
 bool RunClockTo(int32_t minuteOfDay);

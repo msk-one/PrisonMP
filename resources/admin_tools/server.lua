@@ -10,10 +10,12 @@
 --   /lockdown on|off    lock every door, or end it
 --   /calm               every rioting prisoner gives up
 --   /riot or /riot N    every prisoner starts a riot, or N of them
+--   /build              finish everything that waits to be built
 --   /time HH or HH:MM   run the clock ahead to that time
 -- Every command is restricted: a player needs command.money for /money and so
 -- on (add_ace in server.conf). The console may use those that need no mouse.
--- Only the one who typed a command sees its answer. The text at the end of
+-- Only the one who typed a command sees its answer. When it changed the prison
+-- for everybody, the others are told who did what. The text at the end of
 -- each registerCommand is what /help shows to players who may use it.
 
 local MAX_MONEY = 100000000
@@ -23,6 +25,15 @@ local function tell(source, text)
     prisonmp.log(text)
   else
     prisonmp.triggerClient('admin_tools:notice', source, text:sub(1, 200))
+  end
+end
+
+-- What a command changed for everybody is said to the other players too, so
+-- nobody wonders why the prison just changed.
+local function announce(source, text)
+  local who = source == 0 and 'The server' or prisonmp.getPlayerName(source) or 'Player ' .. source
+  for _, actor in ipairs(prisonmp.getPlayers()) do
+    if actor ~= source then prisonmp.triggerClient('admin_tools:notice', actor, (who .. ' ' .. text):sub(1, 200)) end
   end
 end
 
@@ -53,6 +64,7 @@ prisonmp.registerCommand('money', function(source, args)
     target = math.max(-MAX_MONEY, math.min(MAX_MONEY, target))
     local set, done = prisonmp.setMoney(target)
     if not set or not done then return refused(source, 'Setting the balance', done) end
+    announce(source, string.format('set the balance to $%.0f (was $%.0f)', target, money))
     tell(source, string.format('Balance: $%.0f (was $%.0f)', target, money))
   end)
 end, true, 'show the balance; AMOUNT sets it, +AMOUNT and -AMOUNT change it')
@@ -115,8 +127,10 @@ prisonmp.registerCommand('research', function(source, args)
     if #finished == 0 then
       tell(source, 'Already researched')
     elseif #finished > 5 then
+      announce(source, 'finished ' .. #finished .. ' research items')
       tell(source, 'Researched ' .. #finished .. ' items')
     else
+      announce(source, 'finished research: ' .. table.concat(finished, ', '))
       tell(source, 'Researched ' .. table.concat(finished, ', '))
     end
   end)
@@ -206,6 +220,7 @@ prisonmp.registerCommand('lockdown', function(source, args)
   prisonmp.thread(function()
     local ok, why = prisonmp.setLockdown(on)
     if not ok then return refused(source, 'The lockdown', why) end
+    announce(source, on and 'started a lockdown' or 'ended the lockdown')
     tell(source, on and 'Lockdown: every door is locked' or 'The lockdown is over')
   end)
 end, true, 'on locks every door, off ends it')
@@ -214,6 +229,7 @@ prisonmp.registerCommand('calm', function(source)
   prisonmp.thread(function()
     local ok, calmed = prisonmp.calmRiot()
     if not ok then return refused(source, 'Calming', calmed) end
+    if calmed > 0 then announce(source, 'ended the riot') end
     tell(source, calmed == 0 and 'Nobody is rioting'
       or calmed .. ' prisoners gave up. They may riot again if the cause is still there')
   end)
@@ -229,9 +245,20 @@ prisonmp.registerCommand('riot', function(source, args)
     local ok, started = prisonmp.startRiot(count)
     if not ok then return refused(source, 'The riot', started) end
     if started == 0 then return tell(source, 'Nobody is free to start a riot') end
+    announce(source, 'started a riot of ' .. started .. (started == 1 and ' prisoner' or ' prisoners'))
     tell(source, started .. (started == 1 and ' prisoner riots' or ' prisoners riot') .. '. /calm ends it')
   end)
 end, true, 'start a riot with every prisoner, or with the number you give')
+
+prisonmp.registerCommand('build', function(source)
+  prisonmp.thread(function()
+    local ok, finished = prisonmp.finishBuilding()
+    if not ok then return refused(source, 'Building', finished) end
+    if finished > 0 then announce(source, 'finished everything that waited to be built') end
+    tell(source, finished == 0 and 'Nothing waits to be built'
+      or finished .. (finished == 1 and ' building job' or ' building jobs') .. ' finished')
+  end)
+end, true, 'finish everything that waits to be built, installed or dismantled')
 
 prisonmp.registerCommand('time', function(source, args)
   local hour, minute = (args[1] or ''):match('^(%d%d?):?(%d?%d?)$')
@@ -240,6 +267,7 @@ prisonmp.registerCommand('time', function(source, args)
   prisonmp.thread(function()
     local ok, why = prisonmp.setTimeOfDay(hour, minute)
     if not ok then return refused(source, 'The clock', why) end
+    announce(source, string.format('ran the clock ahead to %02d:%02d', hour, minute))
     tell(source, string.format('The clock runs ahead to %02d:%02d', hour, minute))
   end)
 end, true, 'run the clock ahead, such as /time 8 or /time 21:30')
