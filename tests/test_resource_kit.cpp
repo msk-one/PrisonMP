@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -419,6 +420,64 @@ PRISONMP_TEST(resource_starter_runs_from_the_console_and_in_game) {
     Check(notice == "Hello from shift_2!");
     manager.StopAll();
     host.StopAll();
+}
+
+// The two starter game modes load and answer on both sides.
+PRISONMP_TEST(starter_game_modes_run_on_both_sides) {
+    for (const std::string name : {"empty_shell", "coop_architect"}) {
+        prisonmp::ResourceDescriptor descriptor;
+        std::string error;
+        Check(prisonmp::ParseResourceDescriptor(ReadSource("resources/" + name + "/resource.conf"), descriptor, error));
+        Logs logs;
+        std::vector<ResourcePackage> packages;
+        packages.push_back(Package(name, ReadSource("resources/" + name + "/server.lua")));
+        ResourceManager manager(std::move(packages));
+        manager.Attach(ActionsFor(logs));
+        manager.StartAll();
+        if (manager.State(name) != ResourceRunState::Running) {
+            for (const std::string& line : logs.lines) {
+                std::cout << name << ": " << line << '\n';
+            }
+        }
+        Check(manager.State(name) == ResourceRunState::Running);
+        Check(manager.OnCommand(0, name == "empty_shell" ? "rules" : "vote 2"));
+        Check(logs.Has(name == "empty_shell" ? "message=Build together" : "message=Votes are for players"));
+        Check(manager.State(name) == ResourceRunState::Running);
+        manager.StopAll();
+
+        std::vector<std::string> panels;
+        ClientResourceActions client;
+        client.log = [&logs](const std::string& line) { logs.lines.push_back(line); };
+        client.uiPanel = [&panels](const std::string&, const std::string& id, const prisonmp::ScriptValue&, std::string&) {
+            panels.push_back(id);
+            return true;
+        };
+        client.notify = [&panels](const std::string&, const std::string& text, int32_t, std::string&) {
+            panels.push_back("notice " + text);
+            return true;
+        };
+        ClientResourceHost host(client);
+        VerifiedResource resource;
+        resource.name = name;
+        resource.version = 1;
+        resource.clientSource = Bytes(ReadSource("resources/" + name + "/client.lua"));
+        host.SetResources({resource});
+        ResourceEvent start;
+        start.resource = name;
+        start.kind = ResourceEventKind::Start;
+        Check(host.OnEvent(start, error));
+        Check(host.Running(name));
+        prisonmp::ScriptEvent notice;
+        notice.name = name == "empty_shell" ? "empty_shell:welcome" : "coop_architect:notice";
+        notice.args = {prisonmp::ScriptString("Hello there")};
+        host.OnScriptEvent(notice);
+        Check(std::find(panels.begin(), panels.end(), "notice Hello there") != panels.end());
+        if (name == "coop_architect") {
+            Check(std::find(panels.begin(), panels.end(), "coop") != panels.end());
+            Check(host.Commands().size() == 1 && host.Commands()[0].name == "status");
+        }
+        host.StopAll();
+    }
 }
 
 // The guide's resource (resources/hello) runs as the guide describes it.
