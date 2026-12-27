@@ -220,7 +220,8 @@ prisonmp.registerCommand('calm', function(source)
 end, true, 'make every rioting prisoner give up')
 
 prisonmp.registerCommand('riot', function(source, args)
-  local seconds = args[1] and tonumber(args[1]) or 20
+  local seconds = 20
+  if args[1] then seconds = tonumber(args[1]) end
   if not seconds or seconds ~= math.floor(seconds) or seconds < 1 or seconds > 120 then
     return tell(source, 'Use /riot or /riot SECONDS, 1 to 120')
   end
