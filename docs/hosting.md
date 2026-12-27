@@ -108,6 +108,10 @@ If your own game joins through `install.bat`, run it again after a switch.
   to own that DLC.
 - If the simulator leaves, the other players rejoin automatically and the
   first one back simulates from the last checkpoint.
+- Host near your players. What a player who does not simulate changes
+  goes to the server, on to the simulator and all the way back, so with a
+  server on another continent a number they set (the intake, a slider) can
+  show the old value once more before it settles.
 - You can restart the server with players connected. `quit` writes a final
   checkpoint; start the server again and the connected games join again on
   their own and carry on from it. The same happens after a crash, from the

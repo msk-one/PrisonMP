@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 Server owners:
 - Bring your own map: `world load NAME` on the console, and `/world load NAME` for admins in the game, changes the server to another prison of its worlds folder without anyone leaving, and `world list` names what is there. Build a prison in the game with the plot, warden and options you want, copy the save into the worlds folder and load it.
