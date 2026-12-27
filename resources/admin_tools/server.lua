@@ -269,12 +269,12 @@ local CLEAR_BOX = 24
 local REMOVE_PAUSE_MS = 500
 local REMOVE_ROUNDS = 400
 
--- Calls remove until nothing is left. The count, or nil and why.
+-- Calls remove until nothing is left. The count, and why it stopped early.
 local function removeAll(source, remove)
   local total = 0
   for round = 1, REMOVE_ROUNDS do
     local ok, removed, more = remove()
-    if not ok then return nil, removed end
+    if not ok then return total, removed end
     total = total + removed
     if not more then break end
     if round == 1 then tell(source, 'Cleaning up. A big prison takes a while') end
@@ -283,27 +283,49 @@ local function removeAll(source, remove)
   return total
 end
 
+-- The natives take coordinates up to here.
+local MAX_CLEAR_SIZE = 1025
+
 local function cleanupBuildings(source)
-  local objects, why = removeAll(source, prisonmp.removeObjects)
-  if not objects then return refused(source, 'The cleanup', why) end
   local ok, width, height = prisonmp.getWorldSize()
   if not ok or not height then return refused(source, 'The cleanup', width) end
+  if width > MAX_CLEAR_SIZE or height > MAX_CLEAR_SIZE then return tell(source, 'This prison is too big to clear') end
+  local objects, failed = removeAll(source, prisonmp.removeObjects)
   local cells = 0
   for x = 0, width - 1, CLEAR_BOX do
     for y = 0, height - 1, CLEAR_BOX do
+      if failed then break end
       local done, changed = prisonmp.clearGround(x, y, math.min(x + CLEAR_BOX, width) - 1, math.min(y + CLEAR_BOX, height) - 1)
-      if not done then return refused(source, 'The cleanup', changed) end
-      cells = cells + changed
+      if done then cells = cells + changed else failed = changed end
     end
   end
-  if objects + cells == 0 then return tell(source, 'Nothing is built here') end
+  if objects + cells == 0 then
+    if failed then return refused(source, 'The cleanup', failed) end
+    return tell(source, 'Nothing is built here')
+  end
   -- Said first: the game does not pass that many changed cells on, so the
   -- others load the prison again now, and nothing reaches a player who is
-  -- loading.
+  -- loading. That holds for a cleanup that stopped halfway too.
   announce(source, 'removed everything that was built. The prison loads again')
   tell(source, 'Removed ' .. objects .. ' objects and cleared ' .. cells .. ' cells. The prison loads again for everyone else')
+  if failed then refused(source, 'The rest of the cleanup', failed) end
   prisonmp.reloadPlayers()
 end
+
+local function cleanupPrisoners(source)
+  local removed, failed = removeAll(source, prisonmp.removePrisoners)
+  if removed == 0 then
+    if failed then return refused(source, 'The cleanup', failed) end
+    return tell(source, 'There are no prisoners')
+  end
+  announce(source, 'removed every prisoner')
+  tell(source, removed .. (removed == 1 and ' prisoner' or ' prisoners') .. ' removed')
+  if failed then refused(source, 'The rest of the cleanup', failed) end
+end
+
+-- One cleanup at a time: two of them together would send the server more
+-- than it takes from the game that runs the prison.
+local cleaning = false
 
 prisonmp.registerCommand('cleanup', function(source, args)
   local what = args[1]
@@ -312,12 +334,11 @@ prisonmp.registerCommand('cleanup', function(source, args)
     return tell(source, 'Use /cleanup prisoners or /cleanup buildings')
   end
   prisonmp.thread(function()
-    if what == 'buildings' then return cleanupBuildings(source) end
-    local removed, why = removeAll(source, prisonmp.removePrisoners)
-    if not removed then return refused(source, 'The cleanup', why) end
-    if removed == 0 then return tell(source, 'There are no prisoners') end
-    announce(source, 'removed every prisoner')
-    tell(source, removed .. (removed == 1 and ' prisoner' or ' prisoners') .. ' removed')
+    if cleaning then return tell(source, 'A cleanup is running already') end
+    cleaning = true
+    local ok, why = pcall(what == 'buildings' and cleanupBuildings or cleanupPrisoners, source)
+    cleaning = false
+    if not ok then error(why, 0) end
   end)
 end, true, 'prisoners: every prisoner leaves; buildings: everything built goes')
 

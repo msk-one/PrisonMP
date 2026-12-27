@@ -816,6 +816,10 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     Check(left.size() == 5 && left[1].stringValue == "Guard Dog SupplyTruck Tree" && left[2].stringValue == "Road" &&
           left[3].stringValue == "Dirt" && left[4].stringValue == "false");
 
+    AdminTools huge("{size = 0, unique = 1, slots = {}, width = 2000, height = 300}");
+    huge.Expect(2, "cleanup buildings", to + "This prison is too big to clear");
+    Check(huge.reloads == 0);
+
     AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
     old.Expect(2, "cleanup prisoners", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
     old.Expect(2, "cleanup buildings", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
