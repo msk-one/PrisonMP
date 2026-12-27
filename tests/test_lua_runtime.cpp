@@ -827,8 +827,8 @@ PRISONMP_TEST(lua_world_natives_send_fixed_chunks_and_decode_answers) {
     Check(Contains(StartError("prisonmp.removePrisoners('test:x')"), "world.edit"));
     Check(Contains(StartError("prisonmp.removeObjects('test:x')"), "world.edit"));
     Check(Contains(StartError("prisonmp.getWorldSize('test:x')"), "world.edit"));
-    Check(Contains(StartError("prisonmp.clearGround(0, 0, 64, 63, 'test:x')", options), "4096"));
-    Check(Contains(StartError("prisonmp.clearGround(5, 0, 4, 0, 'test:x')", options), "4096"));
+    Check(Contains(StartError("prisonmp.clearGround(0, 0, 30, 29, 'test:x')", options), "900"));
+    Check(Contains(StartError("prisonmp.clearGround(5, 0, 4, 0, 'test:x')", options), "900"));
     Check(Contains(StartError("prisonmp.startRiot(-1, 'test:x')", options), "count"));
     Check(Contains(StartError("prisonmp.startRiot(10001, 'test:x')", options), "count"));
     Check(Contains(StartError("prisonmp.setTimeOfDay(8, 0, 'test:x')"), "world.edit"));

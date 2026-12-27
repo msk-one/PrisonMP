@@ -265,7 +265,7 @@ end, true, 'finish everything that waits to be built, installed or dismantled')
 -- The ground is cleared in boxes: one chunk on the simulating game may only
 -- do so much at once. Objects and prisoners go 300 at a time with a pause,
 -- because the game reports each one to the server.
-local CLEAR_BOX = 64
+local CLEAR_BOX = 24
 local REMOVE_PAUSE_MS = 500
 local REMOVE_ROUNDS = 400
 

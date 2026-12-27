@@ -1185,8 +1185,11 @@ int ApiFinishBuilding(lua_State* lua) {
 // second from it before it turns the game away: a caller with more to delete
 // calls again after a moment.
 constexpr int kMaxNativeDeletes = 300;
-// The cells one clearGround may cover, for the same reason.
-constexpr int kMaxNativeCells = 4096;
+// The cells one clearGround may cover. A chunk that runs into the game's
+// instruction limit halfway leaves the simulating game with cells the other
+// games never hear of, so a box stays well below what one chunk can do (a
+// box of 1600 cells went through, one of 4096 did not).
+constexpr int kMaxNativeCells = 900;
 
 // Prisoners leave the world through the game's own Object.Delete. Answers how
 // many went and whether there are more.
