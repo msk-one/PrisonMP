@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- A big `/build` no longer gets the player whose game runs the prison removed from the server. The server took 2,000 changes at once from that game and a plan of 800 jobs is 2,400; it now takes ten times that.
+- Removed by the server for sending too much at once, the game says so: "The server cut your game off".
+- A game that a server refused for its mods waits a minute before it asks again by itself, instead of every second. Rejoin still asks at once.
+
+Server owners:
+- `/build` finishes a big plan in rounds of 100 jobs and goes on until nothing is left, also what the first jobs uncover, such as the lights of a room whose walls just went up. One `/build` does what took several. `/ib` is its short name.
+- `prisonmp.finishBuilding` finishes at most 100 jobs a call when the game that runs the prison is 0.3.1 or newer.
+
 ## 0.3.0
 
 Server owners:

@@ -424,8 +424,8 @@ int __cdecl LuaCalmRiot(void* lua) {
     return 1;
 }
 
-// PrisonMP.FinishBuilding(): how many building jobs were finished, -1 when
-// unavailable.
+// PrisonMP.FinishBuilding(): how many building jobs were finished, at most
+// 100 a call, -1 when unavailable.
 int __cdecl LuaFinishBuilding(void* lua) {
     g_pushNumber(lua, static_cast<double>(game_orders::FinishBuilding()));
     return 1;

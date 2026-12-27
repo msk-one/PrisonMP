@@ -370,6 +370,12 @@ void DecideLocked() {
         report.status = ModsStatus::Active;
         break;
     case ModSwitch::RestartRequired:
+        // Everything the decision came from, for the log a player sends in.
+        Logf("event=mods-restart-required world-loaded=%d scanned-with-set=%d same-set=%d installed=%d can-rescan=%d "
+             "join-requested=%d mods=%zu",
+             state.worldLoaded ? 1 : 0, g_shared.scannedWithSet ? 1 : 0,
+             g_shared.scannedSet == g_shared.setHash ? 1 : 0, g_shared.installed ? 1 : 0, state.canRescan ? 1 : 0,
+             state.joinRequested ? 1 : 0, g_shared.manifest.mods.size());
         report.status = ModsStatus::RestartRequired;
         report.detail = state.worldLoaded ? "a server world with other mods is loaded"
                                           : "the game scanned its mods before the server's set arrived";

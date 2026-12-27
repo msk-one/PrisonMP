@@ -42,6 +42,15 @@ PRISONMP_TEST(connection_notice_ban_offers_no_rejoin) {
     Check(panel.buttons.size() == 1 && panel.buttons[0].id == prisonmp::kQuitButton);
 }
 
+PRISONMP_TEST(connection_notice_rate_limit_says_what_happened) {
+    const UiPanel panel = ConnectionPanel({ConnectionState::Stopped, DisconnectReason::RateLimited, true},
+                                          "stock event rate limit");
+    Check(panel.title == "The server cut your game off");
+    Check(Says(panel, "Your game sent it more at once than it takes."));
+    Check(!Says(panel, "rate"));
+    Check(panel.buttons.size() == 2 && panel.buttons[0].id == prisonmp::kRejoinButton);
+}
+
 PRISONMP_TEST(connection_notice_restart_says_not_to_close_the_game) {
     const UiPanel panel =
         ConnectionPanel({ConnectionState::Reconnecting, DisconnectReason::ServerShutdown, false}, "server shutdown");

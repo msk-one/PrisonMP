@@ -77,11 +77,15 @@ constexpr uint64_t kSimulatorCandidateIdleMs = 20000;
 // large populated prison (host about 180 events/s and 170 KB/s; joiners about 45 events/s after
 // ready and 245/s during their world load). The save-path RPCs are paced by
 // the transfer protocol and are not counted. Exceeding a budget is
-// RateLimited.
-constexpr double kHostStockEventsPerSecond = 1000;
+// RateLimited. The game that runs the prison reports a big change all at
+// once: a plan of 800 jobs that finishes in one tick is 2,400 events within
+// a second, and losing that game costs everyone the minutes since the last
+// checkpoint. So it may save up ten seconds of its budget.
+constexpr double kHostStockEventsPerSecond = 2000;
 constexpr double kHostStockBytesPerSecond = 2.0 * 1024 * 1024;
 constexpr double kPlayerStockEventsPerSecond = 300;
 constexpr double kPlayerStockBytesPerSecond = 256.0 * 1024;
+constexpr double kHostStockBurstSeconds = 10;
 constexpr double kStockBurstSeconds = 2;
 // Chat: five lines at once, then one per second; twenty refused lines in a
 // row end the session for rate.
@@ -882,10 +886,10 @@ void Server::OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet
             const bool host = record && record->role == StockRole::Host;
             const double events = host ? kHostStockEventsPerSecond : kPlayerStockEventsPerSecond;
             const double bytes = host ? kHostStockBytesPerSecond : kPlayerStockBytesPerSecond;
+            const double burst = host ? kHostStockBurstSeconds : kStockBurstSeconds;
             const uint64_t now = CurrentTimeMs();
-            if (!client.stockEvents.Take(1, events, events * kStockBurstSeconds, now) ||
-                !client.stockBytes.Take(static_cast<double>(packet->dataLength), bytes,
-                                        bytes * kStockBurstSeconds, now)) {
+            if (!client.stockEvents.Take(1, events, events * burst, now) ||
+                !client.stockBytes.Take(static_cast<double>(packet->dataLength), bytes, bytes * burst, now)) {
                 if (decoded) {
                     RejectStockEvent(client, peek, "rate-limited", DisconnectReason::RateLimited,
                                      "stock event rate limit", "too many messages at once");

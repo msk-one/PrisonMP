@@ -16,6 +16,8 @@ extern "C" {
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <chrono>
+#include <thread>
 #include <string>
 #include <utility>
 #include <vector>
@@ -134,10 +136,14 @@ if not world.old then
     world.rioting = 0
     return calmed
   end
+  -- A hundred jobs a call, as the game does. What they uncover (later) waits
+  -- once the first are done.
   PrisonMP.FinishBuilding = function()
-    local waiting = world.waiting or 0
-    world.waiting = 0
-    return waiting
+    world.buildCalls = (world.buildCalls or 0) + 1
+    local done = math.min(world.waiting or 0, 100)
+    world.waiting = (world.waiting or 0) - done
+    if done == 0 and world.later then world.waiting, world.later = world.later, nil end
+    return done
   end
   PrisonMP.ObjectList = function(what)
     local ids = {}
@@ -632,6 +638,21 @@ struct AdminTools {
         return sent.empty() ? "" : sent.back();
     }
 
+    // For a command that pauses between its rounds: waits for the answer.
+    void ExpectSoon(uint16_t actor, const std::string& line, const std::string& answer) {
+        std::string got = Type(actor, line);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (got != answer && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            const std::string next = Pump();
+            got = next.empty() ? got : next;
+        }
+        if (got != answer) {
+            std::printf("%s: '%s', expected '%s'\n", line.c_str(), got.c_str(), answer.c_str());
+        }
+        Check(got == answer);
+    }
+
     void Expect(uint16_t actor, const std::string& line, const std::string& answer) {
         const std::string got = Type(actor, line);
         if (got != answer) {
@@ -667,7 +688,7 @@ PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
 
     // Both commands tell /help what they do, and that they are for admins.
     const std::vector<prisonmp::CommandInfo> commands = tools.manager->Commands();
-    Check(commands.size() == 11 && commands[0].name == "money" && commands[1].name == "research");
+    Check(commands.size() == 12 && commands[0].name == "money" && commands[1].name == "research");
     for (const prisonmp::CommandInfo& command : commands) {
         Check(command.restricted && !command.description.empty());
     }
@@ -760,10 +781,16 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     }
     tools.Expect(2, "calm", to + "46 prisoners gave up. They may riot again if the cause is still there");
     AdminTools site("{size = 0, unique = 1, slots = {}, waiting = 37}");
-    site.Expect(2, "build", to + "37 building jobs finished");
+    site.ExpectSoon(2, "build", to + "37 building jobs finished");
     Check(site.sent.size() == 2 && site.sent[0] == "1 admin_tools:notice Bo finished everything that waited to be built");
     site.Expect(2, "build", to + "Nothing waits to be built");
     Check(site.sent.size() == 1);
+    // A big plan goes a hundred jobs a round, and what the first jobs
+    // uncover is finished too: one /build does it all. /ib is its short name.
+    AdminTools plan("{size = 0, unique = 1, slots = {}, waiting = 237, later = 5}");
+    plan.ExpectSoon(2, "ib", to + "242 building jobs finished");
+    const std::vector<ScriptValue> calls = plan.game.Run("return FakeWorld().buildCalls, FakeWorld().waiting");
+    Check(calls.size() == 3 && calls[1].integerValue == 7 && calls[2].integerValue == 0);
     AdminTools locked("{size = 0, unique = 1, slots = {}, free = 0}");
     locked.Expect(2, "riot", to + "Nobody is free to start a riot");
     tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");

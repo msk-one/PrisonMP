@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,9 @@ constexpr int32_t kJobDismantle = 6;
 constexpr int32_t kMaxJobs = 1000000;
 // A finished job can queue the next step of the same building.
 constexpr int kBuildingRounds = 8;
+// The game reports every finished job to the server, three messages each, so
+// one call finishes only this many. The caller asks again until none is left.
+constexpr int32_t kBuildingJobsPerCall = 100;
 // The game's own forced riot (ForceRiot in a save, World+0x4610) is one line
 // in the prisoner's update (0x6B735D): misconduct 6 for every prisoner
 // PrisonerStaysOut (0x6B0100, prisoner) does not hold back. StartRiot does
@@ -208,14 +212,14 @@ int32_t FinishBuilding() {
         return -1;
     }
     uint8_t* queue = world + kWorldWorkQueue;
-    int32_t finished = 0;
-    for (int round = 0; round < kBuildingRounds; ++round) {
+    // The building jobs in the queue now, by their ids.
+    const auto waiting = [queue](std::vector<int32_t>& ids) {
+        ids.clear();
         const int32_t count = Field<int32_t>(queue, kQueueCount);
         const auto* jobs = Field<uint8_t* const*>(queue, kQueueJobs);
         if (count <= 0 || count > kMaxJobs || jobs == nullptr) {
-            break;
+            return;
         }
-        std::vector<int32_t> ids;
         for (int32_t i = 0; i < count; ++i) {
             if (jobs[i] == nullptr) {
                 continue;
@@ -225,13 +229,32 @@ int32_t FinishBuilding() {
                 ids.push_back(Field<int32_t>(jobs[i], kJobId));
             }
         }
-        if (ids.empty()) {
+    };
+    // A job the game does not finish stays in the queue: it is tried once a
+    // call and not counted, so a caller that asks until nothing is finished
+    // comes to an end.
+    std::set<int32_t> tried;
+    std::vector<int32_t> ids;
+    for (int round = 0; round < kBuildingRounds && tried.size() < static_cast<size_t>(kBuildingJobsPerCall); ++round) {
+        waiting(ids);
+        bool any = false;
+        for (const int32_t id : ids) {
+            if (tried.size() >= static_cast<size_t>(kBuildingJobsPerCall)) {
+                break;
+            }
+            if (tried.insert(id).second) {
+                g_finishJob(queue, id);
+                any = true;
+            }
+        }
+        if (!any) {
             break;
         }
-        for (const int32_t id : ids) {
-            g_finishJob(queue, id);
-        }
-        finished += static_cast<int32_t>(ids.size());
+    }
+    waiting(ids);
+    int32_t finished = static_cast<int32_t>(tried.size());
+    for (const int32_t id : ids) {
+        finished -= static_cast<int32_t>(tried.count(id));
     }
     return finished;
 }

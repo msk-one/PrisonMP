@@ -10,7 +10,7 @@
 --   /lockdown on|off    lock every door, or end it
 --   /calm               every rioting prisoner gives up
 --   /riot or /riot N    every prisoner starts a riot, or N of them
---   /build              finish everything that waits to be built
+--   /build, /ib         finish everything that waits to be built
 --   /cleanup prisoners  every prisoner leaves the prison
 --   /cleanup buildings  everything built goes: objects, walls and floors
 --   /time HH or HH:MM   run the clock ahead to that time
@@ -252,15 +252,42 @@ prisonmp.registerCommand('riot', function(source, args)
   end)
 end, true, 'start a riot with every prisoner, or with the number you give')
 
-prisonmp.registerCommand('build', function(source)
+-- The simulating game finishes a hundred jobs a call and reports each one to
+-- the server, so a big plan goes in rounds with a pause. What a finished job
+-- uncovers, the lights of a room whose walls just went up, joins the queue a
+-- moment later: two empty rounds in a row end it.
+local BUILD_PAUSE_MS = 400
+local BUILD_ROUNDS = 600
+local BUILD_EMPTY_ROUNDS = 2
+local building = false
+
+local function build(source)
+  if building then return tell(source, 'A /build is already running') end
+  building = true
   prisonmp.thread(function()
-    local ok, finished = prisonmp.finishBuilding()
-    if not ok then return refused(source, 'Building', finished) end
-    if finished > 0 then announce(source, 'finished everything that waited to be built') end
-    tell(source, finished == 0 and 'Nothing waits to be built'
-      or finished .. (finished == 1 and ' building job' or ' building jobs') .. ' finished')
+    local total, empty, failed = 0, 0, nil
+    -- Whatever goes wrong in a round, the next /build may run.
+    pcall(function()
+      for round = 1, BUILD_ROUNDS do
+        local ok, finished = prisonmp.finishBuilding()
+        if not ok then failed = finished break end
+        total = total + finished
+        empty = finished == 0 and empty + 1 or 0
+        if empty >= BUILD_EMPTY_ROUNDS or (total == 0 and round == 1) then break end
+        if round == 1 and finished >= 100 then tell(source, 'Building. A big plan takes a moment') end
+        prisonmp.wait(BUILD_PAUSE_MS)
+      end
+    end)
+    building = false
+    if failed and total == 0 then return refused(source, 'Building', failed) end
+    if total > 0 then announce(source, 'finished everything that waited to be built') end
+    tell(source, total == 0 and 'Nothing waits to be built'
+      or total .. (total == 1 and ' building job' or ' building jobs') .. ' finished')
   end)
-end, true, 'finish everything that waits to be built, installed or dismantled')
+end
+
+prisonmp.registerCommand('build', build, true, 'finish everything that waits to be built, installed or dismantled')
+prisonmp.registerCommand('ib', build, true, 'instant build, the short name of /build')
 
 -- The ground is cleared in boxes: one chunk on the simulating game may only
 -- do so much at once. Objects and prisoners go 300 at a time with a pause,

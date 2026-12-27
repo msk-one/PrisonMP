@@ -26,6 +26,8 @@ const char* Title(DisconnectReason reason) {
         return "The server stopped";
     case DisconnectReason::ServerFull:
         return "The server is full";
+    case DisconnectReason::RateLimited:
+        return "The server cut your game off";
     case DisconnectReason::ProtocolMismatch:
     case DisconnectReason::BuildMismatch:
         return "The server runs another version";
@@ -152,6 +154,8 @@ UiPanel ConnectionPanel(const ConnectionStatus& status, const std::string& serve
         Append(panel.lines, Why(serverMessage));
     } else if (status.reason == DisconnectReason::PermissionDenied) {
         panel.lines.push_back(FailureSentence(status.reason) + ".");
+    } else if (status.reason == DisconnectReason::RateLimited) {
+        panel.lines.push_back("Your game sent it more at once than it takes.");
     } else if (status.reason == DisconnectReason::ServerShutdown || status.reason == DisconnectReason::Timeout) {
         panel.lines.push_back("It did not come back in " + std::to_string(kRejoinWindowMs / 60000) + " minutes.");
     } else if (OtherVersion(status.reason) || status.reason == DisconnectReason::ModMismatch) {
