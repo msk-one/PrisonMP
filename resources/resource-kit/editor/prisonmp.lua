@@ -393,7 +393,7 @@ function prisonmp.removePrisoners(answer) end
 ---@return boolean, ...
 function prisonmp.removeObjects(answer) end
 
----Server. Call off what was ordered for building and has not arrived: the concrete, bricks and steel on the prison's order, and up to 300 stacks of them still on a truck. Gets how many stacks went, true when there are more, and how much came off the order. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---Server. Call off what was ordered for building and is no longer needed: the concrete, bricks and steel on the prison's order and the stacks of them still on a truck, and for each object finishBuilding put in place the one ordered for it, on the order, on a truck or in its box. Up to 300 a call. Gets how many stacks and boxes went, true when there are more, and how much came off the order. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
 ---@param answer? PrisonAnswer
 ---@return boolean, ...
 function prisonmp.cancelDeliveries(answer) end

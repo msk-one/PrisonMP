@@ -1207,24 +1207,34 @@ int ApiRemovePrisoners(lua_State* lua) {
 }
 
 // What was ordered for building and has not arrived is called off: the
-// concrete, bricks and steel on the prison's order (a game of 0.3.1 or
-// newer), and the stacks of them still on a truck. Answers how many stacks
-// went, whether there are more, and how much came off the order.
+// concrete, bricks and steel on the prison's order and the stacks of them
+// still on a truck, and for every object finishBuilding put in place the one
+// that was ordered for it, on the order, on a truck or in its box on the
+// ground (a game of 0.3.1 or newer knows the order and those objects).
+// Answers how many stacks and boxes went, whether there are more, and how
+// much came off the order.
 int ApiCancelDeliveries(lua_State* lua) {
     State* state = StateOf(lua);
     if (!FormatNative(*state,
                       "local list = PrisonMP.ObjectList "
                       "if not list then error('the simulating game needs a newer PrisonMP', 0) end "
-                      "local cancel = PrisonMP.CancelBuildingOrders local ordered = cancel and cancel() or 0 "
+                      "local cancel, built = PrisonMP.CancelBuildingOrders, PrisonMP.InstalledByBuild "
+                      "local ordered = cancel and cancel() or 0 local want = {} "
+                      "for name, count in (built and built(0) or ''):gmatch('([%%w_]+)=(%%d+)') do "
+                      "want[name] = tonumber(count) end "
                       "local building = {Concrete = true, Brick = true, Steel = true} local n = 0 "
-                      "for id in list(2):gmatch('%%d+') do local o = find(tonumber(id)) "
-                      "if o and Object.GetProperty(o, 'Type') == 'Stack' and Object.GetProperty(o, 'Loaded') "
-                      "and building[tostring(Object.GetProperty(o, 'Contents'))] then "
-                      "local carrier = tonumber(Object.GetProperty(o, 'CarrierId.u')) "
+                      "local function onTruck(o) local carrier = tonumber(Object.GetProperty(o, 'CarrierId.u')) "
                       "local truck = carrier and carrier > 0 and find(carrier) "
-                      "if truck and tostring(Object.GetProperty(truck, 'Type')):find('Truck', 1, true) then "
-                      "if n >= %d then return n, true, math.max(ordered, 0) end Object.Delete(o) n = n + 1 end "
-                      "end end return n, false, math.max(ordered, 0)",
+                      "return truck and tostring(Object.GetProperty(truck, 'Type')):find('Truck', 1, true) end "
+                      "for id in list(2):gmatch('%%d+') do local o = find(tonumber(id)) "
+                      "local kind = o and Object.GetProperty(o, 'Type') local go = false "
+                      "if kind == 'Stack' or kind == 'Box' then "
+                      "local what, loaded = tostring(Object.GetProperty(o, 'Contents')), Object.GetProperty(o, 'Loaded') "
+                      "if kind == 'Stack' then go = building[what] and loaded and onTruck(o) "
+                      "elseif (want[what] or 0) > 0 and (not loaded or onTruck(o)) then go = true end "
+                      "if go then if n >= %d then return n, true, math.max(ordered, 0) end "
+                      "if kind == 'Box' then want[what] = want[what] - 1 end Object.Delete(o) n = n + 1 end "
+                      "end end if built then built(1) end return n, false, math.max(ordered, 0)",
                       kMaxNativeDeletes)) {
         return luaL_error(lua, "cancelDeliveries: out of memory");
     }

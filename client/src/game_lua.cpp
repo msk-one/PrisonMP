@@ -425,6 +425,14 @@ int __cdecl LuaCancelBuildingOrders(void* lua) {
     return 1;
 }
 
+// PrisonMP.InstalledByBuild(forget): the objects FinishBuilding put in place,
+// as "Bed=3,Toilet=3"; with forget 1 the count starts over.
+int __cdecl LuaInstalledByBuild(void* lua) {
+    const std::string list = game_orders::InstalledByBuild(NumberArg(lua, 1, 0) != 0);
+    g_pushString(lua, list.data(), list.size());
+    return 1;
+}
+
 // PrisonMP.CalmRiot(): how many prisoners gave up, -1 when unavailable.
 int __cdecl LuaCalmRiot(void* lua) {
     g_pushNumber(lua, static_cast<double>(game_orders::CalmRiot()));
@@ -508,6 +516,7 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"StartRiot", &LuaStartRiot},
     {"FinishBuilding", &LuaFinishBuilding},
     {"CancelBuildingOrders", &LuaCancelBuildingOrders},
+    {"InstalledByBuild", &LuaInstalledByBuild},
     {"ObjectList", &LuaObjectList},
     {"WorldSize", &LuaWorldSize},
     {"RunClockTo", &LuaRunClockTo},
@@ -691,7 +700,7 @@ if simulator then
       ObjectPosition = g.PrisonMP.ObjectPosition, ObjectIndex = g.PrisonMP.ObjectIndex,
       ResearchItem = g.PrisonMP.ResearchItem, CompleteResearch = g.PrisonMP.CompleteResearch,
       SetLockdown = g.PrisonMP.SetLockdown, CalmRiot = g.PrisonMP.CalmRiot, StartRiot = g.PrisonMP.StartRiot, FinishBuilding = g.PrisonMP.FinishBuilding,
-      CancelBuildingOrders = g.PrisonMP.CancelBuildingOrders,
+      CancelBuildingOrders = g.PrisonMP.CancelBuildingOrders, InstalledByBuild = g.PrisonMP.InstalledByBuild,
       ObjectList = g.PrisonMP.ObjectList, WorldSize = g.PrisonMP.WorldSize,
       RunClockTo = g.PrisonMP.RunClockTo,
       ObjectsNear = g.PrisonMP.ObjectsNear}}

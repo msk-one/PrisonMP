@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -66,6 +67,11 @@ constexpr size_t kQueueJobs = 0x48;
 constexpr size_t kQueueCount = 0x54;
 constexpr size_t kJobId = 0x18;
 constexpr size_t kJobType = 0x20;
+// The object type an install job puts in place (ObjType in a save).
+constexpr size_t kJobObjectType = 0x4C;
+// The game's object type names, a std::string for each type number: the
+// table its SupplyChain writes its Order with (0x72F3D7).
+constexpr size_t kObjectTypeNames = 0xE085C0;
 constexpr int32_t kJobConstruct = 1;
 constexpr int32_t kJobInstall = 2;
 constexpr int32_t kJobDismantle = 6;
@@ -215,14 +221,24 @@ int32_t StartRiot(int32_t count) {
     return static_cast<int32_t>(started);
 }
 
+namespace {
+
+// The objects /build put in place since the orders were last called off, by
+// type: each one was ordered when it was planned and now arrives for nothing.
+std::map<int32_t, int32_t> g_installedByBuild;
+
+}
+
 int32_t FinishBuilding() {
     uint8_t* world = game_view::WorldObject();
     if (g_finishJob == nullptr || world == nullptr) {
         return -1;
     }
     uint8_t* queue = world + kWorldWorkQueue;
-    // The building jobs in the queue now, by their ids.
-    const auto waiting = [queue](std::vector<int32_t>& ids) {
+    // The building jobs in the queue now, by their ids, and what each install
+    // job installs.
+    std::map<int32_t, int32_t> installs;
+    const auto waiting = [queue, &installs](std::vector<int32_t>& ids) {
         ids.clear();
         const int32_t count = Field<int32_t>(queue, kQueueCount);
         const auto* jobs = Field<uint8_t* const*>(queue, kQueueJobs);
@@ -236,6 +252,9 @@ int32_t FinishBuilding() {
             const int32_t type = Field<int32_t>(jobs[i], kJobType);
             if (type == kJobConstruct || type == kJobInstall || type == kJobDismantle) {
                 ids.push_back(Field<int32_t>(jobs[i], kJobId));
+                if (type == kJobInstall) {
+                    installs[ids.back()] = Field<int32_t>(jobs[i], kJobObjectType);
+                }
             }
         }
     };
@@ -270,6 +289,9 @@ int32_t FinishBuilding() {
         for (const int32_t id : batch) {
             if (left.count(id) == 0) {
                 ++finished;
+            if (const auto install = installs.find(id); install != installs.end() && install->second > 0) {
+                ++g_installedByBuild[install->second];
+            }
             } else {
                 stuck.insert(id);
             }
@@ -306,7 +328,45 @@ int32_t CancelBuildingOrders() {
             begin[type] = 0;
         }
     }
+    // One of each object /build put in place, as far as it is still on order.
+    for (const auto& [type, count] : g_installedByBuild) {
+        if (static_cast<size_t>(type) < types && begin[type] > 0) {
+            const int32_t off = (std::min)(begin[type], count);
+            begin[type] -= off;
+            cancelled += off;
+        }
+    }
     return cancelled;
+}
+
+std::string InstalledByBuild(bool forget) {
+    std::string list;
+    const auto* module = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    const uint8_t* world = game_view::WorldObject();
+    const uint8_t* names = module != nullptr ? Field<const uint8_t*>(module, kObjectTypeNames) : nullptr;
+    if (world != nullptr && names != nullptr) {
+        const auto* begin = Field<const int32_t*>(world, kWorldSupplyOrders);
+        const auto* end = Field<const int32_t*>(world, kWorldSupplyOrders + sizeof(void*));
+        const size_t types = begin != nullptr && end > begin ? static_cast<size_t>(end - begin) : 0;
+        for (const auto& [type, count] : g_installedByBuild) {
+            if (static_cast<size_t>(type) >= types) {
+                continue;
+            }
+            // An MSVC std::string: its text in place below 16 bytes of room.
+            const uint8_t* entry = names + static_cast<size_t>(type) * 32;
+            const auto size = Field<uint64_t>(entry, 0x10);
+            const auto room = Field<uint64_t>(entry, 0x18);
+            const char* text = room >= 16 ? Field<const char*>(entry, 0) : reinterpret_cast<const char*>(entry);
+            if (text == nullptr || size == 0 || size > 64) {
+                continue;
+            }
+            list += (list.empty() ? "" : ",") + std::string(text, static_cast<size_t>(size)) + "=" + std::to_string(count);
+        }
+    }
+    if (forget) {
+        g_installedByBuild.clear();
+    }
+    return list;
 }
 
 std::string ObjectList(bool prisoners) {
