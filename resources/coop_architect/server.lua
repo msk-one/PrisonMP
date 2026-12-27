@@ -8,7 +8,7 @@
 -- A warden is a player the server allows coop.warden or command.speed
 -- (add_ace in server.conf). A warden's vote decides at once.
 -- Change the three settings below to taste; this file is yours once you copy
--- the folder under another name.
+-- the folder under another name. It asks for world.edit only to read the day.
 
 local SPEED_VOTES = true     -- false leaves the speed to wardens
 local VOTE_SECONDS = 45      -- how long a vote stays open
@@ -127,10 +127,24 @@ prisonmp.registerCommand('vote', function(source, args)
   count()
 end, false, 'ask for a game speed (0 to 3), or answer with yes or no')
 
+-- The day comes with day_changed at midnight. Until then the game that runs
+-- the prison is asked, so a prison loaded on day 12 says so at once.
+local function readDay()
+  prisonmp.thread(function()
+    local ok, minutes = prisonmp.getGameTime()
+    if ok and type(minutes) == 'number' and minutes >= 0 then
+      day = math.floor(minutes / 1440) + 1
+      publish()
+    end
+  end)
+end
+
 prisonmp.on('resource_start', publish)
+prisonmp.on('simulator_elected', readDay)
 
 prisonmp.on('player_ready', function(actor)
   tell(actor, WELCOME)
+  if day == 0 then readDay() end
   publish()
   count()
 end)
@@ -162,7 +176,12 @@ prisonmp.on('prisoner_escaped', function()
   publish()
 end)
 
+-- The game reports every change in the number of rioters; a riot counts once.
+local rioting = false
+
 prisonmp.on('riot_changed', function(active)
+  if active == rioting then return end
+  rioting = active
   if active then
     riots = riots + 1
     tellAll('A riot has started.')
