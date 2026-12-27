@@ -1149,6 +1149,8 @@ bool GameSessionAdapter::RequestRejoin() {
     rejoining_ = true;
     rejoinPending_ = true;
     rejoinReason_ = stoppedReason_;
+    // A fresh attempt gets its own waiting time: the last one may have run out.
+    timeoutFired_ = false;
     return true;
 }
 

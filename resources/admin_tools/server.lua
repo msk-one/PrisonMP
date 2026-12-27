@@ -121,20 +121,26 @@ prisonmp.registerCommand('research', function(source, args)
   end)
 end, true, 'show the research; NAME finishes one item, all finishes everything')
 -- Only a player's own game knows where the mouse and the camera are, so the
--- server asks it and goes on when the answer comes. waiting[actor] is what to
--- do with it; an answer nobody asked for does nothing.
+-- server asks it and goes on when the answer comes. waiting[actor][what] holds
+-- what to do with each answer, oldest first: a game answers in the order it
+-- was asked, so two commands that ask the same player both get theirs. An
+-- answer nobody asked for does nothing.
 local waiting = {}
+local MAX_WAITING = 8
 
 local function askPlace(actor, what, go)
   waiting[actor] = waiting[actor] or {}
-  waiting[actor][what] = go
+  local queue = waiting[actor][what] or {}
+  waiting[actor][what] = queue
+  if #queue >= MAX_WAITING then return go(nil, nil) end
+  queue[#queue + 1] = go
   prisonmp.triggerClient('admin_tools:where', actor, what)
 end
 
 prisonmp.on('admin_tools:here', function(actor, what, x, y)
-  local go = waiting[actor] and waiting[actor][what]
+  local queue = waiting[actor] and waiting[actor][what]
+  local go = queue and table.remove(queue, 1)
   if not go then return end
-  waiting[actor][what] = nil
   if type(x) ~= 'number' or type(y) ~= 'number' or x < 0 or y < 0 or x > 1024 or y > 1024 then
     x, y = nil, nil
   end
