@@ -83,6 +83,8 @@ constexpr LimitKey kLimitKeys[] = {
      [](ServerConfig& c) -> uint32_t& { return c.addressLimits.connectsPerMinute; }},
     {"address_joins_per_minute", 2, 600, [](ServerConfig& c) -> uint32_t& { return c.addressLimits.joinsPerMinute; }},
     {"session_deadline_seconds", 10, 3600, [](ServerConfig& c) -> uint32_t& { return c.sessionDeadlineSeconds; }},
+    {"chat_lines_per_minute", 6, 600, [](ServerConfig& c) -> uint32_t& { return c.chatLinesPerMinute; }},
+    {"chat_burst", 1, 30, [](ServerConfig& c) -> uint32_t& { return c.chatBurst; }},
 };
 
 const LimitKey* FindLimitKey(std::string_view key) {

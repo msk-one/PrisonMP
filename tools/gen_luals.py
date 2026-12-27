@@ -126,6 +126,7 @@ ANSWERS = {
     "finishBuilding": "Finish everything that waits to be built, installed or dismantled. Gets how many jobs.",
     "removePrisoners": "Take prisoners out of the prison, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
     "removeObjects": "Remove objects that are not a person, an animal, a vehicle or a tree, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
+    "cancelDeliveries": "Call off what was ordered for building and has not arrived: the concrete, bricks and steel on the prison's order, and up to 300 stacks of them still on a truck. Gets how many stacks went, true when there are more, and how much came off the order.",
     "clearGround": "Turn the built cells of a box of up to 900 cells into dirt under the open sky; ground, water and roads stay. Gets how many changed.",
     "getWorldSize": "Gets the prison's width and height in cells.",
 }

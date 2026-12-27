@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
@@ -238,9 +239,12 @@ int32_t FinishBuilding() {
             }
         }
     };
-    // A job the game does not finish stays in the queue: it is tried once a
-    // call and not counted, so a caller that asks until nothing is finished
-    // comes to an end.
+    // A job the game does not finish stays in the queue. It is not counted,
+    // so a caller that asks until nothing is finished comes to an end, and it
+    // is left out of the next calls, so a hundred such jobs do not keep the
+    // ones behind them waiting. When nothing else is left they get another
+    // try: what stood in their way may be gone.
+    static std::set<int32_t> stuck;
     std::set<int32_t> tried;
     std::vector<int32_t> ids;
     for (int round = 0; round < kBuildingRounds && tried.size() < static_cast<size_t>(kBuildingJobsPerCall); ++round) {
@@ -250,7 +254,7 @@ int32_t FinishBuilding() {
             if (tried.size() >= static_cast<size_t>(kBuildingJobsPerCall)) {
                 break;
             }
-            if (tried.insert(id).second) {
+            if (stuck.count(id) == 0 && tried.insert(id).second) {
                 g_finishJob(queue, id);
                 any = true;
             }
@@ -260,9 +264,22 @@ int32_t FinishBuilding() {
         }
     }
     waiting(ids);
-    int32_t finished = static_cast<int32_t>(tried.size());
-    for (const int32_t id : ids) {
-        finished -= static_cast<int32_t>(tried.count(id));
+    if (tried.empty()) {
+        stuck.clear();
+        return 0;
+    }
+    const std::set<int32_t> left(ids.begin(), ids.end());
+    int32_t finished = 0;
+    for (const int32_t id : tried) {
+        if (left.count(id) == 0) {
+            ++finished;
+        } else {
+            stuck.insert(id);
+        }
+    }
+    // Ids of jobs that are gone mean nothing any more.
+    for (auto it = stuck.begin(); it != stuck.end();) {
+        it = left.count(*it) == 0 ? stuck.erase(it) : std::next(it);
     }
     return finished;
 }

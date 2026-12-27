@@ -279,6 +279,12 @@ Leave them alone unless the log tells you otherwise.
 | `address_joins_per_minute` | `8` | 2-600 | joins, each of which sends the resources and the world, or mod files; five minutes' worth (40) may come at once |
 | `session_deadline_seconds` | `120` | 10-3600 | how long a connection may stay without a session; downloading mod files or resources from the server stops the clock, and a game that finished loading its mods gets the whole time once more |
 
+Chat has its own limit for each player: `chat_lines_per_minute` (default
+`60`, 6-600) and `chat_burst` (default `5`, 1-30), the lines a player may
+send at once after a quiet while. A line over the limit is not sent and the
+player is told once; commands typed in the chat count too. Twenty refused
+lines in a row end that player's session.
+
 `0` turns a limit off. The server prints the values it runs with at start
 (`event=connection-limits`). A handover, or a world load that failed, makes
 the server ask games to join again; those joins are free.

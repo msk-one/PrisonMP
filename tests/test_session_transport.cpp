@@ -996,6 +996,9 @@ void ScenarioPresenceAndChat() {
     Check(log.find("event=presence change=left actor=2") != std::string::npos);
     Check(prisonmp::test::CountOccurrences(log, "event=chat actor=2 recipients=2 text=lights out") == 5);
     Check(prisonmp::test::CountOccurrences(log, "event=chat-dropped actor=2 reason=rate") == 3);
+    // The player is told once, not for every line.
+    Check(prisonmp::test::CountOccurrences(
+              log, "event=chat-private to=2 text=Slow down: this server takes 60 chat lines a minute.") == 1);
     Check(log.find("event=players count=1") != std::string::npos);
     Check(log.find("event=player actor=1 role=host ready=1 name=Warden Alpha") != std::string::npos);
     Check(log.find("event=chat actor=0 recipients=1 text=count at noon") != std::string::npos);

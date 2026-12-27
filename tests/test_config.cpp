@@ -385,6 +385,19 @@ PRISONMP_TEST(config_staff_budget_limit_default_on) {
     Check(FailsWith("config_version=1\nstaff_budget_limit=off\n", "staff_budget_limit must be 0 or 1"));
 }
 
+PRISONMP_TEST(config_chat_limit_keys) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error) && config.chatLinesPerMinute == 60 &&
+          config.chatBurst == 5);
+    Check(ParseServerConfig("config_version=1\nchat_lines_per_minute=20\nchat_burst=3\n", config, error) &&
+          config.chatLinesPerMinute == 20 && config.chatBurst == 3);
+    Check(ParseServerConfig("config_version=1\nchat_lines_per_minute=0\n", config, error) &&
+          config.chatLinesPerMinute == 0);
+    Check(FailsWith("config_version=1\nchat_lines_per_minute=5\n", "chat_lines_per_minute must be 0 or 6-600"));
+    Check(FailsWith("config_version=1\nchat_burst=31\n", "chat_burst must be 0 or 1-30"));
+}
+
 PRISONMP_TEST(config_world_options_keep_the_world_unless_set) {
     ServerConfig config;
     std::string error;

@@ -87,10 +87,9 @@ constexpr double kPlayerStockEventsPerSecond = 300;
 constexpr double kPlayerStockBytesPerSecond = 256.0 * 1024;
 constexpr double kHostStockBurstSeconds = 10;
 constexpr double kStockBurstSeconds = 2;
-// Chat: five lines at once, then one per second; twenty refused lines in a
-// row end the session for rate.
-constexpr double kChatMessagesPerSecond = 1;
-constexpr double kChatBurst = 5;
+// Chat: chat_burst lines at once, then chat_lines_per_minute (five and sixty
+// unless server.conf says otherwise); twenty refused lines in a row end the
+// session for rate.
 constexpr uint32_t kMaxChatDropsInRow = 20;
 constexpr char kRestartNote[] = "Using code loaded at server startup. Restart the server to pick up edits.";
 // Client script events: per player, dropped past the rate and rejected after
@@ -4455,9 +4454,16 @@ void Server::OnChat(ClientState& client, const ENetPacket* packet) {
         Reject(client, DisconnectReason::Malformed, "chat requires a session");
         return;
     }
-    if (!client.chat.Take(1, kChatMessagesPerSecond, kChatBurst, CurrentTimeMs())) {
+    const uint32_t perMinute = command_.config.chatLinesPerMinute;
+    const double burst = (std::max)(command_.config.chatBurst, 1u);
+    if (perMinute != 0 && !client.chat.Take(1, perMinute / 60.0, burst, CurrentTimeMs())) {
         ++client.chatDropped;
         Logf("event=chat-dropped actor=%u reason=rate dropped=%u", record->actorId, client.chatDropped);
+        if (client.chatDropped == 1) {
+            // Told once for a run of dropped lines, so the answer is no flood itself.
+            SendChatTo(record->actorId, "Slow down: this server takes " + std::to_string(perMinute) +
+                                            " chat lines a minute. Your last line was not sent.");
+        }
         if (client.chatDropped >= kMaxChatDropsInRow) {
             Reject(client, DisconnectReason::RateLimited, "chat rate limit");
         }
