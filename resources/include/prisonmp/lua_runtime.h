@@ -96,6 +96,9 @@ struct LuaCallbacks {
     // mouse). False leaves the result nil.
     std::function<bool(const std::string& kind, const ScriptValue& argument, ScriptValue& out)> query;
     std::function<bool()> requestCheckpoint;
+    // Server: every player but the one whose game runs the prison loads the
+    // prison again in place. False without such a game.
+    std::function<bool()> reloadPlayers;
     // Client: runs source in the game's own Lua on the game thread; the
     // result comes back as the local event resultEvent(ok, ...). False when
     // it cannot be queued.

@@ -99,6 +99,14 @@ local function find(id)
     if o and o.u == id then return i, o end
   end
 end
+World = {
+  GetCell = function(x, y)
+    world.cells = world.cells or {}
+    local key = x .. ',' .. y
+    world.cells[key] = world.cells[key] or {Mat = 'Dirt', Ind = false}
+    return world.cells[key]
+  end,
+}
 PrisonMP = {
   ObjectIndex = function(id) return (find(id)) end,
   ObjectPosition = function(id)
@@ -131,6 +139,16 @@ if not world.old then
     world.waiting = 0
     return waiting
   end
+  PrisonMP.ObjectList = function(what)
+    local ids = {}
+    for i = 1, world.size do
+      local o = world.slots[i]
+      local person = o and (o.kind == 'Prisoner' or o.kind == 'Guard')
+      if o and ((what == 1 and o.kind == 'Prisoner') or (what == 2 and not person)) then ids[#ids + 1] = o.u end
+    end
+    return table.concat(ids, ',')
+  end
+  PrisonMP.WorldSize = function() return world.width or 0, world.height or 0 end
   PrisonMP.StartRiot = function(count)
     local free = world.free or 40
     local started = count == 0 and free or math.min(count, free)
@@ -569,6 +587,10 @@ struct AdminTools {
             evals.emplace_back(source, event);
             return true;
         };
+        actions.reloadPlayers = [this](const std::string&) {
+            ++reloads;
+            return true;
+        };
         manager->Attach(actions);
         manager->StartAll();
         Check(manager->State("admin_tools") == prisonmp::ResourceRunState::Running);
@@ -623,6 +645,7 @@ struct AdminTools {
     std::vector<std::string> sent;
     std::vector<std::pair<std::string, std::string>> evals;
     size_t answered = 0;
+    int reloads = 0;
     std::unique_ptr<prisonmp::ResourceManager> manager;
 };
 
@@ -644,7 +667,7 @@ PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
 
     // Both commands tell /help what they do, and that they are for admins.
     const std::vector<prisonmp::CommandInfo> commands = tools.manager->Commands();
-    Check(commands.size() == 10 && commands[0].name == "money" && commands[1].name == "research");
+    Check(commands.size() == 11 && commands[0].name == "money" && commands[1].name == "research");
     for (const prisonmp::CommandInfo& command : commands) {
         Check(command.restricted && !command.description.empty());
     }
@@ -705,7 +728,7 @@ PRISONMP_TEST(admin_tools_spawn_and_remove_at_the_mouse) {
     tools.Expect(0, "remove", "");
     // Player 1 may do none of it.
     const size_t before = tools.evals.size();
-    for (const char* line : {"spawn Bed", "remove", "goto Bo", "lockdown on", "calm", "riot", "build", "time 8"}) {
+    for (const char* line : {"spawn Bed", "remove", "goto Bo", "lockdown on", "calm", "riot", "build", "cleanup prisoners", "cleanup buildings", "time 8"}) {
         tools.Expect(1, line, "");
     }
     Check(tools.evals.size() == before);
@@ -761,6 +784,47 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     old.Expect(2, "build", to + "Building failed: the player whose game runs the prison has to update PrisonMP");
 }
 
+PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
+    // Three prisoners, a guard, a dog, a truck, a tree, and two things somebody built, on a 3 by 2 prison with one
+    // brick cell indoors, one paved and one road.
+    const char* prison =
+        "{size = 9, unique = 100, width = 3, height = 2, slots = {"
+        "{u = 11, kind = 'Prisoner', x = 1, y = 1}, {u = 12, kind = 'Prisoner', x = 1, y = 1}, "
+        "{u = 13, kind = 'Guard', x = 1, y = 1}, {u = 14, kind = 'Bed', x = 1, y = 1}, "
+        "{u = 15, kind = 'Prisoner', x = 2, y = 1}, {u = 16, kind = 'Dog', x = 2, y = 1}, "
+        "{u = 17, kind = 'SupplyTruck', x = 0, y = 0}, {u = 18, kind = 'Tree', x = 2, y = 0}, "
+        "{u = 19, kind = 'Toilet', x = 1, y = 1}}, "
+        "cells = {['1,1'] = {Mat = 'BrickWall', Ind = true}, ['2,1'] = {Mat = 'PavingStone', Ind = false}, "
+        "['0,0'] = {Mat = 'Road', Ind = false}}}";
+    AdminTools tools(prison);
+    const std::string to = "2 admin_tools:notice ";
+    tools.Expect(2, "cleanup", to + "Use /cleanup prisoners or /cleanup buildings");
+    tools.Expect(2, "cleanup all", to + "Use /world reset to start the prison over");
+    tools.Expect(2, "cleanup prisoners", to + "3 prisoners removed");
+    Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed every prisoner");
+    tools.Expect(2, "cleanup prisoners", to + "There are no prisoners");
+    tools.Expect(2, "cleanup buildings", to + "Removed 2 objects and cleared 2 cells. The prison loads again for everyone else");
+    Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed everything that was built. The prison loads again");
+    // The other players loaded the cleared prison again, once.
+    Check(tools.reloads == 1);
+    tools.Expect(2, "cleanup buildings", to + "Nothing is built here");
+    Check(tools.reloads == 1);
+    // The guard, the dog, the truck and the tree are still there, and the road is a road.
+    const std::vector<ScriptValue> left = tools.game.Run(
+        "local w, kinds = FakeWorld(), {} for i = 1, w.size do if w.slots[i] then kinds[#kinds + 1] = w.slots[i].kind end end "
+        "return table.concat(kinds, ' '), w.cells['0,0'].Mat, w.cells['1,1'].Mat, tostring(w.cells['1,1'].Ind)");
+    Check(left.size() == 5 && left[1].stringValue == "Guard Dog SupplyTruck Tree" && left[2].stringValue == "Road" &&
+          left[3].stringValue == "Dirt" && left[4].stringValue == "false");
+
+    AdminTools huge("{size = 0, unique = 1, slots = {}, width = 2000, height = 300}");
+    huge.Expect(2, "cleanup buildings", to + "This prison is too big to clear");
+    Check(huge.reloads == 0);
+
+    AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
+    old.Expect(2, "cleanup prisoners", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
+    old.Expect(2, "cleanup buildings", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
+}
+
 // The bridge offers research and orders to the simulator's chunks only.
 PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     std::ifstream in(std::string(PRISONMP_SOURCE_ROOT) + "/client/src/game_lua.cpp", std::ios::binary);
@@ -769,7 +833,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "ObjectList", "WorldSize", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);

@@ -33,6 +33,7 @@ struct ResourceHostActions {
     // Host facts for scripts (players, names, the world store).
     std::function<bool(const std::string& kind, const ScriptValue& argument, ScriptValue& out)> query;
     std::function<bool(const std::string& resource)> requestCheckpoint;
+    std::function<bool(const std::string& resource)> reloadPlayers;
     // Runs a resource's chunk on the simulator; the answer comes back through
     // ResourceManager::OnSimulatorResult. False when no simulator can take it.
     std::function<bool(const std::string& resource, const std::string& source, const std::string& resultEvent)>

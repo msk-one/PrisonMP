@@ -431,6 +431,28 @@ int __cdecl LuaFinishBuilding(void* lua) {
     return 1;
 }
 
+// PrisonMP.ObjectList(what): "ID,ID,..." of the prisoners for 1, of every
+// object that is neither a prisoner nor staff for 2.
+int __cdecl LuaObjectList(void* lua) {
+    const std::string ids = game_orders::ObjectList(NumberArg(lua, 1, 0) == 1);
+    g_pushString(lua, ids.data(), ids.size());
+    return 1;
+}
+
+// PrisonMP.WorldSize(): the world's width and height in cells, 0 and 0
+// without one.
+int __cdecl LuaWorldSize(void* lua) {
+    int32_t width = 0;
+    int32_t height = 0;
+    if (!game_orders::WorldSize(width, height)) {
+        width = 0;
+        height = 0;
+    }
+    g_pushNumber(lua, static_cast<double>(width));
+    g_pushNumber(lua, static_cast<double>(height));
+    return 2;
+}
+
 // PrisonMP.StartRiot(count): how many prisoners started a riot, everyone who
 // can for 0. -1 when unavailable.
 int __cdecl LuaStartRiot(void* lua) {
@@ -478,6 +500,8 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"CalmRiot", &LuaCalmRiot},
     {"StartRiot", &LuaStartRiot},
     {"FinishBuilding", &LuaFinishBuilding},
+    {"ObjectList", &LuaObjectList},
+    {"WorldSize", &LuaWorldSize},
     {"RunClockTo", &LuaRunClockTo},
     {"ObjectsNear", &LuaObjectsNear},
     {nullptr, nullptr},
@@ -659,6 +683,7 @@ if simulator then
       ObjectPosition = g.PrisonMP.ObjectPosition, ObjectIndex = g.PrisonMP.ObjectIndex,
       ResearchItem = g.PrisonMP.ResearchItem, CompleteResearch = g.PrisonMP.CompleteResearch,
       SetLockdown = g.PrisonMP.SetLockdown, CalmRiot = g.PrisonMP.CalmRiot, StartRiot = g.PrisonMP.StartRiot, FinishBuilding = g.PrisonMP.FinishBuilding,
+      ObjectList = g.PrisonMP.ObjectList, WorldSize = g.PrisonMP.WorldSize,
       RunClockTo = g.PrisonMP.RunClockTo,
       ObjectsNear = g.PrisonMP.ObjectsNear}}
 else

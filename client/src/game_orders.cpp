@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace prisonmp::game_orders {
@@ -47,6 +48,10 @@ constexpr int32_t kMisconductRiot = 6;
 // takes effect (0x7A99C0) and leaves the queue. The types are the names in
 // a save: 1 Construct, 2 InstallObject, 6 DismantleObject.
 constexpr size_t kWorldWorkQueue = 0xE8;
+// NumCellsX and NumCellsY of a save, as the world keeps them.
+constexpr size_t kWorldCellsX = 0x60;
+constexpr size_t kWorldCellsY = 0x64;
+constexpr int32_t kMaxCells = 4096;
 constexpr size_t kQueueJobs = 0x48;
 constexpr size_t kQueueCount = 0x54;
 constexpr size_t kJobId = 0x18;
@@ -229,6 +234,34 @@ int32_t FinishBuilding() {
         finished += static_cast<int32_t>(ids.size());
     }
     return finished;
+}
+
+std::string ObjectList(bool prisoners) {
+    const uint8_t* world = game_view::WorldObject();
+    std::string ids;
+    if (g_isStaffType == nullptr || world == nullptr) {
+        return ids;
+    }
+    EachObject(world, [&ids, prisoners](const uint8_t* object) {
+        const int32_t type = Field<int32_t>(object, kObjectType);
+        if (prisoners ? type == kTypePrisoner : type != kTypePrisoner && !g_isStaffType(type)) {
+            if (!ids.empty()) {
+                ids += ',';
+            }
+            ids += std::to_string(Field<int32_t>(object, world_events::kObjectUnique));
+        }
+    });
+    return ids;
+}
+
+bool WorldSize(int32_t& width, int32_t& height) {
+    const uint8_t* world = game_view::WorldObject();
+    if (world == nullptr) {
+        return false;
+    }
+    width = Field<int32_t>(world, kWorldCellsX);
+    height = Field<int32_t>(world, kWorldCellsY);
+    return width > 0 && height > 0 && width <= kMaxCells && height <= kMaxCells;
 }
 
 bool RunClockTo(int32_t minuteOfDay) {

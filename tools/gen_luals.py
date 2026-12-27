@@ -71,6 +71,7 @@ HELP = {
     "worldValue": ("PrisonValue", "Read the last checkpoint by dotted path, e.g. Finance.Balance."),
     "worldCount": ("integer?", "Count entries at a dotted path in the last checkpoint."),
     "checkpoint": ("boolean", "Request a checkpoint. Listen for checkpoint_saved."),
+    "reloadPlayers": ("boolean", "Make every player other than the one whose game runs the prison load the prison again in place, after a change too big to pass on piece by piece. False without such a game."),
     "setTimeout": ("integer", "Run once after a delay in milliseconds. Returns a timer id."),
     "setInterval": ("integer", "Repeat every ms (at least 10). Returns a timer id."),
     "clearTimer": ("boolean", "Cancel a timer by id."),
@@ -123,6 +124,10 @@ ANSWERS = {
     "calmRiot": "Make every rioting prisoner give up. Gets how many did.",
     "startRiot": "Make prisoners start a riot at once: this many, or everyone for 0. Gets how many did.",
     "finishBuilding": "Finish everything that waits to be built, installed or dismantled. Gets how many jobs.",
+    "removePrisoners": "Take prisoners out of the prison, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
+    "removeObjects": "Remove objects that are not a person, an animal, a vehicle or a tree, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
+    "clearGround": "Turn the built cells of a box of up to 900 cells into dirt under the open sky; ground, water and roads stay. Gets how many changed.",
+    "getWorldSize": "Gets the prison's width and height in cells.",
 }
 
 TYPES = {

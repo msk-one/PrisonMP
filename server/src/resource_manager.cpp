@@ -111,6 +111,11 @@ void ResourceManager::Attach(ResourceHostActions actions) {
             Log("event=resource-checkpoint-request resource=" + name + " started=" + (started ? "1" : "0"));
             return started;
         };
+        callbacks.reloadPlayers = [this, name]() {
+            const bool started = actions_.reloadPlayers && actions_.reloadPlayers(name);
+            Log("event=resource-reload-players resource=" + name + " started=" + (started ? "1" : "0"));
+            return started;
+        };
         callbacks.simulatorEval = [this, name](const std::string& source, const std::string& resultEvent) {
             const bool sent = actions_.simulatorEval && actions_.simulatorEval(name, source, resultEvent);
             Log("event=resource-simulator-eval resource=" + name + " bytes=" + std::to_string(source.size()) +
