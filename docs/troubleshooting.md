@@ -70,6 +70,23 @@ plays together, and so does everything from 0.2.x, but not one with the other.
 A launcher from 0.1.x words it differently: "This server runs a different
 PrisonMP version (protocol 14)". The answer is the same: update.
 
+## "This server needs DLC your game does not have"
+
+The server's prison was built with DLC, and its owner lets in only games
+that have them. The message names the ones yours lacks.
+
+- **You own it?** Check that it is installed: in Steam, right-click Prison
+  Architect, Properties, DLC, and tick it. The two free ones, Cleared For
+  Transfer and Free For Life, also have to be added on their Steam pages
+  first. Then start the game again.
+- **"Your game could not ask Steam"**: start Steam, sign in, and start the
+  game again.
+- **"PrisonMP ... cannot tell a server which DLC you have"**: your PrisonMP
+  is older than 0.3.1. Get the
+  [latest installer](https://github.com/msk-one/PrisonMP/releases/latest).
+- Otherwise pick a server on [hub.prison.mp](https://hub.prison.mp) that
+  needs no DLC: the list says what each one needs.
+
 ## I press Join and nothing happens
 
 1. Open **PrisonMP** on your desktop or in the Start menu, then press Join

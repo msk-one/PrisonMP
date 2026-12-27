@@ -67,6 +67,7 @@ add_library(prisonmp_shared STATIC
     shared/src/script_value.cpp
     shared/src/access_control.cpp
     shared/src/play_permissions.cpp
+    shared/src/dlc.cpp
     shared/src/address_limits.cpp
     shared/src/crypto.cpp
     shared/src/config.cpp
@@ -242,6 +243,7 @@ if(BUILD_TESTING)
         tests/test_resource_kit.cpp
         tests/test_access_control.cpp
         tests/test_play_permissions.cpp
+        tests/test_dlc.cpp
         tests/test_script_json.cpp
         server/src/resource_manager.cpp
         server/src/resource_starter.cpp

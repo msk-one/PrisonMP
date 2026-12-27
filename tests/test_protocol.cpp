@@ -3,6 +3,7 @@
 #include "prisonmp/script_value.h"
 #include "prisonmp/stock_rpc_policy.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -271,6 +272,7 @@ PRISONMP_TEST(protocol_version7_message_ids) {
     Check(static_cast<uint16_t>(DisconnectReason::SimulatorChanged) == 17);
     Check(static_cast<uint16_t>(DisconnectReason::Kicked) == 19);
     Check(static_cast<uint16_t>(DisconnectReason::Banned) == 20);
+    Check(static_cast<uint16_t>(DisconnectReason::MissingDlc) == 21);
 }
 
 PRISONMP_TEST(protocol_hello_roundtrip) {
@@ -308,6 +310,57 @@ PRISONMP_TEST(protocol_hello_roundtrip) {
     // A package or platform from a later release reads as unknown.
     Check(std::string(prisonmp::PackageKindName(static_cast<prisonmp::PackageKind>(9))) == "unknown");
     Check(std::string(prisonmp::ClientPlatformName(static_cast<prisonmp::ClientPlatform>(9))) == "unknown");
+}
+
+// A game says which DLC it has after everything a 0.3.0 Hello holds, so a
+// server of any release reads both.
+PRISONMP_TEST(protocol_hello_reports_dlc_at_its_end) {
+    prisonmp::Hello input;
+    input.clientName = "Warden";
+    input.dlcKnown = true;
+    input.dlc = (1u << 5) | (1u << 10);
+    const auto bytes = prisonmp::EncodeHello(input);
+    Check(bytes[bytes.size() - 2] == 0x20 && bytes[bytes.size() - 1] == 0x84);
+    prisonmp::Hello output;
+    Check(prisonmp::DecodeHello(bytes.data(), bytes.size(), output));
+    Check(output.dlcSent && output.dlcKnown && output.dlc == input.dlc && output.features == prisonmp::kFeatures);
+
+    // A game that could not ask Steam says so, and that is not "no DLC".
+    input.dlcKnown = false;
+    const auto unknown = prisonmp::EncodeHello(input);
+    Check(unknown.size() == bytes.size());
+    Check(prisonmp::DecodeHello(unknown.data(), unknown.size(), output));
+    Check(output.dlcSent && !output.dlcKnown && output.dlc == 0);
+    input.dlcKnown = true;
+    input.dlc = 0;
+    const auto none = prisonmp::EncodeHello(input);
+    Check(prisonmp::DecodeHello(none.data(), none.size(), output) && output.dlcSent && output.dlcKnown &&
+          output.dlc == 0);
+
+    // Half of it, or bits without the one that says the game knows, is no Hello.
+    ExpectReject<prisonmp::Hello>(std::vector<uint8_t>(bytes.begin(), bytes.end() - 1), &prisonmp::DecodeHello);
+    std::vector<uint8_t> unsure = bytes;
+    unsure.back() = 0x04;
+    ExpectReject<prisonmp::Hello>(unsure, &prisonmp::DecodeHello);
+
+    // What 0.3.0 and older send ends before it.
+    input.dlcSent = false;
+    const auto older = prisonmp::EncodeHello(input);
+    Check(older.size() + 2 == bytes.size());
+    Check(std::equal(older.begin(), older.end(), bytes.begin()));
+    Check(prisonmp::DecodeHello(older.data(), older.size(), output));
+    Check(!output.dlcSent && !output.dlcKnown && output.dlc == 0 && output.features == prisonmp::kFeatures);
+    // The Hello of 0.2.0 has no feature bits either; one that reports DLC
+    // writes them even when they are 0.
+    input.features = 0;
+    const auto oldest = prisonmp::EncodeHello(input);
+    Check(oldest.size() + 6 == bytes.size());
+    Check(prisonmp::DecodeHello(oldest.data(), oldest.size(), output) && !output.dlcSent && output.features == 0);
+    input.dlcSent = true;
+    const auto noFeatures = prisonmp::EncodeHello(input);
+    Check(noFeatures.size() == bytes.size());
+    Check(prisonmp::DecodeHello(noFeatures.data(), noFeatures.size(), output) && output.dlcSent && output.dlcKnown &&
+          output.features == 0);
 }
 
 // Bytes a 0.1.2 game really sends, and what a game of a later protocol may
@@ -386,6 +439,7 @@ PRISONMP_TEST(protocol_feature_bits_are_optional) {
     prisonmp::Hello hello;
     hello.clientName = "older";
     hello.features = 0;
+    hello.dlcSent = false;
     const auto olderHello = prisonmp::EncodeHello(hello);
     hello.features = prisonmp::kFeatureSpeedStatus | 0x80000000u;
     const auto newerHello = prisonmp::EncodeHello(hello);
@@ -465,10 +519,26 @@ PRISONMP_TEST(protocol_session_request_roundtrip) {
         input.joinProof.fill(0x7e);
         input.identityProof.fill(0x3c);
         input.steamId = 76561197960287930ull;
+        input.dlcKnown = true;
+        input.dlc = (1u << 5) | (1u << 10);
         const auto bytes = prisonmp::EncodeSessionRequest(input);
-        Check(bytes.size() == 48 + 32 + 32 + 8);
+        Check(bytes.size() == 48 + 32 + 32 + 8 + 2);
         SessionRequest output;
         Check(prisonmp::DecodeSessionRequest(bytes.data(), bytes.size(), output));
+        Check(output.dlcSent && output.dlcKnown && output.dlc == input.dlc);
+        // Up to 0.3.0 it ends before the DLC.
+        SessionRequest older;
+        Check(prisonmp::DecodeSessionRequest(bytes.data(), bytes.size() - 2, older));
+        Check(!older.dlcSent && !older.dlcKnown && older.dlc == 0 && older.steamId == input.steamId);
+        input.dlcSent = false;
+        Check(prisonmp::EncodeSessionRequest(input) == std::vector<uint8_t>(bytes.begin(), bytes.end() - 2));
+        input.dlcSent = true;
+        // A game that could not ask Steam.
+        input.dlcKnown = false;
+        const auto unknown = prisonmp::EncodeSessionRequest(input);
+        Check(unknown.size() == bytes.size() && unknown[unknown.size() - 1] == 0 && unknown[unknown.size() - 2] == 0);
+        Check(prisonmp::DecodeSessionRequest(unknown.data(), unknown.size(), older) && older.dlcSent &&
+              !older.dlcKnown);
         Check(output.role == input.role);
         Check(output.requestNonce == input.requestNonce);
         Check(output.resourceProtocol == 1);

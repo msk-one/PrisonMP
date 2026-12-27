@@ -224,6 +224,11 @@ struct Options {
     uint32_t addedFieldBytes = 0;
     // The feature bits of the Hello; 0 sends the one a 0.2.0 game sends.
     uint32_t features = prisonmp::kFeatures;
+    // The DLC the Hello and the SessionRequest report (dlc.h): a mask, -1 for
+    // a game that could not ask Steam, -2 for a release that reports none (up
+    // to 0.3.0). dlcLate: the Hello does not know yet, as a real game's.
+    int32_t dlc = 0;
+    bool dlcLate = false;
     // Test-only: answer the join challenge of another connection.
     bool staleJoinProof = false;
     // Writes each verified client entry to DIR/<resource>.client.lua.
@@ -647,6 +652,22 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                     return false;
                 }
                 ++i;
+            } else if (arg == "--dlc" && i + 1 < argc) {
+                const std::string_view value(argv[i + 1]);
+                uint32_t mask = 0;
+                if (value == "unknown") {
+                    options.dlc = -1;
+                } else if (value == "unsent") {
+                    options.dlc = -2;
+                } else if (ParseUnsigned(value, mask) && mask <= 0x7fff) {
+                    options.dlc = static_cast<int32_t>(mask);
+                } else {
+                    std::cerr << "invalid value for: " << arg << '\n';
+                    return false;
+                }
+                ++i;
+            } else if (arg == "--dlc-late") {
+                options.dlcLate = true;
             } else if (arg == "--features" && i + 1 < argc) {
                 if (!ParseUnsigned(std::string_view(argv[i + 1]), options.features)) {
                     std::cerr << "invalid value for: " << arg << '\n';
@@ -811,6 +832,10 @@ std::vector<uint8_t> HelloBytes(const Options& options, uint32_t nonce) {
         hello.platform = prisonmp::ClientPlatform::Windows;
     }
     hello.features = options.features;
+    // Without feature bits it is the Hello of 0.2.0, which ends before them.
+    hello.dlcSent = options.features != 0 && options.dlc != -2;
+    hello.dlcKnown = hello.dlcSent && options.dlc >= 0 && !options.dlcLate;
+    hello.dlc = hello.dlcKnown ? static_cast<uint16_t>(options.dlc) : uint16_t{0};
     std::vector<uint8_t> bytes = prisonmp::EncodeHello(hello);
     bytes.resize(bytes.size() + options.addedFieldBytes, 0x5A);
     return bytes;
@@ -2096,6 +2121,9 @@ private:
         request.reconnectToken = options_.reconnectToken;
         request.joinProof = prisonmp::JoinProof(options_.joinPassword, serverId_, joinChallenge_);
         request.steamId = options_.steamId;
+        request.dlcSent = options_.features != 0 && options_.dlc != -2;
+        request.dlcKnown = request.dlcSent && options_.dlc >= 0;
+        request.dlc = request.dlcKnown ? static_cast<uint16_t>(options_.dlc) : uint16_t{0};
         if (!options_.identityKeyPath.empty()) {
             prisonmp::IdentityKey key{};
             std::string error;
@@ -3367,7 +3395,7 @@ int main(int argc, char** argv) {
                      "[--join-rounds N] [--slow-game-load-ms N --slow-game-join-ms N] "
                      "[--query | --query-first-format | --query-flood SECONDS] "
                      "[--listen-heartbeats PORT [--check-delay-ms N]] [--unknown-message TYPE] "
-                     "[--launcher-release R] [--added-field-bytes N] [--features BITS] [--stale-join-proof]\n";
+                     "[--launcher-release R] [--added-field-bytes N] [--features BITS] [--dlc MASK|unknown|unsent] [--dlc-late] [--stale-join-proof]\n";
         return 1;
     }
     if (options.fuzzRounds != 0) {

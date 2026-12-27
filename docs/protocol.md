@@ -77,8 +77,11 @@ guessed.
 `ServerFull` 9, `HostConflict` 10, `HostUnavailable` 11,
 `SnapshotMismatch` 12, `ResourceMismatch` 13, `PermissionDenied` 14,
 `Aborted` 15, `AuthFailed` 16, `SimulatorChanged` 17, `ModMismatch` 18,
-`Kicked` 19, `Banned` 20. Kicks and bans carry the reason text, which
-the game shows.
+`Kicked` 19, `Banned` 20, `MissingDlc` 21. Kicks and bans carry the reason
+text, which the game shows. `MissingDlc` answers a Hello on a server with
+`required_dlc` and names the DLC the game lacks; only a game whose Hello
+reports its DLC gets it, an older one gets the same words with
+`BuildMismatch`, which it shows.
 
 A SessionEnded for a player's own session with `SimulatorChanged` asks the
 game to join again on the same transport: SessionRequest with no token,
@@ -141,6 +144,18 @@ May be added in a release without changing `kProtocolVersion`:
 
 The feature bits are 32 bits at the end of Hello and HelloAccepted. 0.2.0
 sends none, which reads as no features, and later fields come after them.
+
+From 0.3.1 a Hello ends in 16 bits after its feature bits: the DLC the game
+has, as Steam named them installed. Bit 15 says the game knows; without it
+the game could not ask Steam and the other bits are 0. Each other bit is the
+game's own number of that content: 1 Psych Ward, 4 Cleared For Transfer,
+5 Island Bound, 7 Going Green, 8 Second Chances, 9 Perfect Storm, 10 Gangs,
+11 Free For Life, 12 Undead, 13 Future Tech Pack, 14 Jungle Pack. A server
+with `required_dlc` refuses a Hello that lacks one of its bits, and one that
+ends before the field. A game seldom knows this early, because its Hello
+goes out before Steam answers it: then it sends bit 15 clear, and the same
+16 bits at the end of its SessionRequest, where the server decides. It is a
+claim, not a proof.
 
 | Bit | Feature |
 |---:|---|

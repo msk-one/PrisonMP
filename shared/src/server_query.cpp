@@ -1,5 +1,6 @@
 #include "prisonmp/server_query.h"
 
+#include "prisonmp/dlc.h"
 #include "prisonmp/protocol.h"
 
 #include <cstring>
@@ -140,6 +141,9 @@ std::vector<uint8_t> EncodeServerStatus(const ServerInfo& info) {
     writer.U8(info.flags);
     writer.String(info.name);
     writer.String(info.release);
+    if (info.dlcKnown) {
+        writer.U16(static_cast<uint16_t>(info.requiredDlc | kDlcKnownBit));
+    }
     return writer.Finish();
 }
 
@@ -153,6 +157,11 @@ bool DecodeServerStatus(const uint8_t* data, size_t size, ServerInfo& info) {
         !reader.String(decoded.release, kMaxReleaseBytes) || !IsReleaseText(decoded.release) ||
         decoded.players > decoded.maxPlayers) {
         return false;
+    }
+    uint16_t dlc = 0;
+    if (!reader.Finish() && reader.U16(dlc) && (dlc & kDlcKnownBit) != 0) {
+        decoded.dlcKnown = true;
+        decoded.requiredDlc = static_cast<uint16_t>(dlc & ~kDlcKnownBit);
     }
     info = std::move(decoded);
     return true;

@@ -42,6 +42,10 @@ struct ServerInfo {
     std::string name;
     // The server's PrisonMP release; empty in a Reply, which cannot carry it.
     std::string release;
+    // The DLC a player needs to join (dlc.h). Only a Status of 0.3.1 or newer
+    // says it; dlcKnown is false for every other answer.
+    bool dlcKnown = false;
+    uint16_t requiredDlc = 0;
 };
 
 // True when the datagram starts with the query magic, so the server's ENet
@@ -59,7 +63,8 @@ bool DecodeServerInfo(const uint8_t* data, size_t size, ServerInfo& info);
 // StatusQuery and Status are the second format. A server answers a nonzero
 // token only when it is its own from this run, so the master, which copies it
 // from a heartbeat, gets no answer when somebody else sent that heartbeat.
-// Readers skip what follows the release, so a Status can grow.
+// Readers skip what follows the release, so a Status can grow: 0.3.1 added
+// the DLC a player needs.
 std::vector<uint8_t> EncodeServerStatusQuery(uint64_t challenge, uint64_t token);
 bool DecodeServerStatusQuery(const uint8_t* data, size_t size, uint64_t& challenge, uint64_t& token);
 std::vector<uint8_t> EncodeServerStatus(const ServerInfo& info);
