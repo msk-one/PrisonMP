@@ -110,7 +110,7 @@ in `server.conf`, `0` or `1` each, for the prison the server owns:
 | `fog_of_war` | Fog of War: you see only what guards and cameras see |
 | `weather` | Weather and Temperature |
 | `unlimited_funds` | Unlimited Funds |
-| `cheats` | Cheats: the game's own cheat tools, for every player |
+| `cheats` | Cheats: the Spawn menu and everything unlocked, for every player |
 
 - A key you leave out keeps what the prison says. The default prison has all
   of them off.
