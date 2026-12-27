@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Server owners:
+- `/riot` in the admin tools sample starts a riot with every prisoner who is free to join, `/riot 30` with that many, and `/calm` ends it. Resources get it as `prisonmp.startRiot(count)`.
+
 ## 0.2.2
 
 Players:

@@ -119,6 +119,7 @@ ANSWERS = {
     "setTimeOfDay": "Run the clock ahead to the next time it shows this hour and minute.",
     "setLockdown": "Start a lockdown in every sector, or end it.",
     "calmRiot": "Make every rioting prisoner give up. Gets how many did.",
+    "startRiot": "Make prisoners start a riot at once: this many, or everyone for 0. Gets how many did.",
 }
 
 TYPES = {

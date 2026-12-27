@@ -362,6 +362,12 @@ function prisonmp.setLockdown(on, answer) end
 ---@return boolean, ...
 function prisonmp.calmRiot(answer) end
 
+---Server. Make prisoners start a riot at once: this many, or everyone for 0. Gets how many did. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param count integer
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.startRiot(count, answer) end
+
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string
 ---@param fn function

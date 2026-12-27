@@ -2103,7 +2103,8 @@ bool InstallHooks() {
     prisonmp::game_orders::Install(reinterpret_cast<uint8_t*>(g_addresses["EmergencyChange"]),
                                    reinterpret_cast<uint8_t*>(g_addresses["LockdownToggle"]),
                                    reinterpret_cast<uint8_t*>(g_addresses["PrisonerCalmDown"]),
-                                   reinterpret_cast<uint8_t*>(g_addresses["IsStaffType"]), &ModLog);
+                                   reinterpret_cast<uint8_t*>(g_addresses["IsStaffType"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["PrisonerStaysOut"]), &ModLog);
     prisonmp::game_lua::SetLocalActorSource([]() -> uint16_t { return g_runtime.Identity().actorId; });
     prisonmp::game_lua::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                 reinterpret_cast<uint8_t*>(g_addresses["ScriptSystemInit"]),
