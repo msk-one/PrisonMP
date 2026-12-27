@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 Players:
 - A server can ask for DLC. Your game tells it which DLC it has, and a server whose prison needs one you do not have says which, instead of letting you into a prison your game cannot show. The hub lists what each server needs.
@@ -8,7 +8,6 @@ Players:
 - A big `/build` no longer gets the player whose game runs the prison removed from the server. The server took 2,000 changes at once from that game and a plan of 800 jobs is 2,400; it now takes ten times that.
 - Removed by the server for sending too much at once, the game says so: "The server cut your game off".
 - A game that a server refused for its mods waits a minute before it asks again by itself, instead of every second. Rejoin still asks at once.
-
 - After a land purchase on a big prison the other players' games could be refused with "world load failed": the game that bought the land is busy for ten seconds and more, and the server gave it five to answer, three times. It now waits fifteen.
 
 Server owners:
