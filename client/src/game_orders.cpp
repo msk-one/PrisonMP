@@ -71,7 +71,7 @@ constexpr int32_t kJobInstall = 2;
 constexpr int32_t kJobDismantle = 6;
 constexpr int32_t kMaxJobs = 1000000;
 // A finished job can queue the next step of the same building.
-constexpr int kBuildingRounds = 8;
+constexpr int kBuildingRounds = 16;
 // The game reports every finished job to the server, three messages each, so
 // one call finishes only this many. The caller asks again until none is left.
 constexpr int32_t kBuildingJobsPerCall = 100;
@@ -241,43 +241,47 @@ int32_t FinishBuilding() {
     };
     // A job the game does not finish stays in the queue. It is not counted,
     // so a caller that asks until nothing is finished comes to an end, and it
-    // is left out of the next calls, so a hundred such jobs do not keep the
-    // ones behind them waiting. When nothing else is left they get another
-    // try: what stood in their way may be gone.
+    // is left out from then on, so a hundred such jobs do not keep the ones
+    // behind them waiting. When nothing else is left they get another try:
+    // what stood in their way may be gone.
     static std::set<int32_t> stuck;
     std::set<int32_t> tried;
     std::vector<int32_t> ids;
-    for (int round = 0; round < kBuildingRounds && tried.size() < static_cast<size_t>(kBuildingJobsPerCall); ++round) {
+    int32_t finished = 0;
+    for (int round = 0; round < kBuildingRounds && finished < kBuildingJobsPerCall; ++round) {
         waiting(ids);
-        bool any = false;
+        std::vector<int32_t> batch;
         for (const int32_t id : ids) {
-            if (tried.size() >= static_cast<size_t>(kBuildingJobsPerCall)) {
+            if (finished + static_cast<int32_t>(batch.size()) >= kBuildingJobsPerCall) {
                 break;
             }
             if (stuck.count(id) == 0 && tried.insert(id).second) {
-                g_finishJob(queue, id);
-                any = true;
+                batch.push_back(id);
             }
         }
-        if (!any) {
+        if (batch.empty()) {
             break;
         }
+        for (const int32_t id : batch) {
+            g_finishJob(queue, id);
+        }
+        waiting(ids);
+        const std::set<int32_t> left(ids.begin(), ids.end());
+        for (const int32_t id : batch) {
+            if (left.count(id) == 0) {
+                ++finished;
+            } else {
+                stuck.insert(id);
+            }
+        }
     }
-    waiting(ids);
     if (tried.empty()) {
         stuck.clear();
         return 0;
     }
-    const std::set<int32_t> left(ids.begin(), ids.end());
-    int32_t finished = 0;
-    for (const int32_t id : tried) {
-        if (left.count(id) == 0) {
-            ++finished;
-        } else {
-            stuck.insert(id);
-        }
-    }
     // Ids of jobs that are gone mean nothing any more.
+    waiting(ids);
+    const std::set<int32_t> left(ids.begin(), ids.end());
     for (auto it = stuck.begin(); it != stuck.end();) {
         it = left.count(*it) == 0 ? stuck.erase(it) : std::next(it);
     }
