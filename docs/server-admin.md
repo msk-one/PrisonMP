@@ -171,6 +171,7 @@ Admins can type these in the game's chat; each needs `command.<name>`
 /ban ACTOR [REASON], /ban IDENTIFIER [REASON]
 /unban IDENTIFIER
 /checkpoint
+/world reset
 /start NAME, /stop NAME, /restart NAME
 /op PLAYER, /deop PLAYER
 ```

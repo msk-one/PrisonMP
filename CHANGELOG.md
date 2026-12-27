@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Server owners:
+- `world reset` on the console, and `/world reset` for admins in the game, starts the prison over from the server's world file without anyone leaving. The prison as it was is kept on the server next to the checkpoint.
+
 ## 0.2.2
 
 Players:

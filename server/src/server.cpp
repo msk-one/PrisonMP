@@ -3894,7 +3894,11 @@ void Server::RunConsoleLine(const std::string& rawLine) {
         SaveWorld(command.text);
         return;
     case OperatorCommandKind::WorldReset:
-        ResetWorld("console");
+        if (ResetWorld("console", error)) {
+            SendChat(0, "The prison starts over.");
+        } else {
+            Logf("event=console-error error=%s", error.c_str());
+        }
         return;
     case OperatorCommandKind::Checkpoint:
         RequestCheckpoint("console");
@@ -3963,41 +3967,53 @@ void Server::SaveWorld(const std::string& path) {
 }
 
 // The prison starts over from the world file. The live prison stays next to
-// the checkpoint as <checkpoint>.before-reset, and every player loads the
-// file's world as after a handover: the first one back simulates it.
-bool Server::ResetWorld(const char* trigger) {
+// the checkpoint as <checkpoint>.before-reset (-2, -3 and so on when that
+// name is taken), and every player loads the file's world as after a
+// handover: the first one back simulates it.
+bool Server::ResetWorld(const std::string& by, std::string& error) {
+    error.clear();
     if (!world_.Loaded() || command_.config.worldPath.empty()) {
-        Logf("event=world-reset result=skipped trigger=%s reason=no-world", trigger);
+        error = "the server has no world file to start over from";
+    } else if (hasTransfer_ || !pendingJoiners_.empty() || awaitingReadyTransfer_ != 0) {
+        error = "a player is joining or the prison is being saved, try again in a moment";
+    }
+    if (!error.empty()) {
+        Logf("event=world-reset result=skipped by=%s reason=%s", by.c_str(), error.c_str());
         return false;
     }
-    if (hasTransfer_ || !pendingJoiners_.empty() || awaitingReadyTransfer_ != 0) {
-        Logf("event=world-reset result=skipped trigger=%s reason=transfer-active", trigger);
-        return false;
-    }
-    std::filesystem::path kept = checkpointPath_;
-    kept += ".before-reset";
+    std::filesystem::path kept;
     std::error_code ec;
     const bool live = !checkpointPath_.empty() && std::filesystem::exists(checkpointPath_, ec);
     if (live) {
+        for (int n = 1; n < 10000; ++n) {
+            kept = checkpointPath_;
+            kept += n == 1 ? std::string(".before-reset") : ".before-reset-" + std::to_string(n);
+            if (!std::filesystem::exists(kept, ec)) {
+                break;
+            }
+        }
         std::filesystem::rename(checkpointPath_, kept, ec);
         if (ec) {
-            Logf("event=world-reset result=error trigger=%s error=%s", trigger, ec.message().c_str());
+            error = "cannot keep the live prison as " + kept.string() + ": " + ec.message();
+            Logf("event=world-reset result=error by=%s error=%s", by.c_str(), error.c_str());
             return false;
         }
     }
     ServerWorld fresh;
-    std::string error;
     if (!LoadServerWorld(command_.config, fresh, error) || !fresh.Loaded()) {
+        if (error.empty()) {
+            error = "the world file did not load";
+        }
         if (live) {
             std::filesystem::rename(kept, checkpointPath_, ec);
         }
-        Logf("event=world-reset result=error trigger=%s error=%s", trigger, error.c_str());
+        Logf("event=world-reset result=error by=%s error=%s", by.c_str(), error.c_str());
         return false;
     }
     world_ = std::move(fresh);
     checkpointWanted_ = false;
-    Logf("event=world-reset result=ok trigger=%s kept=%s sha256=%s", trigger,
-         live ? kept.string().c_str() : "none", world_.snapshot.sha256.c_str());
+    Logf("event=world-reset result=ok by=%s kept=%s sha256=%s", by.c_str(), live ? kept.string().c_str() : "none",
+         world_.snapshot.sha256.c_str());
     HandOverWorld(0);
     return true;
 }
@@ -4776,6 +4792,12 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
         case OperatorCommandKind::Checkpoint:
             RequestCheckpoint("admin");
             done = "Checkpoint requested.";
+            break;
+        case OperatorCommandKind::WorldReset:
+            ok = ResetWorld(by, error);
+            if (ok) {
+                SendChat(0, "The prison starts over" + (name.empty() ? std::string() : " by " + name) + ". The server keeps the old one.");
+            }
             break;
         case OperatorCommandKind::Start:
             ok = resources_.Start(command.resource, error);

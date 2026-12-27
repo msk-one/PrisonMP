@@ -87,6 +87,11 @@ If your own game joins through `install.bat`, run it again after a switch.
   own setting, failed prisons included.
 - `world save PATH` on the console writes the current world as a normal
   `.prison` file you can open in single player.
+- `world reset` on the console, or `/world reset` from an admin in the game,
+  starts the prison over from the world file. Nobody has to leave: every
+  game loads the fresh prison in place. The prison as it was stays next to
+  the checkpoint as `<checkpoint>.before-reset`; to go back to it, stop the
+  server and give that file the checkpoint's name.
 - If the simulator leaves, the other players rejoin automatically and the
   first one back simulates from the last checkpoint.
 - You can restart the server with players connected. `quit` writes a final
@@ -158,7 +163,7 @@ restart. `status` and the panel say since when and by whom.
 | `say TEXT` | a chat line from the server |
 | `speed 0`, `speed 1`, `speed 2`, `speed 3` | paused, normal, fast or fastest game speed |
 | `checkpoint` | save the live prison now |
-| `world` / `world save PATH` | describe the world / write it to a `.prison` file |
+| `world` / `world save PATH` / `world reset` | describe the world / write it to a `.prison` file / start the prison over from the world file |
 | `start NAME`, `stop NAME`, `restart NAME` | control a resource using the code loaded at server startup. Restart the server to pick up edits |
 | `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `ban IDENTIFIER [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
 | `op PLAYER`, `deop PLAYER` | make a player an admin or take it back, kept across restarts ([server-admin.md](server-admin.md#admins-from-inside-the-game)) |

@@ -441,7 +441,7 @@ private:
     void LogStatus();
     void LogWorld();
     void SaveWorld(const std::string& path);
-    bool ResetWorld(const char* trigger);
+    bool ResetWorld(const std::string& by, std::string& error);
     // Starts running client entries on a session that just became Ready,
     // then dispatches player_ready to every running server resource.
     void OnSessionBecameReady(uint16_t transportId, uint16_t actorId);
