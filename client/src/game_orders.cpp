@@ -49,6 +49,14 @@ constexpr int32_t kMisconductRiot = 6;
 // takes effect (0x7A99C0) and leaves the queue. The types are the names in
 // a save: 1 Construct, 2 InstallObject, 6 DismantleObject.
 constexpr size_t kWorldWorkQueue = 0xE8;
+// What the prison has on order from its suppliers (SupplyChain, its Order in
+// a save): a std::vector<int>, one count for each object type. The game
+// loads it onto trucks once a game hour.
+constexpr size_t kWorldSupplyOrders = 0x600;
+// The object types building is made of.
+constexpr int32_t kTypeBrick = 78;
+constexpr int32_t kTypeConcrete = 79;
+constexpr int32_t kTypeSteel = 80;
 // NumCellsX and NumCellsY of a save, as the world keeps them.
 constexpr size_t kWorldCellsX = 0x60;
 constexpr size_t kWorldCellsY = 0x64;
@@ -257,6 +265,27 @@ int32_t FinishBuilding() {
         finished -= static_cast<int32_t>(tried.count(id));
     }
     return finished;
+}
+
+int32_t CancelBuildingOrders() {
+    uint8_t* world = game_view::WorldObject();
+    if (world == nullptr) {
+        return -1;
+    }
+    auto* begin = Field<int32_t*>(world, kWorldSupplyOrders);
+    auto* end = Field<int32_t*>(world, kWorldSupplyOrders + sizeof(void*));
+    if (begin == nullptr || end < begin) {
+        return -1;
+    }
+    const auto types = static_cast<size_t>(end - begin);
+    int32_t cancelled = 0;
+    for (const int32_t type : {kTypeBrick, kTypeConcrete, kTypeSteel}) {
+        if (static_cast<size_t>(type) < types && begin[type] > 0) {
+            cancelled += begin[type];
+            begin[type] = 0;
+        }
+    }
+    return cancelled;
 }
 
 std::string ObjectList(bool prisoners) {

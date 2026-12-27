@@ -404,11 +404,12 @@ PRISONMP_TEST(coordinator_pause_drain_timeout_boundary) {
     SnapshotCoordinator coordinator;
     BeginFor(coordinator, 2);
 
-    coordinator.Tick(kT0 + 4999);
-    Check(coordinator.Progress()->state == SnapshotState::Pausing);
-    coordinator.Tick(kT0 + 5000);
-    Check(coordinator.Progress()->state == SnapshotState::Pausing);
+    // A simulating game that is busy with a land purchase answers late.
     coordinator.Tick(kT0 + 5001);
+    Check(coordinator.Progress()->state == SnapshotState::Pausing);
+    coordinator.Tick(kT0 + 15000);
+    Check(coordinator.Progress()->state == SnapshotState::Pausing);
+    coordinator.Tick(kT0 + 15001);
     Check(coordinator.Progress()->state == SnapshotState::Aborted);
     Check(coordinator.Progress()->abortReason == DisconnectReason::Timeout);
 }

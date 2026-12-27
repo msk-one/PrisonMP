@@ -11,6 +11,10 @@ namespace prisonmp {
 
 constexpr uint32_t kSnapshotMaxChunks = 2048;
 constexpr uint64_t kSnapshotMaxCompressedBytes = 64ull * 1024 * 1024;
+// How long the simulating game may take to answer a pause. A game that just
+// bought land is busy making its prison bigger, on a big prison for ten
+// seconds and more, while everyone else already asks for the new world.
+constexpr uint64_t kSnapshotPauseTimeoutMs = 15000;
 constexpr uint64_t kSnapshotPauseDrainTimeoutMs = 5000;
 constexpr uint64_t kSnapshotChunkInactivityTimeoutMs = 15000;
 constexpr uint64_t kSnapshotLoadResumeTimeoutMs = 30000;

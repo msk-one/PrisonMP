@@ -278,11 +278,26 @@ local function build(source)
         prisonmp.wait(BUILD_PAUSE_MS)
       end
     end)
+    -- What was built this way needs no concrete, bricks or steel: the trucks
+    -- that would bring them only block the road for the prisoners' bus.
+    local stacks = 0
+    if total > 0 then
+      pcall(function()
+        for round = 1, BUILD_ROUNDS do
+          local ok, removed, more = prisonmp.cancelDeliveries()
+          if not ok then break end
+          stacks = stacks + removed
+          if not more then break end
+          prisonmp.wait(BUILD_PAUSE_MS)
+        end
+      end)
+    end
     building = false
     if failed and total == 0 then return refused(source, 'Building', failed) end
     if total > 0 then announce(source, 'finished everything that waited to be built') end
     tell(source, total == 0 and 'Nothing waits to be built'
-      or total .. (total == 1 and ' building job' or ' building jobs') .. ' finished')
+      or total .. (total == 1 and ' building job' or ' building jobs') .. ' finished'
+        .. (stacks > 0 and '. ' .. stacks .. (stacks == 1 and ' stack' or ' stacks') .. ' on the trucks sent back' or ''))
   end)
 end
 

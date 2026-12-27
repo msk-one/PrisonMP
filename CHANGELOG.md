@@ -7,9 +7,12 @@ Players:
 - Removed by the server for sending too much at once, the game says so: "The server cut your game off".
 - A game that a server refused for its mods waits a minute before it asks again by itself, instead of every second. Rejoin still asks at once.
 
+- After a land purchase on a big prison the other players' games could be refused with "world load failed": the game that bought the land is busy for ten seconds and more, and the server gave it five to answer, three times. It now waits fifteen.
+
 Server owners:
 - `/build` finishes a big plan in rounds of 100 jobs and goes on until nothing is left, also what the first jobs uncover, such as the lights of a room whose walls just went up. One `/build` does what took several. `/ib` is its short name.
-- `prisonmp.finishBuilding` finishes at most 100 jobs a call when the game that runs the prison is 0.3.1 or newer.
+- `/build` calls off the concrete, bricks and steel that were ordered for what it built: what is on the order, and the stacks still on a truck. The trucks used to keep coming and held up the prisoners' bus. Objects that were ordered, such as beds, still arrive.
+- `prisonmp.finishBuilding` finishes at most 100 jobs a call when the game that runs the prison is 0.3.1 or newer. `prisonmp.cancelDeliveries` is new.
 
 ## 0.3.0
 

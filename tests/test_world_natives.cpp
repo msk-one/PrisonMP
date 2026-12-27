@@ -67,6 +67,7 @@ Object = {
     if name == 'Type' then return o.kind end
     if name == 'Pos.x' then return o.x end
     if name == 'Pos.y' then return o.y end
+    if o[name] ~= nil then return o[name] end
     return o.properties and o.properties[name]
   end,
   SetProperty = function(h, name, value)
@@ -144,6 +145,11 @@ if not world.old then
     world.waiting = (world.waiting or 0) - done
     if done == 0 and world.later then world.waiting, world.later = world.later, nil end
     return done
+  end
+  PrisonMP.CancelBuildingOrders = function()
+    local ordered = world.ordered or 0
+    world.ordered = 0
+    return ordered
   end
   PrisonMP.ObjectList = function(what)
     local ids = {}
@@ -791,6 +797,22 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     plan.ExpectSoon(2, "ib", to + "242 building jobs finished");
     const std::vector<ScriptValue> calls = plan.game.Run("return FakeWorld().buildCalls, FakeWorld().waiting");
     Check(calls.size() == 3 && calls[1].integerValue == 7 && calls[2].integerValue == 0);
+    // What was ordered for it is called off: the order, and the bricks and
+    // steel still on a truck. Food on the same truck, bricks a workman
+    // carries and bricks on the ground stay.
+    AdminTools road(
+        "{size = 7, unique = 100, waiting = 3, ordered = 60, slots = {"
+        "{u = 11, kind = 'SupplyTruck', x = 1, y = 1}, {u = 12, kind = 'Workman', x = 5, y = 5}, "
+        "{u = 13, kind = 'Stack', x = 1, y = 1, Contents = 'Brick', Loaded = true, ['CarrierId.u'] = 11}, "
+        "{u = 14, kind = 'Stack', x = 1, y = 1, Contents = 'Steel', Loaded = true, ['CarrierId.u'] = 11}, "
+        "{u = 15, kind = 'Stack', x = 1, y = 1, Contents = 'Ingredients', Loaded = true, ['CarrierId.u'] = 11}, "
+        "{u = 16, kind = 'Stack', x = 5, y = 5, Contents = 'Brick', Loaded = true, ['CarrierId.u'] = 12}, "
+        "{u = 17, kind = 'Stack', x = 8, y = 8, Contents = 'Brick'}}}");
+    road.ExpectSoon(2, "build", to + "3 building jobs finished. 2 stacks on the trucks sent back");
+    const std::vector<ScriptValue> left = road.game.Run(
+        "local w, ids = FakeWorld(), {} for i = 1, w.size do if w.slots[i] then ids[#ids + 1] = w.slots[i].u end end "
+        "return table.concat(ids, ' '), w.ordered");
+    Check(left.size() == 3 && left[1].stringValue == "11 12 15 16 17" && left[2].integerValue == 0);
     AdminTools locked("{size = 0, unique = 1, slots = {}, free = 0}");
     locked.Expect(2, "riot", to + "Nobody is free to start a riot");
     tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");
@@ -860,7 +882,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "ObjectList", "WorldSize", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "ObjectList", "WorldSize", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);

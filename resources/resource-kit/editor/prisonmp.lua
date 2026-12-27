@@ -393,6 +393,11 @@ function prisonmp.removePrisoners(answer) end
 ---@return boolean, ...
 function prisonmp.removeObjects(answer) end
 
+---Server. Call off what was ordered for building and has not arrived: the concrete, bricks and steel on the prison's order, and up to 300 stacks of them still on a truck. Gets how many stacks went, true when there are more, and how much came off the order. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.cancelDeliveries(answer) end
+
 ---Server. Turn the built cells of a box of up to 900 cells into dirt under the open sky; ground, water and roads stay. Gets how many changed. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
 ---@param x0 integer
 ---@param y0 integer

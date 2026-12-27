@@ -438,7 +438,7 @@ void ScenarioHashMismatchAborts() {
     RequireContains(log, "event=snapshot-loaded transfer=2", "server");
 }
 
-// Scenario: a host that never reports Paused hits the 5 s pause/drain timeout;
+// Scenario: a host that never reports Paused hits the 15 s pause timeout;
 // the transfer aborts and a later transfer (same host, now cooperative) runs
 // as a fresh full snapshot.
 void ScenarioPauseTimeoutAborts() {
@@ -446,7 +446,7 @@ void ScenarioPauseTimeoutAborts() {
     StartRunningServer(server, "snapshot-pause-timeout", 8);
 
     std::filesystem::path hostOut;
-    std::vector<std::string> hostArgs = SimHostArgs(50, "host-sim");
+    std::vector<std::string> hostArgs = SimHostArgs(70, "host-sim");
     hostArgs.insert(hostArgs.end(), {"--snapshot-never-pause"});
     prisonmp::test::ChildProcess host =
         StartLongConnector(server.dir, "host", hostArgs, hostOut);
@@ -454,9 +454,9 @@ void ScenarioPauseTimeoutAborts() {
 
     std::filesystem::path joinerOut;
     prisonmp::test::ChildProcess joiner =
-        StartLongConnector(server.dir, "joiner", SimJoinerArgs(20, "joiner-one", "2"),
+        StartLongConnector(server.dir, "joiner", SimJoinerArgs(30, "joiner-one", "2"),
                            joinerOut);
-    ExpectServerLog(server, "event=snapshot-abort transfer=1 reason=5", 15000);
+    ExpectServerLog(server, "event=snapshot-abort transfer=1 reason=5", 25000);
 
     ExpectProcessExit(joiner, "joiner", joinerOut, 40000);
 
@@ -469,7 +469,7 @@ void ScenarioPauseTimeoutAborts() {
     ExpectServerLog(server, "event=session-ready session=3 actor=2", 25000);
     ExpectServerLog(server, "event=snapshot-complete transfer=2 actor=2", 15000);
     ExpectProcessExit(retry, "retry", retryOut, 60000);
-    ExpectProcessExit(host, "host", hostOut, 70000);
+    ExpectProcessExit(host, "host", hostOut, 90000);
     StopServer(server);
 
     RequireAbsent(server.output, "event=session-ready session=2",
