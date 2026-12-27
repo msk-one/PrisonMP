@@ -3,6 +3,7 @@
 ## Unreleased
 
 Players:
+- Players who joined hear the prison now: deliveries, building, doors, fights, alarms and money. Until now only the player whose game runs the prison did. That player needs this release too.
 - A big `/build` no longer gets the player whose game runs the prison removed from the server. The server took 2,000 changes at once from that game and a plan of 800 jobs is 2,400; it now takes ten times that.
 - Removed by the server for sending too much at once, the game says so: "The server cut your game off".
 - A game that a server refused for its mods waits a minute before it asks again by itself, instead of every second. Rejoin still asks at once.

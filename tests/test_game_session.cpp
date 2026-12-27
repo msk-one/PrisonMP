@@ -1933,6 +1933,25 @@ PRISONMP_TEST(game_proxy_joiner_directory_queue_wiring) {
           std::string::npos);
 }
 
+// Stock manager Start (0x3C3DB0) also registers the shared sounds, for the
+// simulator that sends them and for the games that play them.
+PRISONMP_TEST(game_proxy_shared_sounds_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    const auto bodyOf = [&source](const char* start) {
+        const size_t at = source.find(start);
+        Check(at != std::string::npos);
+        return source.substr(at, source.find("\n}\n", at) - at);
+    };
+    // After both queues and outside their role checks.
+    const std::string queues = bodyOf("void EnsureJoinerManagerQueues(");
+    const size_t call = queues.find("\n    EnsureSharedSounds(manager);");
+    Check(call != std::string::npos && queues.find("save-queue-started") < call);
+    const std::string start = bodyOf("void EnsureSharedSounds(");
+    Check(start.find("kSharedSounds = 0x930") != std::string::npos);
+    Check(start.find("kRegistered = 0x28") != std::string::npos);
+    Check(start.find("return;") < start.find("\"ManagerStartSharedSounds\""));
+}
+
 // After a complete join the joiner's clock
 // stayed frozen. The save is serialized at speed 0, and the injected RPC96
 // GameSpeedChange only applies on the authority, so the joiner never ran the
