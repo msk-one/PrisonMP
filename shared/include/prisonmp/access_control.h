@@ -94,6 +94,8 @@ public:
     // any principal the player reaches decides; deny beats allow there.
     // Nothing found is a deny.
     bool IsAllowed(const std::vector<std::string>& identifiers, std::string_view object) const;
+    // Whether any rule is about root or something under it (root.word).
+    bool HasRuleUnder(std::string_view root) const;
     // Every rule and link, one line each, for the console.
     std::vector<std::string> Describe() const;
 

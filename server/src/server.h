@@ -503,6 +503,9 @@ private:
     SessionRegistry registry_;
     ResourceManager resources_;
     AccessControl access_;
+    // When a player was last told that a play.* rule stopped them, by the
+    // transport and the object, so a held button does not fill the chat.
+    std::map<std::pair<uint16_t, std::string>, uint64_t> playDenialsTold_;
     BanList bans_;
     OpList ops_;
     Sha256Digest serverId_{};

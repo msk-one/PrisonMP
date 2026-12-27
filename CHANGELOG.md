@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Server owners:
+- Rules about what players may do in the prison: `add_ace` lines on `play` objects such as `play.build`, `play.staff.hire`, `play.policy` or `play.finance` ([server-admin.md](docs/server-admin.md#what-players-may-do-in-the-prison)). Without any such rule everybody may do everything, as before. The player whose game runs the prison is never limited.
+
 ## 0.2.3
 
 Players:
