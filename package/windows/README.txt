@@ -41,6 +41,8 @@ Host (runs the server and the world)
    See docs\resource-guide.md to try it without starting the game.
    A zip update replaces sample files, so edit your own folder. Samples:
    admin_tools (chat commands for admins),
+   coop_architect (co-op: speed by vote, a status panel), empty_shell (a
+   welcome and house rules, the smallest mode to start your own from),
    quiet_shift (co-op: keep the prison calm), warden_duel (two teams),
    warden_tablet (a tablet page on F6; players with the zip need the NUI
    download),

@@ -65,6 +65,7 @@ function Initialize-ServerConfig([switch]$Open) {
         'log_path=logs\server.log',
         'resource_root=resources',
         '# Optional resources, comma-separated. Samples in the resources folder: quiet_shift (co-op score),',
+        '# coop_architect (co-op with speed votes and a status panel), empty_shell (a welcome and house rules to start a mode from),',
         '# admin_tools (chat commands for admins),',
         '# warden_duel (two teams), warden_tablet (an HTML tablet, F6; players with the zip need the NUI download) and',
         '# world_rules (the game speed the server starts with, below) and hello (docs\resource-guide.md).',
