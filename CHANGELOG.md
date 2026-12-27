@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 Players:
+- When the player whose game runs the prison buys land, everyone else loads the bigger prison by themselves. They used to wait on "loading land expansion" until they restarted the game.
+- The chat line can be edited anywhere with Left, Right, Home, End and Delete, and Ctrl+V pastes into it. Selecting text with the mouse works when Windows scales the game. Ctrl+Home and Ctrl+End jump through the history.
+- A big prison on a slow connection is no longer cut off after 30 seconds of downloading.
 - `/help` lists the commands you may use, each with what it does, the game's own and the server's together.
 - Removed from a server, or cut off from it, the game now says why in a panel that stays until you answer it, with **Rejoin** and **Quit game**. It no longer shows "Failed to join game" for a session you were already in.
 - While a server restarts, a panel says the game joins again by itself, and it waits fifteen minutes instead of five.
@@ -11,6 +14,7 @@ Players:
 - A panel's title is no longer cut off when it is the widest line in it, in server panels too.
 
 Server owners:
+- Two more sample game modes: `coop_architect` (everyone builds one prison, the speed is set by wardens or by a `/vote`, with a status panel and a report each day) and `empty_shell` (a welcome and house rules on `/rules`, the smallest mode to grow your own from).
 - More commands in the admin tools sample, each behind its own permission and listed by `/help`: `/spawn TYPE` and `/remove` under your mouse, `/goto PLAYER`, `/lockdown on|off`, `/calm` to end a riot and `/time HH:MM` to run the clock ahead. Resources get the same as `findObjectsAt`, `setLockdown`, `calmRiot` and `setTimeOfDay`.
 - `/op` no longer promotes by name alone, since players pick their names. `/op NAME` says who that is, with the player number and the end of the license, and `/op NUMBER` promotes. The console works the same way.
 - `hour_changed` and `day_changed` reach resources for every hour the clock passes, also when it runs ahead at 3x or with `/time`.
