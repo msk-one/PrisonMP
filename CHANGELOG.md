@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Server owners:
+- `/riot` in the admin tools sample heats the prison up until a riot starts, for 20 seconds or the number you give, and `/calm` ends it. Resources get it as `prisonmp.startRiot(seconds)`.
+
 ## 0.2.2
 
 Players:

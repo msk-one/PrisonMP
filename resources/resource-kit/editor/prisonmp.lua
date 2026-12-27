@@ -362,6 +362,12 @@ function prisonmp.setLockdown(on, answer) end
 ---@return boolean, ...
 function prisonmp.calmRiot(answer) end
 
+---Server. Heat the prison up for 1 to 120 seconds, so prisoners start a riot. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param seconds integer
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.startRiot(seconds, answer) end
+
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string
 ---@param fn function

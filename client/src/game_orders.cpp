@@ -63,6 +63,10 @@ IsStaffTypeFn g_isStaffType = nullptr;
 ContentActiveFn g_contentActive = nullptr;
 LogFn g_log = nullptr;
 const uint8_t* g_clockWorld = nullptr;
+const uint8_t* g_riotWorld = nullptr;
+uint64_t g_riotUntilMs = 0;
+// Above every prisoner's own limit.
+constexpr float kHottest = 100.0f;
 double g_clockTarget = 0;
 
 template <typename T>
@@ -145,8 +149,20 @@ int32_t CalmRiot() {
             ++calmed;
         }
     });
+    g_riotWorld = nullptr;
     SetField<float>(world, kWorldTemperature, 0.0f);
     return calmed;
+}
+
+bool StartRiot(int32_t seconds) {
+    uint8_t* world = game_view::WorldObject();
+    if (world == nullptr || seconds < 1) {
+        return false;
+    }
+    g_riotWorld = world;
+    g_riotUntilMs = GetTickCount64() + static_cast<uint64_t>(seconds) * 1000;
+    SetField<float>(world, kWorldTemperature, kHottest);
+    return true;
 }
 
 bool RunClockTo(int32_t minuteOfDay) {
@@ -169,6 +185,16 @@ bool RunClockTo(int32_t minuteOfDay) {
 }
 
 void OnFrame(bool simulating) {
+    // A riot on request: the temperature stays at its top until the time is
+    // up. It ends early when the world changes or another game takes over.
+    if (g_riotWorld != nullptr) {
+        uint8_t* riotWorld = simulating ? game_view::WorldObject() : nullptr;
+        if (riotWorld == nullptr || riotWorld != g_riotWorld || GetTickCount64() >= g_riotUntilMs) {
+            g_riotWorld = nullptr;
+        } else {
+            SetField<float>(riotWorld, kWorldTemperature, kHottest);
+        }
+    }
     if (g_clockWorld == nullptr) {
         return;
     }

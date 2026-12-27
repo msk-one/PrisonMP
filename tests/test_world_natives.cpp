@@ -126,6 +126,10 @@ if not world.old then
     world.rioting = 0
     return calmed
   end
+  PrisonMP.StartRiot = function(seconds)
+    world.heated = seconds
+    return 1
+  end
   PrisonMP.RunClockTo = function(minute)
     if world.paused then return 0 end
     world.clock = minute
@@ -691,7 +695,7 @@ PRISONMP_TEST(admin_tools_spawn_and_remove_at_the_mouse) {
     tools.Expect(0, "remove", "");
     // Player 1 may do none of it.
     const size_t before = tools.evals.size();
-    for (const char* line : {"spawn Bed", "remove", "goto Bo", "lockdown on", "calm", "time 8"}) {
+    for (const char* line : {"spawn Bed", "remove", "goto Bo", "lockdown on", "calm", "riot", "time 8"}) {
         tools.Expect(1, line, "");
     }
     Check(tools.evals.size() == before);
@@ -712,6 +716,11 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     tools.Expect(2, "lockdown off", to + "The lockdown is over");
     tools.Expect(2, "calm", to + "12 prisoners gave up. They may riot again if the cause is still there");
     tools.Expect(2, "calm", to + "Nobody is rioting");
+    tools.Expect(2, "riot", to + "The prison heats up for 20 seconds. /calm ends a riot");
+    tools.Expect(2, "riot 60", to + "The prison heats up for 60 seconds. /calm ends a riot");
+    for (const char* bad : {"riot 0", "riot 121", "riot soon", "riot 1.5"}) {
+        tools.Expect(2, bad, to + "Use /riot or /riot SECONDS, 1 to 120");
+    }
     tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");
     tools.Expect(2, "time 21:30", to + "The clock runs ahead to 21:30");
     const std::vector<ScriptValue> clock = tools.game.Run("return FakeWorld().clock");
@@ -726,6 +735,7 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     paused.Expect(2, "lockdown on", to + "The lockdown failed: the game did not change the lockdown");
     AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
     old.Expect(2, "calm", to + "Calming failed: the player whose game runs the prison has to update PrisonMP");
+    old.Expect(2, "riot", to + "The riot failed: the player whose game runs the prison has to update PrisonMP");
 }
 
 // The bridge offers research and orders to the simulator's chunks only.
@@ -736,7 +746,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);

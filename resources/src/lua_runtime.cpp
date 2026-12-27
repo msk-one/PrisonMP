@@ -1169,6 +1169,21 @@ int ApiCalmRiot(lua_State* lua) {
     return SendNative(lua, *state, 1, kDecodeNone, "calmRiot");
 }
 
+int ApiStartRiot(lua_State* lua) {
+    State* state = StateOf(lua);
+    const lua_Integer seconds = luaL_checkinteger(lua, 1);
+    if (seconds < 1 || seconds > 120) {
+        return luaL_error(lua, "startRiot: seconds must be 1 to 120");
+    }
+    if (!FormatOrder(*state,
+                     "if order('StartRiot')(%d) ~= 1 then error('the simulating game cannot start a riot', 0) end "
+                     "return true",
+                     static_cast<int>(seconds))) {
+        return luaL_error(lua, "startRiot: out of memory");
+    }
+    return SendNative(lua, *state, 2, kDecodeNone, "startRiot");
+}
+
 int ApiFindObjectsAt(lua_State* lua) {
     State* state = StateOf(lua);
     const double x = CheckCoordinate(lua, 1, "findObjectsAt");
@@ -2370,6 +2385,7 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.setTimeOfDay", ApiSetTimeOfDay},
     {"prisonmp.setLockdown", ApiSetLockdown},
     {"prisonmp.calmRiot", ApiCalmRiot},
+    {"prisonmp.startRiot", ApiStartRiot},
     {"prisonmp.getCamera", ApiGetCamera},
     {"prisonmp.getCursor", ApiGetCursor},
     {"prisonmp.setCamera", ApiSetCamera},

@@ -25,6 +25,10 @@ bool SetLockdown(bool on);
 // Every rioting prisoner gives up and the prison's temperature starts again
 // at 0. How many gave up, -1 when unavailable.
 int32_t CalmRiot();
+// Holds the prison's temperature at its top for this many seconds, so
+// prisoners join a riot as they do when a prison boils over. False without
+// a world.
+bool StartRiot(int32_t seconds);
 // Runs the clock ahead to the next time it shows this minute of the day
 // (0-1439), over the next frames. False without a world or in a paused game.
 bool RunClockTo(int32_t minuteOfDay);
