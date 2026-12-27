@@ -447,14 +447,17 @@ PRISONMP_TEST(world_store_sets_only_the_world_options_server_conf_names) {
     config.worldOptions.gangs = true;
     config.worldOptions.staffNeeds = false;
     config.worldOptions.weather = true;
+    config.worldOptions.cheats = true;
     Check(prisonmp::LoadServerWorld(config, world, error));
     prisonmp::Directory served = SnapshotRoot(world);
+    Check(WorldSwitch(served, "CheatsEnabled") == 1);
     Check(WorldMode(served, "GangsMode") == 1 && served.FindData("EnabledGangs") == nullptr);
     Check(WorldSwitch(served, "StaffNeeds") == 0);
     Check(WorldMode(served, "WeatherMode") == 1 && WorldSwitch(served, "EnabledTemperature") == 1);
     Check(served.FindData("EscapePlans") == nullptr && served.FindData("UnlimitedFunds") == nullptr);
     Check(prisonmp::DescribeWorldOptions(served) ==
-          "gangs=1 staff-needs=0 escape-plans=0 events=0 continuous-intake=0 fog-of-war=0 weather=1 unlimited-funds=0");
+          "gangs=1 staff-needs=0 escape-plans=0 events=0 continuous-intake=0 fog-of-war=0 weather=1 unlimited-funds=0 "
+          "cheats=1");
 
     // They hold for a checkpoint too, which then loads unchanged.
     prisonmp::ServerWorld live;

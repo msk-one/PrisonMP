@@ -391,14 +391,15 @@ PRISONMP_TEST(config_world_options_keep_the_world_unless_set) {
     Check(ParseServerConfig("config_version=1\n", config, error));
     Check(!config.worldOptions.gangs && !config.worldOptions.staffNeeds && !config.worldOptions.escapePlans &&
           !config.worldOptions.events && !config.worldOptions.continuousIntake && !config.worldOptions.fogOfWar &&
-          !config.worldOptions.weather && !config.worldOptions.unlimitedFunds);
+          !config.worldOptions.weather && !config.worldOptions.unlimitedFunds && !config.worldOptions.cheats);
     Check(ParseServerConfig("config_version=1\ngangs=1\nstaff_needs=0\nescape_plans=1\nevents=0\n"
-                            "continuous_intake=1\nfog_of_war=0\nweather=1\nunlimited_funds=0\n",
+                            "continuous_intake=1\nfog_of_war=0\nweather=1\nunlimited_funds=0\ncheats=1\n",
                             config, error));
     Check(config.worldOptions.gangs == true && config.worldOptions.staffNeeds == false);
     Check(config.worldOptions.escapePlans == true && config.worldOptions.events == false);
     Check(config.worldOptions.continuousIntake == true && config.worldOptions.fogOfWar == false);
     Check(config.worldOptions.weather == true && config.worldOptions.unlimitedFunds == false);
+    Check(config.worldOptions.cheats == true);
     Check(FailsWith("config_version=1\ngangs=on\n", "gangs must be 0 or 1"));
     Check(FailsWith("config_version=1\nweather=\n", "weather must be 0 or 1"));
 }
