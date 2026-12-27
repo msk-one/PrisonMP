@@ -435,19 +435,44 @@ bool Hook(uint8_t* target, T hook, T& original) {
 bool Install(uint8_t* module, const Addresses& addresses, Actions actions, LogFn log) {
     g_log = log;
     g_actions = std::move(actions);
-    bool ok = module != nullptr && addresses.build == module + 0x24BEE0 && addresses.removeElement != nullptr &&
-              Resolve(module, kOperatorNew, g_game.operatorNew) && Resolve(module, kEntryConstruct, g_game.entryConstruct) &&
-              Resolve(module, kDeleteEntries, g_game.deleteEntries) && Resolve(module, kAssignText, g_game.assignText) &&
-              Resolve(module, kDrawText, g_game.drawText) && Resolve(module, kDrawTextRight, g_game.drawTextRight) &&
-              Resolve(module, kFillRect, g_game.fillRect) && Resolve(module, kMeasureText, g_game.measureText) &&
-              Resolve(module, kRowIndex, g_game.rowIndex) && Resolve(module, kBuildPage, g_game.buildPage) &&
-              Resolve(module, kPageBack, g_game.pageBack) &&
-              ResolveData(module + kPageCountCompare, kPageCountBytes, g_game.pageCount) &&
-              ResolveData(module + kPagesLoad, kPagesBytes, g_game.pages) &&
-              ResolveData(module + kRendererLoad, kRendererBytes, g_game.renderer);
+    // Every step is tried and named, so a game that refuses one says which.
+    uint32_t failed = 0;
+    uint32_t bit = 1;
+    const auto step = [&failed, &bit](bool good) {
+        if (!good) {
+            failed |= bit;
+        }
+        bit <<= 1;
+    };
+    step(module != nullptr && addresses.build == module + 0x24BEE0);
+    step(addresses.removeElement != nullptr);
+    if (module != nullptr) {
+        step(Resolve(module, kOperatorNew, g_game.operatorNew));
+        step(Resolve(module, kEntryConstruct, g_game.entryConstruct));
+        step(Resolve(module, kDeleteEntries, g_game.deleteEntries));
+        step(Resolve(module, kAssignText, g_game.assignText));
+        step(Resolve(module, kDrawText, g_game.drawText));
+        step(Resolve(module, kDrawTextRight, g_game.drawTextRight));
+        step(Resolve(module, kFillRect, g_game.fillRect));
+        step(Resolve(module, kMeasureText, g_game.measureText));
+        step(Resolve(module, kRowIndex, g_game.rowIndex));
+        step(Resolve(module, kBuildPage, g_game.buildPage));
+        step(Resolve(module, kPageBack, g_game.pageBack));
+        step(ResolveData(module + kPageCountCompare, kPageCountBytes, g_game.pageCount));
+        step(ResolveData(module + kPagesLoad, kPagesBytes, g_game.pages));
+        step(ResolveData(module + kRendererLoad, kRendererBytes, g_game.renderer));
+    }
     g_game.removeElement = reinterpret_cast<RemoveElementFn>(addresses.removeElement);
-    ok = ok && Hook(addresses.create, &CreateHook, g_game.create) && Hook(addresses.click, &ClickHook, g_game.click) &&
-         Hook(addresses.draw, &DrawHook, g_game.draw);
+    bool ok = failed == 0;
+    if (ok) {
+        step(Hook(addresses.create, &CreateHook, g_game.create));
+        step(Hook(addresses.click, &ClickHook, g_game.click));
+        step(Hook(addresses.draw, &DrawHook, g_game.draw));
+        ok = failed == 0;
+    }
+    if (!ok) {
+        Logf("event=server-menu-steps failed=0x%05x", failed);
+    }
     g_installed = ok;
     Logf("event=server-menu-installed ok=%d", ok ? 1 : 0);
     return ok;
