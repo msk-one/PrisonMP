@@ -4,6 +4,7 @@
 
 Server owners:
 - `/riot` in the admin tools sample starts a riot with every prisoner who is free to join, `/riot 30` with that many, and `/calm` ends it. Resources get it as `prisonmp.startRiot(count)`.
+- `/build` in the admin tools sample finishes everything that waits to be built, installed or dismantled, without workmen or deliveries. Resources get it as `prisonmp.finishBuilding()`.
 
 ## 0.2.2
 

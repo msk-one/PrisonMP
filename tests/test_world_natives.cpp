@@ -126,6 +126,11 @@ if not world.old then
     world.rioting = 0
     return calmed
   end
+  PrisonMP.FinishBuilding = function()
+    local waiting = world.waiting or 0
+    world.waiting = 0
+    return waiting
+  end
   PrisonMP.StartRiot = function(count)
     local free = world.free or 40
     local started = count == 0 and free or math.min(count, free)
@@ -636,7 +641,7 @@ PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
 
     // Both commands tell /help what they do, and that they are for admins.
     const std::vector<prisonmp::CommandInfo> commands = tools.manager->Commands();
-    Check(commands.size() == 9 && commands[0].name == "money" && commands[1].name == "research");
+    Check(commands.size() == 10 && commands[0].name == "money" && commands[1].name == "research");
     for (const prisonmp::CommandInfo& command : commands) {
         Check(command.restricted && !command.description.empty());
     }
@@ -697,7 +702,7 @@ PRISONMP_TEST(admin_tools_spawn_and_remove_at_the_mouse) {
     tools.Expect(0, "remove", "");
     // Player 1 may do none of it.
     const size_t before = tools.evals.size();
-    for (const char* line : {"spawn Bed", "remove", "goto Bo", "lockdown on", "calm", "riot", "time 8"}) {
+    for (const char* line : {"spawn Bed", "remove", "goto Bo", "lockdown on", "calm", "riot", "build", "time 8"}) {
         tools.Expect(1, line, "");
     }
     Check(tools.evals.size() == before);
@@ -725,6 +730,9 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
         tools.Expect(2, bad, to + "Use /riot for every prisoner or /riot NUMBER for that many");
     }
     tools.Expect(2, "calm", to + "46 prisoners gave up. They may riot again if the cause is still there");
+    AdminTools site("{size = 0, unique = 1, slots = {}, waiting = 37}");
+    site.Expect(2, "build", to + "37 building jobs finished");
+    site.Expect(2, "build", to + "Nothing waits to be built");
     AdminTools locked("{size = 0, unique = 1, slots = {}, free = 0}");
     locked.Expect(2, "riot", to + "Nobody is free to start a riot");
     tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");
@@ -742,6 +750,7 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
     old.Expect(2, "calm", to + "Calming failed: the player whose game runs the prison has to update PrisonMP");
     old.Expect(2, "riot", to + "The riot failed: the player whose game runs the prison has to update PrisonMP");
+    old.Expect(2, "build", to + "Building failed: the player whose game runs the prison has to update PrisonMP");
 }
 
 // The bridge offers research and orders to the simulator's chunks only.
@@ -752,7 +761,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);

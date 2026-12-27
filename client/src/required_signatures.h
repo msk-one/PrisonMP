@@ -80,6 +80,7 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "PrisonerCalmDown",
     "IsStaffType",
     "PrisonerStaysOut",
+    "WorkQueueFinish",
     // Late joiners: a typeless world object survives the snapshot load.
     "ReadNewObject",
     "PlainWorldObjectCreate",

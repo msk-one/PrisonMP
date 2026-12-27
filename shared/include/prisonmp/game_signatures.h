@@ -174,6 +174,9 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // PrisonerStaysOut (prisoner): true for a prisoner the game keeps out of
     // a forced riot.
     {"PrisonerStaysOut", 0x6B0100u, "40 55 48 83 EC 20 48 8B 91 38 0D 00 00 48 8B E9 0F B6 C2 C0 E8 05 A8 01 74 08 B0 01 48 83 C4 20 5D C3 0F B6 C2 C0 E8 07 A8 01 75 EE"},
+    // WorkQueueFinish (queue, job id): what a workman calls when a job's work
+    // is done. The job takes effect and leaves the queue.
+    {"WorkQueueFinish", 0x799AD0u, "48 83 EC 28 48 63 41 54 45 33 C0 4C 8B D1 85 C0 0F 8E ? ? ? ? 4C 8B 49 48 48 8B C8 41 8B C0 48 89 5C 24 20 49 8B 19 39 53 18 74 19"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,
     // Directory constructor at +0x3E, string free at +0xAC, the world save

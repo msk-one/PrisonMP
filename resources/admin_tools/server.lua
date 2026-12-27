@@ -10,6 +10,7 @@
 --   /lockdown on|off    lock every door, or end it
 --   /calm               every rioting prisoner gives up
 --   /riot or /riot N    every prisoner starts a riot, or N of them
+--   /build              finish everything that waits to be built
 --   /time HH or HH:MM   run the clock ahead to that time
 -- Every command is restricted: a player needs command.money for /money and so
 -- on (add_ace in server.conf). The console may use those that need no mouse.
@@ -232,6 +233,15 @@ prisonmp.registerCommand('riot', function(source, args)
     tell(source, started .. (started == 1 and ' prisoner riots' or ' prisoners riot') .. '. /calm ends it')
   end)
 end, true, 'start a riot with every prisoner, or with the number you give')
+
+prisonmp.registerCommand('build', function(source)
+  prisonmp.thread(function()
+    local ok, finished = prisonmp.finishBuilding()
+    if not ok then return refused(source, 'Building', finished) end
+    tell(source, finished == 0 and 'Nothing waits to be built'
+      or finished .. (finished == 1 and ' building job' or ' building jobs') .. ' finished')
+  end)
+end, true, 'finish everything that waits to be built, installed or dismantled')
 
 prisonmp.registerCommand('time', function(source, args)
   local hour, minute = (args[1] or ''):match('^(%d%d?):?(%d?%d?)$')

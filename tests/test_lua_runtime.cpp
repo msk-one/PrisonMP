@@ -284,7 +284,7 @@ PRISONMP_TEST(lua_api_table_matches_registry_per_side) {
     Check(serverRuntime.Start(error));
     Check(joined(server.logs) == ApiNames(ResourceSide::Server));
     Check(joined(server.logs) ==
-          "banPlayer,callExport,calmRiot,checkpoint,clearTimer,completeAllResearch,completeResearch,deleteKvp,deleteObject,emit,export,findObjects,findObjectsAt,getCell,getConfig,getGameSpeed,getGameTime,getGlobalState,"
+          "banPlayer,callExport,calmRiot,checkpoint,clearTimer,completeAllResearch,completeResearch,deleteKvp,deleteObject,emit,export,findObjects,findObjectsAt,finishBuilding,getCell,getConfig,getGameSpeed,getGameTime,getGlobalState,"
           "getKvp,getKvpKeys,getMoney,getObject,getObjectPosition,getObjectProperty,getObjectState,getPlayerIdentifiers,getPlayerName,getPlayerState,getPlayers,getResearch,isAllowed,kickPlayer,log,moveObject,"
           "navigateObject,now,on,registerCommand,setCellMaterial,setGameSpeed,setGlobalState,setInterval,setKvp,setLockdown,setMoney,"
           "setObjectProperty,setObjectState,setPlayerState,setTimeOfDay,setTimeout,simulatorEval,spawnObject,startRiot,thread,trigger,triggerClient,wait,"
@@ -823,6 +823,7 @@ PRISONMP_TEST(lua_world_natives_send_fixed_chunks_and_decode_answers) {
     Check(Contains(StartError("prisonmp.setLockdown('on', 'test:x')", options), "boolean expected"));
     Check(Contains(StartError("prisonmp.calmRiot('test:x')"), "world.edit"));
     Check(Contains(StartError("prisonmp.startRiot(20, 'test:x')"), "world.edit"));
+    Check(Contains(StartError("prisonmp.finishBuilding('test:x')"), "world.edit"));
     Check(Contains(StartError("prisonmp.startRiot(-1, 'test:x')", options), "count"));
     Check(Contains(StartError("prisonmp.startRiot(10001, 'test:x')", options), "count"));
     Check(Contains(StartError("prisonmp.setTimeOfDay(8, 0, 'test:x')"), "world.edit"));
