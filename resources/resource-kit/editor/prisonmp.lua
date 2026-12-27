@@ -383,12 +383,12 @@ function prisonmp.startRiot(count, answer) end
 ---@return boolean, ...
 function prisonmp.finishBuilding(answer) end
 
----Server. Take every prisoner out of the prison. Gets how many. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---Server. Take prisoners out of the prison, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
 ---@param answer? PrisonAnswer
 ---@return boolean, ...
 function prisonmp.removePrisoners(answer) end
 
----Server. Remove every object that is not a person, an animal, a vehicle or a tree. Gets how many, and true when there are more. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---Server. Remove objects that are not a person, an animal, a vehicle or a tree, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
 ---@param answer? PrisonAnswer
 ---@return boolean, ...
 function prisonmp.removeObjects(answer) end

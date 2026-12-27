@@ -1180,19 +1180,23 @@ int ApiFinishBuilding(lua_State* lua) {
     return SendNative(lua, *state, 1, kDecodeNone, "finishBuilding");
 }
 
-// What a game can delete in one chunk and stay under its instruction limit.
-constexpr int kMaxNativeDeletes = 12000;
+// What one chunk deletes at most. The simulating game tells the server about
+// every object that goes, and the server takes about a thousand messages a
+// second from it before it turns the game away: a caller with more to delete
+// calls again after a moment.
+constexpr int kMaxNativeDeletes = 300;
 // The cells one clearGround may cover, for the same reason.
 constexpr int kMaxNativeCells = 4096;
 
-// Every prisoner leaves the world through the game's own Object.Delete.
+// Prisoners leave the world through the game's own Object.Delete. Answers how
+// many went and whether there are more.
 int ApiRemovePrisoners(lua_State* lua) {
     State* state = StateOf(lua);
     if (!FormatNative(*state,
                       "local list = PrisonMP.ObjectList "
                       "if not list then error('the simulating game needs a newer PrisonMP', 0) end "
                       "local n = 0 for id in list(1):gmatch('%%d+') do local o = find(tonumber(id)) "
-                      "if o then if n >= %d then break end Object.Delete(o) n = n + 1 end end return n",
+                      "if o then if n >= %d then return n, true end Object.Delete(o) n = n + 1 end end return n, false",
                       kMaxNativeDeletes)) {
         return luaL_error(lua, "removePrisoners: out of memory");
     }
@@ -1201,7 +1205,7 @@ int ApiRemovePrisoners(lua_State* lua) {
 
 // Everything players put into the prison goes: each object that is not a
 // person, an animal, a vehicle or a tree. Answers how many went and whether
-// there are more than one chunk may delete.
+// there are more.
 int ApiRemoveObjects(lua_State* lua) {
     State* state = StateOf(lua);
     if (!FormatNative(*state,

@@ -263,17 +263,29 @@ prisonmp.registerCommand('build', function(source)
 end, true, 'finish everything that waits to be built, installed or dismantled')
 
 -- The ground is cleared in boxes: one chunk on the simulating game may only
--- do so much at once.
+-- do so much at once. Objects and prisoners go 300 at a time with a pause,
+-- because the game reports each one to the server.
 local CLEAR_BOX = 64
+local REMOVE_PAUSE_MS = 500
+local REMOVE_ROUNDS = 400
+
+-- Calls remove until nothing is left. The count, or nil and why.
+local function removeAll(source, remove)
+  local total = 0
+  for round = 1, REMOVE_ROUNDS do
+    local ok, removed, more = remove()
+    if not ok then return nil, removed end
+    total = total + removed
+    if not more then break end
+    if round == 1 then tell(source, 'Cleaning up. A big prison takes a while') end
+    prisonmp.wait(REMOVE_PAUSE_MS)
+  end
+  return total
+end
 
 local function cleanupBuildings(source)
-  local objects = 0
-  for _ = 1, 20 do
-    local ok, removed, more = prisonmp.removeObjects()
-    if not ok then return refused(source, 'The cleanup', removed) end
-    objects = objects + removed
-    if not more then break end
-  end
+  local objects, why = removeAll(source, prisonmp.removeObjects)
+  if not objects then return refused(source, 'The cleanup', why) end
   local ok, width, height = prisonmp.getWorldSize()
   if not ok or not height then return refused(source, 'The cleanup', width) end
   local cells = 0
@@ -297,8 +309,8 @@ prisonmp.registerCommand('cleanup', function(source, args)
   end
   prisonmp.thread(function()
     if what == 'buildings' then return cleanupBuildings(source) end
-    local ok, removed = prisonmp.removePrisoners()
-    if not ok then return refused(source, 'The cleanup', removed) end
+    local removed, why = removeAll(source, prisonmp.removePrisoners)
+    if not removed then return refused(source, 'The cleanup', why) end
     if removed == 0 then return tell(source, 'There are no prisoners') end
     announce(source, 'removed every prisoner')
     tell(source, removed .. (removed == 1 and ' prisoner' or ' prisoners') .. ' removed')

@@ -123,8 +123,8 @@ ANSWERS = {
     "calmRiot": "Make every rioting prisoner give up. Gets how many did.",
     "startRiot": "Make prisoners start a riot at once: this many, or everyone for 0. Gets how many did.",
     "finishBuilding": "Finish everything that waits to be built, installed or dismantled. Gets how many jobs.",
-    "removePrisoners": "Take every prisoner out of the prison. Gets how many.",
-    "removeObjects": "Remove every object that is not a person, an animal, a vehicle or a tree. Gets how many, and true when there are more.",
+    "removePrisoners": "Take prisoners out of the prison, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
+    "removeObjects": "Remove objects that are not a person, an animal, a vehicle or a tree, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
     "clearGround": "Turn the built cells of a box of up to 4096 cells into dirt under the open sky; ground, water and roads stay. Gets how many changed.",
     "getWorldSize": "Gets the prison's width and height in cells.",
 }
