@@ -107,6 +107,7 @@ const WorldOptionKey kWorldOptionKeys[] = {
     {"fog_of_war", &WorldOptions::fogOfWar},
     {"weather", &WorldOptions::weather},
     {"unlimited_funds", &WorldOptions::unlimitedFunds},
+    {"cheats", &WorldOptions::cheats},
 };
 
 const WorldOptionKey* FindWorldOptionKey(std::string_view key) {

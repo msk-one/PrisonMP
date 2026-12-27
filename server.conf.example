@@ -77,6 +77,7 @@ world=worlds/default.prison
 # fog_of_war=0
 # weather=0
 # unlimited_funds=0
+# cheats=0
 # Checkpoints: every checkpoint_seconds the server pulls the simulator's live
 # world (the prison plays on meanwhile) and writes it to
 # checkpoint_path, keeping the previous one as checkpoint_path.prev. It also

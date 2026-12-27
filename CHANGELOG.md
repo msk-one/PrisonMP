@@ -4,6 +4,7 @@
 
 Server owners:
 - `/riot` in the admin tools sample starts a riot with every prisoner who is free to join, `/riot 30` with that many, and `/calm` ends it. Resources get it as `prisonmp.startRiot(count)`.
+- `cheats=1` in `server.conf` turns the game's own cheats on for the prison, as the Cheats switch does when the game creates one: every player gets the Spawn menu and everything unlocked. What one player spawns, the others see at once.
 
 ## 0.2.2
 
