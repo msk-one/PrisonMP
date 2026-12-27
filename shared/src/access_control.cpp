@@ -412,6 +412,14 @@ bool AccessControl::IsAllowed(const std::vector<std::string>& identifiers, std::
     }
 }
 
+bool AccessControl::HasRuleUnder(std::string_view root) const {
+    return std::any_of(rules_.begin(), rules_.end(), [root](const auto& rule) {
+        const std::string& object = rule.first.second;
+        return object == root ||
+               (object.size() > root.size() && object.compare(0, root.size(), root) == 0 && object[root.size()] == '.');
+    });
+}
+
 std::vector<std::string> AccessControl::Describe() const {
     std::vector<std::string> lines;
     for (const auto& [key, allow] : rules_) {

@@ -5,6 +5,7 @@
 Server owners:
 - Bring your own map: `world load NAME` on the console, and `/world load NAME` for admins in the game, changes the server to another prison of its worlds folder without anyone leaving, and `world list` names what is there. Build a prison in the game with the plot, warden and options you want, copy the save into the worlds folder and load it.
 - `/cleanup prisoners` and `/cleanup buildings` in the admin tools sample: every prisoner leaves, or everything built goes (objects, walls and floors, while people, vehicles, trees and roads stay). Room zones and the pipes and cables under the ground stay: drag Rooms, Remove Room over the prison to clear the zones. `/world reset` is still the way to start over completely. A big prison takes about half a minute, and the other players load the cleared prison again at the end. Resources get `prisonmp.removePrisoners`, `prisonmp.removeObjects`, `prisonmp.clearGround`, `prisonmp.getWorldSize` and `prisonmp.reloadPlayers`.
+- Rules about what players may do in the prison: `add_ace` lines on `play` objects such as `play.build`, `play.staff.hire`, `play.policy` or `play.finance` ([server-admin.md](docs/server-admin.md#what-players-may-do-in-the-prison)). Without any such rule everybody may do everything, as before. The player whose game runs the prison is never limited.
 
 ## 0.2.3
 

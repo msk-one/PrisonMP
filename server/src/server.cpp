@@ -4,6 +4,7 @@
 #include "prisonmp/command_help.h"
 #include "prisonmp/crypto.h"
 #include "prisonmp/log_time.h"
+#include "prisonmp/play_permissions.h"
 #include "prisonmp/resource_api.h"
 #include "prisonmp/script_json.h"
 #include "prisonmp/server_menu.h"
@@ -112,6 +113,8 @@ constexpr uint16_t kIncorrectPasswordRpcId = 7;
 // GameSpeedChange (RPC<int>): speed and pause, applied when it returns.
 constexpr uint16_t kGameSpeedChangeRpcId = 96;
 constexpr uint16_t kLandPurchasedRpcId = 10;
+// How often one player is told about the same refused action.
+constexpr uint64_t kPlayDenialNoticeMs = 5000;
 // A world reset is said in the chat this long before it happens, and waits
 // this many seconds more for a join or a save that is in its way.
 constexpr uint64_t kWorldResetDelayMs = 5000;
@@ -1237,6 +1240,26 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
     if (stock.rpcId == kGameSpeedChangeRpcId) {
         Logf("event=speed-change-dropped transport=%u actor=%u reason=server-only", id, stock.sourceActor);
         return;
+    }
+    // What a player may do in the prison, once the owner has written a rule
+    // about it (play, play.staff, play.build.objects ...). The game that runs
+    // the prison acts by itself and sends nothing to check, so this is about
+    // everybody else. Without any such rule everybody may do everything.
+    if (record->role != StockRole::Host && access_.HasRuleUnder(kPlayRoot)) {
+        for (const std::string& object : PlayObjectsFor(stock.rpcId, stock.payload)) {
+            if (access_.IsAllowed(client.identifiers, object)) {
+                continue;
+            }
+            Logf("event=play-denied transport=%u actor=%u rpc=%u object=%s", id, stock.sourceActor, stock.rpcId,
+                 object.c_str());
+            const uint64_t now = CurrentTimeMs();
+            uint64_t& told = playDenialsTold_[{id, object}];
+            if (told == 0 || now - told >= kPlayDenialNoticeMs) {
+                told = now;
+                SendChatTo(stock.sourceActor, "This server does not let you " + PlayObjectText(object) + ".");
+            }
+            return;
+        }
     }
     // A land purchase replaces the simulator's world with a bigger one. The
     // stock game would now send its save to every other game, and they wait

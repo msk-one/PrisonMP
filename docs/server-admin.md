@@ -113,6 +113,47 @@ with the reason. The server's id is kept in `server.identity`
 (`identity_path=`); keep it with your backups, because players' license
 identifiers depend on it.
 
+## What players may do in the prison
+
+By default every player may do everything in the prison. Rules about `play`
+change that: as soon as server.conf has one, a player may only do what a
+rule allows.
+
+```
+add_ace builtin.everyone play.build allow
+add_ace builtin.everyone play.deployment allow
+add_ace builtin.everyone play.orders allow
+add_ace group.admin play allow
+```
+
+With these four lines everybody builds, deploys guards and gives orders,
+and only admins hire and dismiss staff, change the policy and the regime,
+spend money or buy land. A player who tries something else sees "This
+server does not let you hire staff." and nothing happens in the prison.
+
+| Object | What it covers |
+|---|---|
+| `play.build` | everything placed with the building tools. Narrower: `play.build.objects`, `play.build.rooms`, `play.build.planning`, and one name for each other tool, as the log shows it (`event=play-denied ... object=play.build.foundation`) |
+| `play.staff` | `play.staff.hire`, `play.staff.fire`, `play.staff.pay`, `play.staff.rank`, `play.staff.rules` |
+| `play.deployment` | sectors, guard deployment, patrols and schedules |
+| `play.orders` | sending staff and emergency units somewhere, switching things by hand |
+| `play.emergency` | calling and dismissing fire engines, riot police and paramedics |
+| `play.prisoners` | categories, punishments, informants, transfers, single prisoners |
+| `play.regime`, `play.policy`, `play.intake`, `play.programs` | the reports of the same names |
+| `play.research`, `play.finance`, `play.land` | research, grants loans and shares, buying land |
+| `play.wiring`, `play.logistics` | wires and switches, deliveries, crops and labour |
+
+- The usual rule applies: the most specific object with a rule for the
+  player decides. `add_ace group.builders play.build allow` and
+  `add_principal identifier.license:3f9c... group.builders` make a group of
+  your own.
+- It is the server that refuses, so it works for every release of PrisonMP
+  a player may have.
+- One player is never limited: the one whose game runs the prison, the first
+  who came in. That game acts by itself and asks nobody. On your own server
+  that is you. When that player leaves, the next one in line runs the
+  prison and is not limited either, until they leave.
+
 ## Game speed
 
 The speed is the same for everyone and starts at normal. Players allowed
