@@ -579,6 +579,10 @@ private:
     uint64_t worldResetAtMs_ = 0;
     std::string worldResetBy_;
     int worldResetTries_ = 0;
+    // The reset asked a simulator to save first: it runs only once more
+    // checkpoints are written than this.
+    bool worldResetNeedsSave_ = false;
+    uint64_t worldResetSavesBefore_ = 0;
     uint64_t checkpointsSaved_ = 0;
     // When the prison was last saved, on CurrentTimeMs' clock; a checkpoint
     // from before this start can lie before its zero.

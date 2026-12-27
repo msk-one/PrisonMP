@@ -701,7 +701,12 @@ int Server::Run() {
                 worldResetAtMs_ = 0;
                 worldResetTries_ = 0;
                 std::string error;
-                if (!ResetWorld(worldResetBy_, error)) {
+                if (worldResetNeedsSave_ && checkpointsSaved_ == worldResetSavesBefore_) {
+                    // No save of the prison as it is, so it stays.
+                    error = "it could not be saved first";
+                    Logf("event=world-reset result=error by=%s error=%s", worldResetBy_.c_str(), error.c_str());
+                }
+                if (!error.empty() || !ResetWorld(worldResetBy_, error)) {
                     SendChat(0, "The prison did not start over: " + error + ".");
                 }
             }
@@ -4036,8 +4041,11 @@ bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, 
     Logf("event=world-reset result=announced by=%s", by.c_str());
     // What is kept aside is the prison as it is now, not as it was at the
     // last timer checkpoint: the simulator saves it first, and the reset
-    // waits for that save.
-    if (HasReadyHost()) {
+    // waits for that save and does not happen without it. With nobody
+    // simulating, the server's own copy is the prison.
+    worldResetNeedsSave_ = HasReadyHost();
+    worldResetSavesBefore_ = checkpointsSaved_;
+    if (worldResetNeedsSave_) {
         RequestCheckpoint("reset");
     }
     SendChat(0, "The prison starts over in " + std::to_string(kWorldResetDelayMs / 1000) + " seconds" +
