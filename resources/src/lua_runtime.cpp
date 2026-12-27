@@ -902,7 +902,7 @@ long long CheckObjectId(lua_State* lua, int index, const char* api) {
 }
 
 bool FormatChunk(State& state, const char* prelude, const char* format, va_list args) noexcept {
-    char body[1024];
+    char body[2048];
     const int written = std::vsnprintf(body, sizeof(body), format, args);
     if (written < 0 || static_cast<size_t>(written) >= sizeof(body)) {
         return false;
@@ -1178,6 +1178,87 @@ int ApiFinishBuilding(lua_State* lua) {
         return luaL_error(lua, "finishBuilding: out of memory");
     }
     return SendNative(lua, *state, 1, kDecodeNone, "finishBuilding");
+}
+
+// What a game can delete in one chunk and stay under its instruction limit.
+constexpr int kMaxNativeDeletes = 12000;
+// The cells one clearGround may cover, for the same reason.
+constexpr int kMaxNativeCells = 4096;
+
+// Every prisoner leaves the world through the game's own Object.Delete.
+int ApiRemovePrisoners(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatNative(*state,
+                      "local list = PrisonMP.ObjectList "
+                      "if not list then error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local n = 0 for id in list(1):gmatch('%%d+') do local o = find(tonumber(id)) "
+                      "if o then if n >= %d then break end Object.Delete(o) n = n + 1 end end return n",
+                      kMaxNativeDeletes)) {
+        return luaL_error(lua, "removePrisoners: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "removePrisoners");
+}
+
+// Everything players put into the prison goes: each object that is not a
+// person, an animal, a vehicle or a tree. Answers how many went and whether
+// there are more than one chunk may delete.
+int ApiRemoveObjects(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatNative(*state,
+                      "local list = PrisonMP.ObjectList "
+                      "if not list then error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local keep = {Tree = true, Dog = true, Visitor = true, Teacher = true, TruckDriver = true, "
+                      "Avatar = true, Actor = true, ParoleOfficer = true, ParoleLawyer = true, SpiritualLeader = true, "
+                      "AppealsLawyer = true, AppealsMagistrate = true, ExecutionWitness = true} "
+                      "local wheels = {'Truck', 'Van', 'Bus', 'Engine', 'Hearse', 'Limo', 'Ambulance'} "
+                      "local n, more = 0, false for id in list(2):gmatch('%%d+') do local o = find(tonumber(id)) "
+                      "local kind = o and Object.GetProperty(o, 'Type') if kind then "
+                      "if keep[kind] == nil then local stay = false for _, word in ipairs(wheels) do "
+                      "if tostring(kind):find(word, 1, true) then stay = true end end keep[kind] = stay end "
+                      "if not keep[kind] then if n >= %d then more = true break end Object.Delete(o) n = n + 1 end "
+                      "end end return n, more",
+                      kMaxNativeDeletes)) {
+        return luaL_error(lua, "removeObjects: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "removeObjects");
+}
+
+// The cells of a box that are indoors, or anything but bare ground, water or
+// road, become dirt under the open sky. Answers how many changed.
+int ApiClearGround(lua_State* lua) {
+    State* state = StateOf(lua);
+    const int x0 = static_cast<int>(CheckCoordinate(lua, 1, "clearGround"));
+    const int y0 = static_cast<int>(CheckCoordinate(lua, 2, "clearGround"));
+    const int x1 = static_cast<int>(CheckCoordinate(lua, 3, "clearGround"));
+    const int y1 = static_cast<int>(CheckCoordinate(lua, 4, "clearGround"));
+    if (x1 < x0 || y1 < y0 || (x1 - x0 + 1) * (y1 - y0 + 1) > kMaxNativeCells) {
+        return luaL_error(lua, "clearGround: a box of 1 to %d cells, from its lowest corner to its highest",
+                          kMaxNativeCells);
+    }
+    if (!FormatNative(*state,
+                      "local size = PrisonMP.WorldSize "
+                      "if not size then error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local ground = {Dirt = 1, Grass = 1, LongGrass = 1, Sand = 1, Water = 1, Road = 1, "
+                      "RoadMarkings = 1, RoadMarkingsLeft = 1, RoadMarkingsRight = 1} "
+                      "local width, height = size() local n = 0 "
+                      "for x = %d, math.min(%d, width - 1) do for y = %d, math.min(%d, height - 1) do "
+                      "local c = World.GetCell(x, y) "
+                      "if c and (c.Ind or not ground[c.Mat]) then c.Mat = 'Dirt' c.Ind = false n = n + 1 end "
+                      "end end return n",
+                      x0, x1, y0, y1)) {
+        return luaL_error(lua, "clearGround: out of memory");
+    }
+    return SendNative(lua, *state, 5, kDecodeNone, "clearGround");
+}
+
+int ApiGetWorldSize(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatNative(*state, "local size = PrisonMP.WorldSize "
+                              "if not size then error('the simulating game needs a newer PrisonMP', 0) end "
+                              "return size()")) {
+        return luaL_error(lua, "getWorldSize: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "getWorldSize");
 }
 
 int ApiStartRiot(lua_State* lua) {
@@ -2431,6 +2512,10 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.calmRiot", ApiCalmRiot},
     {"prisonmp.startRiot", ApiStartRiot},
     {"prisonmp.finishBuilding", ApiFinishBuilding},
+    {"prisonmp.removePrisoners", ApiRemovePrisoners},
+    {"prisonmp.removeObjects", ApiRemoveObjects},
+    {"prisonmp.clearGround", ApiClearGround},
+    {"prisonmp.getWorldSize", ApiGetWorldSize},
     {"prisonmp.getCamera", ApiGetCamera},
     {"prisonmp.getCursor", ApiGetCursor},
     {"prisonmp.setCamera", ApiSetCamera},

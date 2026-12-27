@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 // What an admin can order in the simulating game's world: a lockdown, an end
 // to a riot, a later hour. Game thread only, and only on the simulating game.
@@ -35,6 +36,11 @@ int32_t StartRiot(int32_t count);
 // once, as if a workman had just finished each job. How many jobs, -1 when
 // unavailable.
 int32_t FinishBuilding();
+// The ids of the world's prisoners, or of every object that is neither a
+// prisoner nor staff, as "ID,ID,...". Empty without a world.
+std::string ObjectList(bool prisoners);
+// How many cells the world is wide and high. False without a world.
+bool WorldSize(int32_t& width, int32_t& height);
 // Runs the clock ahead to the next time it shows this minute of the day
 // (0-1439), over the next frames. False without a world or in a paused game.
 bool RunClockTo(int32_t minuteOfDay);

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Server owners:
+- `/cleanup prisoners` and `/cleanup buildings` in the admin tools sample: every prisoner leaves, or everything built goes (objects, walls and floors, while people, vehicles, trees and roads stay). Rooms and the pipes and cables under the ground stay as drawn. `/world reset` is still the way to start over completely. Resources get `prisonmp.removePrisoners`, `prisonmp.removeObjects`, `prisonmp.clearGround` and `prisonmp.getWorldSize`.
+
 ## 0.2.3
 
 Players:

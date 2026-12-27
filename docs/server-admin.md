@@ -203,6 +203,8 @@ The sample resource `admin_tools` adds more. Turn it on with
 /calm                 every rioting prisoner gives up
 /riot, /riot NUMBER   every prisoner starts a riot, or that many
 /build                finish everything that waits to be built
+/cleanup prisoners    every prisoner leaves the prison
+/cleanup buildings    everything built goes: objects, walls and floors
 /time HH, /time HH:MM run the clock ahead to that time
 ```
 

@@ -383,6 +383,30 @@ function prisonmp.startRiot(count, answer) end
 ---@return boolean, ...
 function prisonmp.finishBuilding(answer) end
 
+---Server. Take every prisoner out of the prison. Gets how many. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.removePrisoners(answer) end
+
+---Server. Remove every object that is not a person, an animal, a vehicle or a tree. Gets how many, and true when there are more. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.removeObjects(answer) end
+
+---Server. Turn the built cells of a box of up to 4096 cells into dirt under the open sky; ground, water and roads stay. Gets how many changed. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param x0 integer
+---@param y0 integer
+---@param x1 integer
+---@param y1 integer
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.clearGround(x0, y0, x1, y1, answer) end
+
+---Server. Gets the prison's width and height in cells. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.getWorldSize(answer) end
+
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string
 ---@param fn function

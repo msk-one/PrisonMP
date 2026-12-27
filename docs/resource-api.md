@@ -151,6 +151,10 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.setLockdown(on, answer)` | starts a lockdown in every sector, or ends it |
 | `prisonmp.calmRiot(answer)` | every rioting prisoner gives up; how many did |
 | `prisonmp.startRiot(count, answer)` | that many prisoners start a riot at once, everyone for `0`; how many did |
+| `prisonmp.removePrisoners(answer)` | every prisoner leaves the prison; how many |
+| `prisonmp.removeObjects(answer)` | every object that is not a person, an animal, a vehicle or a tree is removed; how many, and `true` when a big prison has more (call it again) |
+| `prisonmp.clearGround(x0, y0, x1, y1, answer)` | the built cells of a box of up to 4096 cells become dirt under the open sky, while ground, water and roads stay; how many changed |
+| `prisonmp.getWorldSize(answer)` | the prison's width and height in cells |
 | `prisonmp.finishBuilding(answer)` | everything that waits to be built, installed or dismantled is done at once; how many jobs |
 
 Research names are the game's own, such as `Cctv` or `GuardTowers`, exactly
