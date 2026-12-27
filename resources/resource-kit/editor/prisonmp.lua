@@ -393,7 +393,7 @@ function prisonmp.removePrisoners(answer) end
 ---@return boolean, ...
 function prisonmp.removeObjects(answer) end
 
----Server. Turn the built cells of a box of up to 900 cells into dirt under the open sky; ground, water and roads stay. Gets how many changed. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---Server. Turn the built cells of a box of up to 900 cells into dirt under the open sky and take every cell out of its room; ground, water and roads stay. Gets how many changed. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
 ---@param x0 integer
 ---@param y0 integer
 ---@param x1 integer

@@ -153,7 +153,7 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.startRiot(count, answer)` | that many prisoners start a riot at once, everyone for `0`; how many did |
 | `prisonmp.removePrisoners(answer)` | up to 300 prisoners leave the prison; how many, and `true` when there are more |
 | `prisonmp.removeObjects(answer)` | up to 300 objects that are not a person, an animal, a vehicle or a tree are removed; how many, and `true` when there are more |
-| `prisonmp.clearGround(x0, y0, x1, y1, answer)` | the built cells of a box of up to 900 cells become dirt under the open sky, while ground, water and roads stay; how many changed |
+| `prisonmp.clearGround(x0, y0, x1, y1, answer)` | the built cells of a box of up to 900 cells become dirt under the open sky and every cell leaves its room, while ground, water and roads stay; how many changed |
 | `prisonmp.getWorldSize(answer)` | the prison's width and height in cells |
 | `prisonmp.reloadPlayers()` | every player other than the one whose game runs the prison loads the prison again in place, as after a land purchase; `false` without such a game. Needs `world.edit` |
 | `prisonmp.finishBuilding(answer)` | everything that waits to be built, installed or dismantled is done at once; how many jobs |
