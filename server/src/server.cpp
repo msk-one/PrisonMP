@@ -1615,6 +1615,9 @@ void Server::HandleServedSaveAck(ClientState& client, const StockEvent& stock) {
         return;
     }
     transfer_.chunksAcked += 1;
+    // Every chunk went out at once, so the coordinator already waits for the
+    // load. A slow download is still progress, not a load that hangs.
+    coordinator_.ChunkDelivered(transfer_.transferId, CurrentTimeMs());
     Logf("event=snapshot-ack transfer=%llu actor=%u index=%u source=world",
          static_cast<unsigned long long>(transfer_.transferId), stock.sourceActor,
          transfer_.chunksAcked - 1);

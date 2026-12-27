@@ -48,6 +48,10 @@ public:
     bool Drain(uint64_t transferId, uint64_t sequence, uint64_t nowMs);
     bool Serializing(uint64_t transferId, uint32_t chunks, uint32_t uncompressedSize, uint64_t nowMs);
     bool PushChunk(uint64_t transferId, const std::vector<uint8_t>& stockPayload, uint64_t nowMs);
+    // The joiner acknowledged a chunk that was sent ahead of its load: the
+    // download is still making progress, so the time allowed for loading
+    // starts again. The total timeout still ends a transfer that never ends.
+    void ChunkDelivered(uint64_t transferId, uint64_t nowMs);
     bool Loaded(uint64_t transferId, uint64_t size, const Sha256Digest& digest, uint64_t nowMs);
     bool Resumed(uint64_t transferId, uint64_t nowMs);
     bool Abort(uint64_t transferId, DisconnectReason reason);

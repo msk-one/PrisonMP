@@ -117,6 +117,12 @@ bool SnapshotCoordinator::PushChunk(uint64_t transferId, const std::vector<uint8
     return true;
 }
 
+void SnapshotCoordinator::ChunkDelivered(uint64_t transferId, uint64_t nowMs) {
+    if (IsCurrent(transferId, SnapshotState::LoadingOnClient)) {
+        stateEnteredMs_ = nowMs;
+    }
+}
+
 bool SnapshotCoordinator::Loaded(uint64_t transferId, uint64_t size, const Sha256Digest& digest, uint64_t nowMs) {
     if (!IsCurrent(transferId, SnapshotState::LoadingOnClient)) {
         return false;
