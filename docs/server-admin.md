@@ -208,6 +208,10 @@ The sample resource `admin_tools` adds more. Turn it on with
 /time HH, /time HH:MM run the clock ahead to that time
 ```
 
+`/cleanup buildings` leaves the room zones and the pipes and cables under
+the ground: one drag with Rooms, Remove Room clears the zones. `/world reset`
+starts the whole prison over.
+
 Each needs its own `command.<name>`, such as `command.money`, and
 `add_ace group.admin command allow` covers them all. The game of the player who
 runs the prison does the work, so that player needs a PrisonMP release that
