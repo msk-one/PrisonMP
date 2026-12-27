@@ -796,7 +796,7 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     AdminTools plan("{size = 0, unique = 1, slots = {}, waiting = 237, later = 5}");
     plan.ExpectSoon(2, "ib", to + "242 building jobs finished");
     const std::vector<ScriptValue> calls = plan.game.Run("return FakeWorld().buildCalls, FakeWorld().waiting");
-    Check(calls.size() == 3 && calls[1].integerValue == 7 && calls[2].integerValue == 0);
+    Check(calls.size() == 3 && calls[1].integerValue == 10 && calls[2].integerValue == 0);
     // What was ordered for it is called off: the order, and the bricks and
     // steel still on a truck. Food on the same truck, bricks a workman
     // carries and bricks on the ground stay.

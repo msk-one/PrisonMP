@@ -255,10 +255,11 @@ end, true, 'start a riot with every prisoner, or with the number you give')
 -- The simulating game finishes a hundred jobs a call and reports each one to
 -- the server, so a big plan goes in rounds with a pause. What a finished job
 -- uncovers, the lights of a room whose walls just went up, joins the queue a
--- moment later: two empty rounds in a row end it.
+-- moment later, on the game's own next look at its building sites: two
+-- seconds without a job end it.
 local BUILD_PAUSE_MS = 400
 local BUILD_ROUNDS = 600
-local BUILD_EMPTY_ROUNDS = 2
+local BUILD_EMPTY_ROUNDS = 5
 local building = false
 
 local function build(source)
