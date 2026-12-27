@@ -535,7 +535,9 @@ void PasteIntoInput() {
     std::wstring text;
     if (HANDLE block = GetClipboardData(CF_UNICODETEXT)) {
         if (const auto* data = static_cast<const wchar_t*>(GlobalLock(block))) {
-            text.assign(data, wcsnlen(data, 2048));
+            // Never read past the block: another program may have left out the closing zero.
+            const size_t held = static_cast<size_t>(GlobalSize(block)) / sizeof(wchar_t);
+            text.assign(data, wcsnlen(data, held < 2048 ? held : 2048));
             GlobalUnlock(block);
         }
     }
