@@ -695,8 +695,7 @@ int Server::Run() {
             RequestCheckpoint("retry");
         }
         if (worldResetAtMs_ != 0 && now >= worldResetAtMs_) {
-            const bool busy = hasTransfer_ || !pendingJoiners_.empty() || awaitingReadyTransfer_ != 0;
-            if (busy && ++worldResetTries_ < kWorldResetTries) {
+            if (WorldResetBusy() && ++worldResetTries_ < kWorldResetTries) {
                 worldResetAtMs_ = now + 1000;
             } else {
                 worldResetAtMs_ = 0;
@@ -4009,8 +4008,17 @@ void Server::SaveWorld(const std::string& path) {
     Logf("event=world-save path=%s result=ok skipped-data=%zu", path.c_str(), skipped);
 }
 
+bool Server::WorldResetBusy() const {
+    if (hasTransfer_ || checkpointWanted_ || !pendingJoiners_.empty() || awaitingReadyTransfer_ != 0) {
+        return true;
+    }
+    return std::any_of(clients_.begin(), clients_.end(),
+                       [](const auto& entry) { return entry.second.uploadId != 0; });
+}
+
 // Players read it in the chat before their prison is gone: the reset itself
-// runs kWorldResetDelayMs later, and waits for a join or a save to end.
+// runs kWorldResetDelayMs later, after the save it asks for, and waits for a
+// join or another save to end.
 bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, std::string& error) {
     error.clear();
     if (!world_.Loaded() || command_.config.worldPath.empty()) {
@@ -4026,6 +4034,12 @@ bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, 
     worldResetBy_ = by;
     worldResetTries_ = 0;
     Logf("event=world-reset result=announced by=%s", by.c_str());
+    // What is kept aside is the prison as it is now, not as it was at the
+    // last timer checkpoint: the simulator saves it first, and the reset
+    // waits for that save.
+    if (HasReadyHost()) {
+        RequestCheckpoint("reset");
+    }
     SendChat(0, "The prison starts over in " + std::to_string(kWorldResetDelayMs / 1000) + " seconds" +
                     (name.empty() ? std::string() : ", asked by " + name) + ". The server keeps the old one.");
     return true;
@@ -4039,7 +4053,7 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
     error.clear();
     if (!world_.Loaded() || command_.config.worldPath.empty()) {
         error = "the server has no world file to start over from";
-    } else if (hasTransfer_ || !pendingJoiners_.empty() || awaitingReadyTransfer_ != 0) {
+    } else if (WorldResetBusy()) {
         error = "a player is joining or the prison is being saved, try again in a moment";
     }
     if (!error.empty()) {

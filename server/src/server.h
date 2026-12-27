@@ -453,6 +453,8 @@ private:
     // "world reset": said in the chat first, done a few seconds later.
     bool AnnounceWorldReset(const std::string& by, const std::string& name, std::string& error);
     bool ResetWorld(const std::string& by, std::string& error);
+    // A join, a save or a simulator's final upload that a reset waits for.
+    bool WorldResetBusy() const;
     // Starts running client entries on a session that just became Ready,
     // then dispatches player_ready to every running server resource.
     void OnSessionBecameReady(uint16_t transportId, uint16_t actorId);

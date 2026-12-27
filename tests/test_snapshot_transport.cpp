@@ -2072,10 +2072,11 @@ std::vector<std::string> SimulatorArgs(uint32_t seconds, const std::string& name
     return args;
 }
 
-// Scenario: world reset. A simulator plays the server's world and the server
-// has a checkpoint of it. "world reset" on the console keeps that checkpoint
-// aside, loads the world file again and hands it over: the simulator joins
-// again in place and is elected on the file's world.
+// Scenario: world reset. A simulator plays the server's world, and the server
+// has no checkpoint of it yet. "world reset" on the console has the simulator
+// save the prison first, keeps that save aside, loads the world file again
+// and hands it over: the simulator joins again in place and is elected on
+// the file's world.
 void ScenarioWorldReset() {
     const std::filesystem::path worldDir = prisonmp::test::MakeTestDir("world-reset-source");
     const std::filesystem::path worldPath = worldDir / "reset.prison";
@@ -2098,12 +2099,10 @@ void ScenarioWorldReset() {
     simArgs.push_back("--handover-rejoin");
     prisonmp::test::ChildProcess sim = StartLongConnector(server.dir, "simulator", simArgs, simOut);
     ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 30000);
-    SendConsoleLine(server, "checkpoint");
-    ExpectServerLog(server, "event=checkpoint-saved transfer=2", 20000);
-    Check(ReadBytes(checkpointPath) == CheckpointFile(played.block));
+    Check(!std::filesystem::exists(checkpointPath));
 
     SendConsoleLine(server, "world reset");
-    ExpectServerLog(server, "event=world-reset result=ok by=console", 15000);
+    ExpectServerLog(server, "event=world-reset result=ok by=console", 30000);
     ExpectServerLog(server, "event=simulator-elected session=2 actor=1", 30000);
     std::filesystem::path keptPath = checkpointPath;
     keptPath += ".before-reset";
@@ -2117,6 +2116,8 @@ void ScenarioWorldReset() {
     const std::string& log = server.output;
     RequireSequence(log,
                     {"event=simulator-elected session=1 actor=1",
+                     "event=world-reset result=announced by=console",
+                     "event=checkpoint-begin transfer=2 trigger=reset simulator=1",
                      "event=checkpoint-saved transfer=2",
                      "event=world-reset result=ok by=console kept=",
                      "event=session-ended session=1 actor=1 reason=17",
