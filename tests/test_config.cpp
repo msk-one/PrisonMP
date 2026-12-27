@@ -396,6 +396,8 @@ PRISONMP_TEST(config_chat_limit_keys) {
           config.chatLinesPerMinute == 0);
     Check(FailsWith("config_version=1\nchat_lines_per_minute=5\n", "chat_lines_per_minute must be 0 or 6-600"));
     Check(FailsWith("config_version=1\nchat_burst=31\n", "chat_burst must be 0 or 1-30"));
+}
+
 PRISONMP_TEST(config_required_dlc_reads_names) {
     ServerConfig config;
     std::string error;

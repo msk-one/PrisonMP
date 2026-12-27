@@ -166,7 +166,7 @@ required_dlc=island-bound,gangs
 | `jungle` | Jungle Pack |
 | `cleared-for-transfer`, `free-for-life` | the two free ones, which a player still has to add on Steam |
 
-- A game says which DLC it has when it connects, the answer Steam gave it. A
+- A game says which DLC it has when it joins, the answer Steam gave it. A
   player without one of yours reads which one is missing and is not let in.
   More DLC than you ask for is fine.
 - Players need PrisonMP 0.3.1 or newer on such a server. An older one cannot

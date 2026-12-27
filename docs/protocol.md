@@ -152,7 +152,10 @@ game's own number of that content: 1 Psych Ward, 4 Cleared For Transfer,
 5 Island Bound, 7 Going Green, 8 Second Chances, 9 Perfect Storm, 10 Gangs,
 11 Free For Life, 12 Undead, 13 Future Tech Pack, 14 Jungle Pack. A server
 with `required_dlc` refuses a Hello that lacks one of its bits, and one that
-ends before the field. It is a claim, not a proof.
+ends before the field. A game seldom knows this early, because its Hello
+goes out before Steam answers it: then it sends bit 15 clear, and the same
+16 bits at the end of its SessionRequest, where the server decides. It is a
+claim, not a proof.
 
 | Bit | Feature |
 |---:|---|

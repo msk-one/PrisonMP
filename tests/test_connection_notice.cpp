@@ -49,6 +49,8 @@ PRISONMP_TEST(connection_notice_rate_limit_says_what_happened) {
     Check(Says(panel, "Your game sent it more at once than it takes."));
     Check(!Says(panel, "rate"));
     Check(panel.buttons.size() == 2 && panel.buttons[0].id == prisonmp::kRejoinButton);
+}
+
 PRISONMP_TEST(connection_notice_missing_dlc_shows_the_servers_words) {
     const std::string words = "This server needs DLC your game does not have: Gangs. Add it to your game on Steam, "
                               "or pick another server.";
