@@ -133,6 +133,34 @@ players there. To give yourself the buttons, see
 A paused prison stays paused, also when everyone has left and after a
 restart. `status` and the panel say since when and by whom.
 
+## The server menu
+
+Escape opens the server menu instead of the game's main menu while a player
+is in your prison. It shows your server's name, a message from you, who is
+online, which of them are admins, and when the prison was last saved. It does
+not pause the prison.
+
+- The name is `server_name`. The message is `server_message`, up to 300
+  bytes on up to 6 lines; write `\n` where a new line starts:
+
+  ```
+  server_name=Northbank Prison
+  server_message=We are building a new infirmary.\nKeep the east yard clear for now.
+  ```
+
+  Restart the server after a change. A resource can change both while the
+  server runs ([setMenuName and setMenuMessage](resource-api.md#the-server-menu)).
+- The Admin stamp goes to players allowed `command`, such as everyone made
+  an admin with `op`.
+- Players allowed `command.checkpoint` also get **Save checkpoint**, which
+  does what `/checkpoint` does. Rights are in
+  [server-admin.md](server-admin.md#admins).
+- **Disconnect** leads to loading or creating a prison of the player's own,
+  or to closing the game. Saving your prison to a file on the player's PC is
+  not on the menu.
+
+Players on 0.2.1 or older keep the game's own menu.
+
 ## Resources and mods
 
 - To make your own resource, open PowerShell in the server folder and run
@@ -177,7 +205,8 @@ so a typo stops the server instead of being ignored.
 | Key | Default | Meaning |
 |---|---|---|
 | `config_version` | required | `1` |
-| `server_name` | `PrisonMP` | shown in the server list, up to 63 bytes |
+| `server_name` | `PrisonMP` | shown in the server list and on [the server menu](#the-server-menu), up to 63 bytes |
+| `server_message` | none | your words on [the server menu](#the-server-menu), up to 300 bytes on up to 6 lines, `\n` starts a new one |
 | `listen_host`, `listen_port` | `127.0.0.1`, `27150` | UDP address to listen on; use `0.0.0.0` for the internet |
 | `max_players` | `8` | 1-8 |
 | `join_password` | none | what players type to join; 1-64 printable characters, no spaces. A public server needs this or `open_server=1` |

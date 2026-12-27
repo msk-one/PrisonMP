@@ -34,6 +34,7 @@
 #include "prisonmp/access_control.h"
 #include "prisonmp/command_help.h"
 #include "game_lua.h"
+#include "game_menu.h"
 #include "chat_overlay.h"
 #include "ui_overlay.h"
 #include "lab_control.h"
@@ -1051,6 +1052,9 @@ void* __fastcall MainMenuBuildHook(void* menu) {
     if (!g_runtime.StandaloneSessionEnabled()) {
         return result;
     }
+    if (prisonmp::game_menu::OnBuilt(menu)) {
+        return result;
+    }
     auto* base = static_cast<uint8_t*>(menu);
     void** entries = nullptr;
     std::memcpy(&entries, base + kMainMenuEntries, sizeof(entries));
@@ -1954,6 +1958,12 @@ BOOL WINAPI SwapBuffersHook(HDC deviceContext) {
     prisonmp::game_lua::OnFrame();
     prisonmp::game_view::OnFrame();
     prisonmp::game_watch::OnFrame(LocalIsAuthority() && prisonmp::game_mods::MapLoaded());
+    prisonmp::game_menu::OnFrame();
+    // Pages and panels would cover the open folder. They come back with the
+    // prison.
+    const bool folderOpen = prisonmp::game_menu::Open();
+    prisonmp::UiOverlay::SetHidden(folderOpen);
+    prisonmp::nui::SetHidden(folderOpen);
     prisonmp::game_orders::OnFrame(LocalIsAuthority() && prisonmp::game_mods::MapLoaded());
     // Layers, back to front: HTML pages, native panels, chat. A page that
     // has focus comes in front of the panels (they do not take the mouse
@@ -2011,6 +2021,7 @@ bool ResolveDirectCall(const char* name, T& out) {
 
 void QueueChatLine(std::string text);
 void QueueLabKey(const std::string& key);
+prisonmp::game_menu::Actions ServerMenuActions();
 
 bool InstallHooks() {
     const auto status = MH_Initialize();
@@ -2109,6 +2120,14 @@ bool InstallHooks() {
     prisonmp::game_lua::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                 reinterpret_cast<uint8_t*>(g_addresses["ScriptSystemInit"]),
                                 &prisonmp::game_mods::MapLoaded, &ModLog);
+    prisonmp::game_menu::Addresses menu;
+    menu.build = reinterpret_cast<uint8_t*>(g_addresses["MainMenuBuild"]);
+    menu.create = reinterpret_cast<uint8_t*>(g_addresses["MainMenuCreate"]);
+    menu.click = reinterpret_cast<uint8_t*>(g_addresses["MainMenuClick"]);
+    menu.draw = reinterpret_cast<uint8_t*>(g_addresses["MainMenuDraw"]);
+    menu.removeElement = reinterpret_cast<uint8_t*>(g_addresses["WindowRemoveButton"]);
+    prisonmp::game_menu::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)), menu, ServerMenuActions(),
+                                 &ModLog);
     CreateSwapBuffersHook();
     const auto enableStatus = MH_EnableHook(MH_ALL_HOOKS);
     if (enableStatus != MH_OK) {
@@ -2588,6 +2607,39 @@ void QueueChatLine(std::string text) {
     }
 }
 
+// The server menu: the network thread feeds the model, the game thread shows
+// it.
+prisonmp::MenuModel g_menu;
+std::mutex g_menuLock;
+
+prisonmp::game_menu::Actions ServerMenuActions() {
+    prisonmp::game_menu::Actions actions;
+    actions.inServerPrison = [] { return g_runtime.StandaloneSessionEnabled() && g_serverWorldLoaded.load(); };
+    actions.view = [] {
+        std::vector<prisonmp::PresencePlayer> players;
+        {
+            std::lock_guard<std::mutex> guard(g_chatLock);
+            players = g_chat.Players();
+        }
+        // The link alone can be back while the session is not.
+        const bool connected = g_enetAccepted.load() && g_adapter &&
+                               g_adapter->Phase() == prisonmp::SessionPhase::Joined;
+        std::lock_guard<std::mutex> guard(g_menuLock);
+        return g_menu.View(players, g_runtime.Identity().actorId, connected, prisonmp::CurrentTimeMs());
+    };
+    actions.requestCheckpoint = [] {
+        bool ask = false;
+        {
+            std::lock_guard<std::mutex> guard(g_menuLock);
+            ask = g_menu.AskForCheckpoint(prisonmp::CurrentTimeMs());
+        }
+        if (ask) {
+            QueueChatLine("/checkpoint");
+        }
+    };
+    return actions;
+}
+
 // Bound keys run their client command on the press, while the game window
 // has focus and the chat input is closed.
 int KeyCode(const std::string& key) {
@@ -2858,6 +2910,10 @@ void HandleStandaloneReceive(const ENetEvent& event) {
             g_clientId = accepted.clientId;
             g_serverId = accepted.serverId;
             g_joinChallenge = accepted.joinChallenge;
+            {
+                std::lock_guard<std::mutex> guard(g_menuLock);
+                g_menu.OnHello(accepted.serverName, accepted.serverTimeMs, prisonmp::CurrentTimeMs());
+            }
             g_noStaffBudgetLimit = (accepted.features & prisonmp::kFeatureNoStaffBudgetLimit) != 0;
             g_enetAccepted = true;
             Postf("event=enet-hello-accepted client=%u mode=standalone server-release=%s", accepted.clientId,
@@ -2899,6 +2955,10 @@ void HandleStandaloneReceive(const ENetEvent& event) {
             {
                 std::lock_guard<std::mutex> guard(g_chatLock);
                 g_chat.SetSelfActor(accepted.actorId);
+            }
+            {
+                std::lock_guard<std::mutex> guard(g_menuLock);
+                g_menu.OnSessionStarted();
             }
             prisonmp::game_mods::OnSessionAccepted();
             // Token is deliberately not logged.
@@ -3112,7 +3172,14 @@ void HandleStandaloneReceive(const ENetEvent& event) {
     } else if (type == prisonmp::MessageType::StateBagChange) {
         prisonmp::StateBagChange change;
         if (prisonmp::DecodeStateBagChange(event.packet->data, event.packet->dataLength, change)) {
-            g_resourceHost.OnStateChange(change);
+            bool own = false;
+            {
+                std::lock_guard<std::mutex> guard(g_menuLock);
+                own = g_menu.OnStateChange(change);
+            }
+            if (!own) {
+                g_resourceHost.OnStateChange(change);
+            }
         } else {
             Postf("event=state-change-rejected");
         }

@@ -49,6 +49,8 @@ void LabType(const std::string& text);
 void LabKey(int key);
 
 // The game's render thread, from the SwapBuffers hook.
+// While the server menu is open only a page with focus still shows.
+void SetHidden(bool hidden);
 void DrawInFrame(void* deviceContext);
 
 } // namespace prisonmp::nui

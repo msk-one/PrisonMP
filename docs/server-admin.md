@@ -175,6 +175,10 @@ Admins can type these in the game's chat; each needs `command.<name>`
 /op PLAYER, /deop PLAYER
 ```
 
+`/checkpoint` is also on the server menu (Escape) for players who may use it,
+and that menu marks everyone allowed `command` as an admin
+([hosting.md](hosting.md#the-server-menu)).
+
 The result, or why it failed, comes back as a chat line only the admin
 sees. A player without the permission gets "You are not allowed to use
 /kick." Commands that only print to the server log (`players`, `bans`,

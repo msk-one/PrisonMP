@@ -28,6 +28,7 @@
 #include "prisonmp/crypto.h"
 #include "prisonmp/fuzz_corpus.h"
 #include "prisonmp/mod_sync.h"
+#include "prisonmp/server_menu.h"
 #include "prisonmp/simulator_eval.h"
 #include "prisonmp/workshop.h"
 #include "prisonmp/stock_save.h"
@@ -1110,6 +1111,14 @@ private:
                 return;
             }
             Logf("event=state-change bag=%u key=%s present=%d", change.bag, change.key.c_str(), change.present ? 1 : 0);
+            if (prisonmp::IsServerStateKey(change.key)) {
+                Logf("event=server-menu bag=%u key=%s value=%s", change.bag, change.key.c_str(),
+                     !change.present                                                    ? "none"
+                     : change.value.type == prisonmp::ScriptValueType::String ? change.value.stringValue.c_str()
+                     : change.value.type == prisonmp::ScriptValueType::Bool   ? "yes"
+                                                                              : "number");
+                break;
+            }
             resourceHost_.OnStateChange(change);
             break;
         }

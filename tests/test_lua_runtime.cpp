@@ -286,7 +286,7 @@ PRISONMP_TEST(lua_api_table_matches_registry_per_side) {
     Check(joined(server.logs) ==
           "banPlayer,callExport,calmRiot,checkpoint,clearTimer,completeAllResearch,completeResearch,deleteKvp,deleteObject,emit,export,findObjects,findObjectsAt,getCell,getConfig,getGameSpeed,getGameTime,getGlobalState,"
           "getKvp,getKvpKeys,getMoney,getObject,getObjectPosition,getObjectProperty,getObjectState,getPlayerIdentifiers,getPlayerName,getPlayerState,getPlayers,getResearch,isAllowed,kickPlayer,log,moveObject,"
-          "navigateObject,now,on,registerCommand,setCellMaterial,setGameSpeed,setGlobalState,setInterval,setKvp,setLockdown,setMoney,"
+          "navigateObject,now,on,registerCommand,setCellMaterial,setGameSpeed,setGlobalState,setInterval,setKvp,setLockdown,setMenuMessage,setMenuName,setMoney,"
           "setObjectProperty,setObjectState,setPlayerState,setTimeOfDay,setTimeout,simulatorEval,spawnObject,startRiot,thread,trigger,triggerClient,wait,"
           "worldCount,worldInfo,worldValue");
 

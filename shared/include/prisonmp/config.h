@@ -36,6 +36,8 @@ struct WorldOptions {
 
 struct ServerConfig {
     std::string serverName = "PrisonMP";
+    // The owner's words on the server menu, "\n" in the file for a new line.
+    std::string serverMessage;
     std::string listenHost = "127.0.0.1";
     uint16_t listenPort = 27150;
     int maxPlayers = 8;
