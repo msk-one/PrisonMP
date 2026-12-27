@@ -23,7 +23,7 @@ local function show()
   end
   prisonmp.uiPanel('coop', {
     title = 'Co-op Architect',
-    anchor = 'top-right', x = 20, y = 330, width = 520,
+    anchor = 'top-right', x = 20, y = 540, width = 520,
     lines = lines,
   })
 end
