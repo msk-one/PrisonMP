@@ -79,14 +79,14 @@ PRISONMP_TEST(play_permissions_read_like_any_other_rule) {
     }
     Check(!access.HasRuleUnder("play"));
     for (const char* line : {"add_ace builtin.everyone play.build allow", "add_ace builtin.everyone play.policy allow",
-                             "add_ace group.admin play allow", "add_principal identifier.license:aa group.admin"}) {
+                             "add_ace group.admin play allow", "add_principal identifier.license:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa group.admin"}) {
         prisonmp::AceCommand command;
         bool aceVerb = false;
         Check(prisonmp::ParseAceCommand(line, command, error, aceVerb) && access.Apply(command, error));
     }
     Check(access.HasRuleUnder("play"));
-    const std::vector<std::string> guest = {"license:bb"};
-    const std::vector<std::string> admin = {"license:aa"};
+    const std::vector<std::string> guest = {"license:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"};
+    const std::vector<std::string> admin = {"license:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
     Check(access.IsAllowed(guest, "play.build.objects") && access.IsAllowed(guest, "play.policy"));
     Check(!access.IsAllowed(guest, "play.staff.hire") && !access.IsAllowed(guest, "play.finance"));
     Check(access.IsAllowed(admin, "play.staff.hire") && access.IsAllowed(admin, "play.finance"));
