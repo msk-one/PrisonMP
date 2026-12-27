@@ -74,6 +74,7 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "MainMenuCreate",
     "MainMenuClick",
     "MainMenuDraw",
+    "WindowRemoveButton",
     // The game Lua bridge: the world's ScriptSystem.
     "ScriptSystemInit",
     // Direct call: finishes a research item for prisonmp.completeResearch.
