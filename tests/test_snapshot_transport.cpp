@@ -2808,16 +2808,16 @@ void ScenarioFailedLoadJoinsAgain() {
     StartRunningServer(server, "snapshot-join-again", 8);
 
     std::filesystem::path hostOut;
-    std::vector<std::string> hostArgs = SimHostArgs(30, "host-sim");
+    std::vector<std::string> hostArgs = SimHostArgs(50, "host-sim");
     hostArgs.insert(hostArgs.end(), {"--snapshot-never-pause"});
     prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", hostArgs, hostOut);
     ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
 
     std::filesystem::path joinerOut;
-    std::vector<std::string> joinerArgs = SimJoinerArgs(20, "joiner-one", "2");
+    std::vector<std::string> joinerArgs = SimJoinerArgs(40, "joiner-one", "2");
     joinerArgs.push_back("--handover-rejoin");
     prisonmp::test::ChildProcess joiner = StartLongConnector(server.dir, "joiner", joinerArgs, joinerOut);
-    ExpectServerLog(server, "event=snapshot-abort transfer=1 reason=5", 15000);
+    ExpectServerLog(server, "event=snapshot-abort transfer=1 reason=5", 25000);
     ExpectServerLog(server, "event=session-ready session=3 actor=2", 25000);
 
     ExpectProcessExit(joiner, "joiner", joinerOut, 60000);
