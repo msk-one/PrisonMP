@@ -151,6 +151,7 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.setLockdown(on, answer)` | starts a lockdown in every sector, or ends it |
 | `prisonmp.calmRiot(answer)` | every rioting prisoner gives up; how many did |
 | `prisonmp.startRiot(count, answer)` | that many prisoners start a riot at once, everyone for `0`; how many did |
+| `prisonmp.finishBuilding(answer)` | everything that waits to be built, installed or dismantled is done at once; how many jobs |
 
 Research names are the game's own, such as `Cctv` or `GuardTowers`, exactly
 as `getResearch` spells them; any other answers

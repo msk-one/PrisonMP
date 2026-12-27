@@ -378,6 +378,11 @@ function prisonmp.calmRiot(answer) end
 ---@return boolean, ...
 function prisonmp.startRiot(count, answer) end
 
+---Server. Finish everything that waits to be built, installed or dismantled. Gets how many jobs. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.finishBuilding(answer) end
+
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string
 ---@param fn function

@@ -1170,6 +1170,16 @@ int ApiCalmRiot(lua_State* lua) {
     return SendNative(lua, *state, 1, kDecodeNone, "calmRiot");
 }
 
+int ApiFinishBuilding(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatOrder(*state,
+                     "local finished = order('FinishBuilding')() "
+                     "if finished < 0 then error('the simulating game cannot finish building', 0) end return finished")) {
+        return luaL_error(lua, "finishBuilding: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "finishBuilding");
+}
+
 int ApiStartRiot(lua_State* lua) {
     State* state = StateOf(lua);
     const lua_Integer count = luaL_checkinteger(lua, 1);
@@ -2420,6 +2430,7 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.setLockdown", ApiSetLockdown},
     {"prisonmp.calmRiot", ApiCalmRiot},
     {"prisonmp.startRiot", ApiStartRiot},
+    {"prisonmp.finishBuilding", ApiFinishBuilding},
     {"prisonmp.getCamera", ApiGetCamera},
     {"prisonmp.getCursor", ApiGetCursor},
     {"prisonmp.setCamera", ApiSetCamera},

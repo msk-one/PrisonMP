@@ -64,6 +64,7 @@ const std::vector<ResourceFunctionSpec>& ResourceFunctionRegistry() {
         {"prisonmp.setLockdown", ResourceSide::Server, "on: boolean, answer?", "world.edit"},
         {"prisonmp.calmRiot", ResourceSide::Server, "answer?", "world.edit"},
         {"prisonmp.startRiot", ResourceSide::Server, "count: integer, answer?", "world.edit"},
+        {"prisonmp.finishBuilding", ResourceSide::Server, "answer?", "world.edit"},
         {"prisonmp.export", ResourceSide::Server, "name: string, fn: function", ""},
         {"prisonmp.callExport", ResourceSide::Server, "resource: string, name: string, ...: value", ""},
         {"prisonmp.setKvp", ResourceSide::Server, "key: string, value: value", ""},

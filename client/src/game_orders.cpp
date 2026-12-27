@@ -41,6 +41,22 @@ constexpr size_t kObjectType = 0x40;
 constexpr int32_t kTypePrisoner = 109;
 constexpr size_t kPrisonerMisconduct = 0xA2C;
 constexpr int32_t kMisconductRiot = 6;
+// The work queue (World+0xE8) holds its jobs as pointers at +0x48, how many
+// at +0x54. A job has its id at +0x18 and its type at +0x20. A workman who
+// has done the work calls WorkQueueFinish (0x799AD0, queue, id): the job
+// takes effect (0x7A99C0) and leaves the queue. The types are the names in
+// a save: 1 Construct, 2 InstallObject, 6 DismantleObject.
+constexpr size_t kWorldWorkQueue = 0xE8;
+constexpr size_t kQueueJobs = 0x48;
+constexpr size_t kQueueCount = 0x54;
+constexpr size_t kJobId = 0x18;
+constexpr size_t kJobType = 0x20;
+constexpr int32_t kJobConstruct = 1;
+constexpr int32_t kJobInstall = 2;
+constexpr int32_t kJobDismantle = 6;
+constexpr int32_t kMaxJobs = 1000000;
+// A finished job can queue the next step of the same building.
+constexpr int kBuildingRounds = 8;
 // The game's own forced riot (ForceRiot in a save, World+0x4610) is one line
 // in the prisoner's update (0x6B735D): misconduct 6 for every prisoner
 // PrisonerStaysOut (0x6B0100, prisoner) does not hold back. StartRiot does
@@ -61,6 +77,7 @@ using LockdownToggleFn = void(__fastcall*)(void* world);
 using CalmDownFn = void(__fastcall*)(void* prisoner);
 using IsStaffTypeFn = bool(__fastcall*)(int32_t type);
 using StaysOutFn = bool(__fastcall*)(void* prisoner);
+using FinishJobFn = void(__fastcall*)(void* queue, int32_t id);
 using ContentActiveFn = bool(__fastcall*)(int32_t content, bool anyPlayer);
 
 EmergencyChangeFn g_emergencyChange = nullptr;
@@ -68,6 +85,7 @@ LockdownToggleFn g_lockdownToggle = nullptr;
 CalmDownFn g_calmDown = nullptr;
 IsStaffTypeFn g_isStaffType = nullptr;
 StaysOutFn g_staysOut = nullptr;
+FinishJobFn g_finishJob = nullptr;
 ContentActiveFn g_contentActive = nullptr;
 LogFn g_log = nullptr;
 const uint8_t* g_clockWorld = nullptr;
@@ -105,10 +123,10 @@ void EachObject(const uint8_t* world, Visit visit) {
 } // namespace
 
 bool Install(uint8_t* emergencyChange, uint8_t* lockdownToggle, uint8_t* calmDown, uint8_t* isStaffType,
-             uint8_t* staysOut, LogFn log) {
+             uint8_t* staysOut, uint8_t* finishJob, LogFn log) {
     g_log = log;
     const bool ok = emergencyChange != nullptr && lockdownToggle != nullptr && calmDown != nullptr &&
-                    isStaffType != nullptr && staysOut != nullptr &&
+                    isStaffType != nullptr && staysOut != nullptr && finishJob != nullptr &&
                     std::memcmp(emergencyChange + kPackArgument, kPackArgumentBytes, sizeof(kPackArgumentBytes)) == 0 &&
                     emergencyChange[kPackCall] == 0xE8;
     if (ok) {
@@ -118,6 +136,7 @@ bool Install(uint8_t* emergencyChange, uint8_t* lockdownToggle, uint8_t* calmDow
         g_calmDown = reinterpret_cast<CalmDownFn>(calmDown);
         g_isStaffType = reinterpret_cast<IsStaffTypeFn>(isStaffType);
         g_staysOut = reinterpret_cast<StaysOutFn>(staysOut);
+        g_finishJob = reinterpret_cast<FinishJobFn>(finishJob);
         g_emergencyChange = reinterpret_cast<EmergencyChangeFn>(emergencyChange);
     }
     if (log != nullptr) {
@@ -176,6 +195,40 @@ int32_t StartRiot(int32_t count) {
         SetField<int32_t>(ready[i * ready.size() / started], kPrisonerMisconduct, kMisconductRiot);
     }
     return static_cast<int32_t>(started);
+}
+
+int32_t FinishBuilding() {
+    uint8_t* world = game_view::WorldObject();
+    if (g_finishJob == nullptr || world == nullptr) {
+        return -1;
+    }
+    uint8_t* queue = world + kWorldWorkQueue;
+    int32_t finished = 0;
+    for (int round = 0; round < kBuildingRounds; ++round) {
+        const int32_t count = Field<int32_t>(queue, kQueueCount);
+        const auto* jobs = Field<uint8_t* const*>(queue, kQueueJobs);
+        if (count <= 0 || count > kMaxJobs || jobs == nullptr) {
+            break;
+        }
+        std::vector<int32_t> ids;
+        for (int32_t i = 0; i < count; ++i) {
+            if (jobs[i] == nullptr) {
+                continue;
+            }
+            const int32_t type = Field<int32_t>(jobs[i], kJobType);
+            if (type == kJobConstruct || type == kJobInstall || type == kJobDismantle) {
+                ids.push_back(Field<int32_t>(jobs[i], kJobId));
+            }
+        }
+        if (ids.empty()) {
+            break;
+        }
+        for (const int32_t id : ids) {
+            g_finishJob(queue, id);
+        }
+        finished += static_cast<int32_t>(ids.size());
+    }
+    return finished;
 }
 
 bool RunClockTo(int32_t minuteOfDay) {
