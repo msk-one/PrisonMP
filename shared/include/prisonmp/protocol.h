@@ -34,6 +34,9 @@ constexpr size_t kMaxDisconnectMessageBytes = 255;
 // HelloAccepted. A side uses one only when the other side has its bit; a
 // release from before the bits, like 0.2.0, has none.
 constexpr uint32_t kFeatureSpeedStatus = 1u << 0;
+// Set in a HelloAccepted only, when server.conf lifts the game's daily budget
+// limit on hiring (staff_budget_limit=0).
+constexpr uint32_t kFeatureNoStaffBudgetLimit = 1u << 1;
 constexpr uint32_t kFeatures = kFeatureSpeedStatus;
 // The room's game speed: how many times faster than normal, 0 for paused.
 // kFastestSpeed is the third button; every name and check follows from it.

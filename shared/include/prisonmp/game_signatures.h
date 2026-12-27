@@ -134,6 +134,12 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // count (+0x68, sent by the authority) to +0x70 and, when it is 0, ends
     // the shakedown (0x502180 zeroes the flags and the total at +0x74).
     {"ClientContrabandUpdate", 0x4F76E0u, "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 80 BB 8C 00 00 00 00 75 0F 48 8B CB E8 ? ? ? ? C6 83 8C 00 00 00 01 80 7B 60 00 74 66 8B 43 70 39 43 68 7D 21"},
+    // StaffBudgetAllows(finance, daily change): true with unlimited funds or
+    // with an accountant (0x6EDEC0 on research 6 Finance, which also asks for
+    // the employed administrator), else whether the daily cashflow (0x5A4170)
+    // plus the change stays at or above zero. Asked before a hire is placed
+    // (0x4C8A60, result -3 "Exceeds Daily Budget").
+    {"StaffBudgetAllows", 0x5A03B0u, "48 89 5C 24 08 57 48 83 EC 20 48 8B 05 ? ? ? ? 8B DA 48 8B F9 4C 8B 80 98 01 00 00 41 80 B8 16 46 00 00 00 74 0D B0 01 48 8B 5C 24 30 48 83 C4 20 5F C3 BA 06 00 00 00 E8 ? ? ? ?"},
     {"WorldSimulate", 0x7BB360u, "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC B0 00 00 00 48 C7 45 97 FE FF FF FF 48 89 58 10 0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98 44 0F 29 48 88 44 0F 29 54 24 60 44 0F 28 C9 48 8B F9 F2 0F 10 99 80 00 00 00"},
     {"WorldUpdateDispatch", 0x184C93u, "48 8B 8F 78 0F 00 00 48 8B 01 FF 50 38 0F 28 CE 48 8B 8F 98 01 00 00 84 C0 74 07 E8 ? ? ? ? EB 05 E8 ? ? ? ?"},
     // CanAutosave(app): false without a map, in a campaign or a few other

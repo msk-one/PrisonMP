@@ -71,6 +71,9 @@ struct ServerConfig {
     // (false) switches them off and brings a failed prison back; on keeps
     // the world's own setting.
     bool failureConditions = false;
+    // The game's rule that wages may not push the daily cashflow below zero
+    // before the prison has an accountant. false lifts it for every player.
+    bool staffBudgetLimit = true;
     // The options the game offers when a prison is created, 0 or 1 in
     // server.conf. Unset keeps what the world says.
     WorldOptions worldOptions;

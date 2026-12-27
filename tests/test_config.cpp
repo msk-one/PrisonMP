@@ -376,6 +376,15 @@ PRISONMP_TEST(config_failure_conditions_default_off) {
     Check(FailsWith("config_version=1\nfailure_conditions=on\n", "failure_conditions must be 0 or 1"));
 }
 
+PRISONMP_TEST(config_staff_budget_limit_default_on) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error) && config.staffBudgetLimit);
+    Check(ParseServerConfig("config_version=1\nstaff_budget_limit=0\n", config, error) && !config.staffBudgetLimit);
+    Check(ParseServerConfig("config_version=1\nstaff_budget_limit=1\n", config, error) && config.staffBudgetLimit);
+    Check(FailsWith("config_version=1\nstaff_budget_limit=off\n", "staff_budget_limit must be 0 or 1"));
+}
+
 PRISONMP_TEST(config_world_options_keep_the_world_unless_set) {
     ServerConfig config;
     std::string error;

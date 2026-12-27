@@ -1773,6 +1773,20 @@ PRISONMP_TEST(game_proxy_world_simulation_waits_for_session_wiring) {
     Check(body.find("g_worldSimulate(world, dt)") < body.find("g_worldClientUpdate(world, dt)"));
 }
 
+PRISONMP_TEST(game_proxy_staff_budget_limit_wiring) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(source.find("CreateNamedHook(\"StaffBudgetAllows\", &StaffBudgetAllowsHook, &g_staffBudgetAllows)") !=
+          std::string::npos);
+    Check(source.find("(accepted.features & prisonmp::kFeatureNoStaffBudgetLimit) != 0") != std::string::npos);
+    const size_t at = source.find("bool __fastcall StaffBudgetAllowsHook(");
+    Check(at != std::string::npos);
+    const std::string body = source.substr(at, source.find("\n}\n", at) - at);
+    Check(body.find("g_serverWorldLoaded.load() && g_noStaffBudgetLimit.load()") < body.find("return true;"));
+    Check(body.find("return true;") < body.find("return g_staffBudgetAllows(finance, dailyChange);"));
+    // An older server sends no such bit, and a game never claims it.
+    Check((prisonmp::kFeatures & prisonmp::kFeatureNoStaffBudgetLimit) == 0);
+}
+
 // Each message handed to the game leaves one receive-dispatch line, the
 // per-message trace the live checks count after every session reset.
 PRISONMP_TEST(game_proxy_logs_each_delivery_to_the_game) {

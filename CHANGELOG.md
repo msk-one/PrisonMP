@@ -3,6 +3,7 @@
 ## Unreleased
 
 Server owners:
+- `staff_budget_limit=0` in `server.conf` lifts the game's rule that staff wages may not take the daily cashflow below zero before the prison has an accountant, so a warden or chief can be hired right away. Players need this release for it.
 - The options the game asks for before it creates a prison are now settings in `server.conf`: `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather` and `unlimited_funds`. They work on a prison that is already running, after a restart. [Prison options](docs/hosting.md#prison-options).
 - The log says which of them the prison has, as `event=world-options`.
 
