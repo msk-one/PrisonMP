@@ -490,6 +490,32 @@ PRISONMP_TEST(coordinator_loading_phase_timeout_boundary) {
     Check(coordinator.Progress()->abortReason == DisconnectReason::Timeout);
 }
 
+// A world sent ahead of the load: every acknowledged chunk starts the load's
+// time again, so a slow download that keeps moving is not cut off.
+PRISONMP_TEST(coordinator_delivered_chunks_restart_the_load_time) {
+    SnapshotCoordinator coordinator;
+    const uint64_t id = BeginFor(coordinator, 2);
+    DriveToSerializing(coordinator, id, 1, 3);
+    const std::vector<uint8_t> block = {'a', 'b', 'c'};
+    Check(coordinator.PushChunk(id, StockChunkPayload(block), kT0 + 1000));
+    coordinator.ChunkDelivered(id, kT0 + 1000 + 25000);
+    coordinator.Tick(kT0 + 1000 + 30001);
+    Check(coordinator.Progress()->state == SnapshotState::LoadingOnClient);
+    coordinator.Tick(kT0 + 1000 + 25000 + 30000);
+    Check(coordinator.Progress()->state == SnapshotState::LoadingOnClient);
+    coordinator.Tick(kT0 + 1000 + 25000 + 30001);
+    Check(coordinator.Progress()->state == SnapshotState::Aborted);
+    Check(coordinator.Progress()->abortReason == DisconnectReason::Timeout);
+    // Another transfer's acknowledgement changes nothing.
+    SnapshotCoordinator other;
+    const uint64_t second = BeginFor(other, 2);
+    DriveToSerializing(other, second, 1, 3);
+    Check(other.PushChunk(second, StockChunkPayload(block), kT0 + 1000));
+    other.ChunkDelivered(second + 1, kT0 + 1000 + 25000);
+    other.Tick(kT0 + 1000 + 30001);
+    Check(other.Progress()->state == SnapshotState::Aborted);
+}
+
 PRISONMP_TEST(coordinator_total_timeout_boundary) {
     SnapshotCoordinator coordinator;
     const uint64_t id = BeginFor(coordinator, 2);
