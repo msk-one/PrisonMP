@@ -20,8 +20,8 @@ namespace prisonmp::game_menu {
 
 namespace {
 
-// The folder (Prison Architect64.exe cc460fc4) is one window, "Codex", over a
-// stack of page numbers, newest first. BuildPage (0x235420) makes the window of
+// The folder (Prison Architect64.exe cc460fc4) is one window over a stack of
+// page numbers, newest first. BuildPage (0x235420) makes the window of
 // a page in place of the one that shows: its constructor lists the entries, its
 // Create (0x24E9E0) reads the layout and makes a row element for each. A click
 // goes to 0x24EDA0, which finds the entry by the row and acts on its name, and

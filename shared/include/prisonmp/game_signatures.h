@@ -107,7 +107,7 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // luaL_register, luaL_loadbuffer, luaD_pcall with f_call, and through
     // Game.Time lua_pushnumber. The world's state is built from 0x7BFE21.
     {"ScriptSystemInit", 0x46D0D0u, "48 8B C4 55 57 41 56 48 8D 68 A1 48 81 EC 90 00 00 00 48 C7 45 E7 FE FF FF FF 48 89 58 10 48 89 70 18 0F 29 70 D8 48 8B F9 80 3D ? ? ? ? 00 75 0C 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8D 4D 67 FF 15 ? ? ? ? 0F 57 F6 F2 48 0F 2A 75"},
-    // Main menu ("codex", vtable 0xAC5FF8) constructor, called from 0x235420
+    // Main menu (vtable 0xAC5FF8) constructor, called from 0x235420
     // whenever the menu opens (Escape overlays it on the running prison).
     // Returns this. It appends each entry (New, Load, StartOnlineGame,
     // MultiplayerOptions, JoinOnlineGame, ...) to the pointer list at +0xC0
