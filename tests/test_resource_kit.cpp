@@ -433,6 +433,12 @@ PRISONMP_TEST(starter_game_modes_run_on_both_sides) {
         ResourceManager manager(std::move(packages));
         manager.Attach(ActionsFor(logs));
         manager.StartAll();
+        if (manager.State(name) != ResourceRunState::Running) {
+            for (const std::string& line : logs.lines) {
+                std::cout << name << ": " << line << '
+';
+            }
+        }
         Check(manager.State(name) == ResourceRunState::Running);
         Check(manager.OnCommand(0, name == "empty_shell" ? "rules" : "vote 2"));
         Check(logs.Has(name == "empty_shell" ? "message=Build together" : "message=Votes are for players"));
