@@ -12,7 +12,7 @@
 --   /riot or /riot N    every prisoner starts a riot, or N of them
 --   /build              finish everything that waits to be built
 --   /cleanup prisoners  every prisoner leaves the prison
---   /cleanup buildings  everything built goes: objects, walls, floors and rooms
+--   /cleanup buildings  everything built goes: objects, walls and floors
 --   /time HH or HH:MM   run the clock ahead to that time
 -- Every command is restricted: a player needs command.money for /money and so
 -- on (add_ace in server.conf). The console may use those that need no mouse.

@@ -786,7 +786,7 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
 
 PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     // Three prisoners, a guard, a dog, a truck, a tree, and two things somebody built, on a 3 by 2 prison with one
-    // brick cell indoors, one paved, one road and one of grass that is part of a room.
+    // brick cell indoors, one paved and one road.
     const char* prison =
         "{size = 9, unique = 100, width = 3, height = 2, slots = {"
         "{u = 11, kind = 'Prisoner', x = 1, y = 1}, {u = 12, kind = 'Prisoner', x = 1, y = 1}, "
@@ -795,7 +795,7 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
         "{u = 17, kind = 'SupplyTruck', x = 0, y = 0}, {u = 18, kind = 'Tree', x = 2, y = 0}, "
         "{u = 19, kind = 'Toilet', x = 1, y = 1}}, "
         "cells = {['1,1'] = {Mat = 'BrickWall', Ind = true}, ['2,1'] = {Mat = 'PavingStone', Ind = false}, "
-        "['0,0'] = {Mat = 'Road', Ind = false}, ['0,1'] = {Mat = 'Grass', Ind = false, Room = {i = 3, u = 77}}}}";
+        "['0,0'] = {Mat = 'Road', Ind = false}}}";
     AdminTools tools(prison);
     const std::string to = "2 admin_tools:notice ";
     tools.Expect(2, "cleanup", to + "Use /cleanup prisoners or /cleanup buildings");
@@ -803,7 +803,7 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     tools.Expect(2, "cleanup prisoners", to + "3 prisoners removed");
     Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed every prisoner");
     tools.Expect(2, "cleanup prisoners", to + "There are no prisoners");
-    tools.Expect(2, "cleanup buildings", to + "Removed 2 objects and cleared 3 cells");
+    tools.Expect(2, "cleanup buildings", to + "Removed 2 objects and cleared 2 cells");
     Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed everything that was built");
     // The other players loaded the cleared prison again, once.
     Check(tools.reloads == 1);
@@ -812,10 +812,9 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     // The guard, the dog, the truck and the tree are still there, and the road is a road.
     const std::vector<ScriptValue> left = tools.game.Run(
         "local w, kinds = FakeWorld(), {} for i = 1, w.size do if w.slots[i] then kinds[#kinds + 1] = w.slots[i].kind end end "
-        "return table.concat(kinds, ' '), w.cells['0,0'].Mat, w.cells['1,1'].Mat, tostring(w.cells['1,1'].Ind), "
-        "w.cells['0,1'].Mat .. ' ' .. w.cells['0,1'].Room.i");
-    Check(left.size() == 6 && left[1].stringValue == "Guard Dog SupplyTruck Tree" && left[2].stringValue == "Road" &&
-          left[3].stringValue == "Dirt" && left[4].stringValue == "false" && left[5].stringValue == "Grass -1");
+        "return table.concat(kinds, ' '), w.cells['0,0'].Mat, w.cells['1,1'].Mat, tostring(w.cells['1,1'].Ind)");
+    Check(left.size() == 5 && left[1].stringValue == "Guard Dog SupplyTruck Tree" && left[2].stringValue == "Road" &&
+          left[3].stringValue == "Dirt" && left[4].stringValue == "false");
 
     AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
     old.Expect(2, "cleanup prisoners", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");

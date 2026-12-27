@@ -1231,9 +1231,7 @@ int ApiRemoveObjects(lua_State* lua) {
 }
 
 // The cells of a box that are indoors, or anything but bare ground, water or
-// road, become dirt under the open sky, and every cell leaves the room it is
-// in (a cell names its room by the two numbers of Room; -1 is no room).
-// Answers how many changed.
+// road, become dirt under the open sky. Answers how many changed.
 int ApiClearGround(lua_State* lua) {
     State* state = StateOf(lua);
     const int x0 = static_cast<int>(CheckCoordinate(lua, 1, "clearGround"));
@@ -1251,10 +1249,8 @@ int ApiClearGround(lua_State* lua) {
                       "RoadMarkings = 1, RoadMarkingsLeft = 1, RoadMarkingsRight = 1} "
                       "local width, height = size() local n = 0 "
                       "for x = %d, math.min(%d, width - 1) do for y = %d, math.min(%d, height - 1) do "
-                      "local c = World.GetCell(x, y) if c then local changed = false "
-                      "if c.Ind or not ground[c.Mat] then c.Mat = 'Dirt' c.Ind = false changed = true end "
-                      "local r = c.Room if r and r.i and r.i ~= -1 then r.i = -1 r.u = -1 changed = true end "
-                      "if changed then n = n + 1 end end "
+                      "local c = World.GetCell(x, y) "
+                      "if c and (c.Ind or not ground[c.Mat]) then c.Mat = 'Dirt' c.Ind = false n = n + 1 end "
                       "end end return n",
                       x0, x1, y0, y1)) {
         return luaL_error(lua, "clearGround: out of memory");
