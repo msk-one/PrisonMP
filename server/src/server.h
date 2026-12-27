@@ -451,7 +451,13 @@ private:
     void LogWorld();
     void SaveWorld(const std::string& path);
     // "world reset": said in the chat first, done a few seconds later.
-    bool AnnounceWorldReset(const std::string& by, const std::string& name, std::string& error);
+    // prison: another prison of the worlds folder to change to, or empty to
+    // start the server's own over.
+    bool AnnounceWorldReset(const std::string& by, const std::string& name, const std::string& prison,
+                            std::string& error);
+    // The .prison files next to the server's world, by name without the ending.
+    std::vector<std::string> PrisonNames() const;
+    bool FindPrison(const std::string& name, std::filesystem::path& out) const;
     bool ResetWorld(const std::string& by, std::string& error);
     // A join, a save or a simulator's final upload that a reset waits for.
     bool WorldResetBusy() const;
@@ -579,6 +585,8 @@ private:
     uint64_t worldResetAtMs_ = 0;
     std::string worldResetBy_;
     int worldResetTries_ = 0;
+    // The file the announced reset loads instead of the server's own world.
+    std::filesystem::path worldResetFile_;
     // The reset asked a simulator to save first: it runs only once more
     // checkpoints are written than this.
     bool worldResetNeedsSave_ = false;

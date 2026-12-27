@@ -57,6 +57,25 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         out.kind = OperatorCommandKind::WorldReset;
         return true;
     }
+    if (text == "world list") {
+        out.kind = OperatorCommandKind::WorldList;
+        return true;
+    }
+    if (text.rfind("world load", 0) == 0) {
+        const std::string_view name = text.size() > 11 && text[10] == ' ' ? text.substr(11) : std::string_view();
+        const bool plain = std::all_of(name.begin(), name.end(), [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' ||
+                   c == '_' || c == '-';
+        });
+        if (name.empty() || name.size() > 64 || !plain || name.front() == '.' || name.front() == ' ' ||
+            name.find("..") != std::string_view::npos) {
+            error = "world load needs the name of a prison in the worlds folder: 1-64 letters, digits, spaces, dots, _ or -";
+            return false;
+        }
+        out.kind = OperatorCommandKind::WorldLoad;
+        out.text = std::string(name);
+        return true;
+    }
     if (text == "checkpoint") {
         out.kind = OperatorCommandKind::Checkpoint;
         return true;
@@ -173,7 +192,7 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
     } else if (verb == "restart") {
         kind = OperatorCommandKind::Restart;
     } else {
-        error = "unknown command (expected status, players, world, world save PATH, world reset, checkpoint, say TEXT, start NAME, "
+        error = "unknown command (expected status, players, world, world save PATH, world reset, world list, world load NAME, checkpoint, say TEXT, start NAME, "
                 "stop NAME, restart NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, op PLAYER, deop PLAYER, aces, "
                 "add_ace, add_principal, speed N or quit)";
         return false;

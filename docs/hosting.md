@@ -94,6 +94,18 @@ If your own game joins through `install.bat`, run it again after a switch.
   checkpoint as `<checkpoint>.before-reset`; if the save fails, nothing is
   reset. To go back to the old prison, stop the server and give that file
   the checkpoint's name.
+- `world load NAME` on the console, or `/world load NAME` from an admin in
+  the game, changes the server to another prison of the worlds folder: the
+  folder your `world=` file is in. `world list` names what is there. This is
+  how you bring your own map: build the prison in the game with the plot,
+  warden and options you want, save it, copy the `.prison` file from the
+  game's saves folder (`%LOCALAPPDATA%\Introversion\Prison Architect\saves`)
+  into the worlds folder, and load it by its name. It works like `world
+  reset`: said in the chat five seconds before, the prison that was running
+  is saved and kept aside first, nobody has to leave. The server carries on
+  with the loaded prison after a restart too. `world reset` goes back to the
+  prison of `server.conf`. A prison that uses DLC content needs every player
+  to own that DLC.
 - If the simulator leaves, the other players rejoin automatically and the
   first one back simulates from the last checkpoint.
 - You can restart the server with players connected. `quit` writes a final
@@ -195,6 +207,7 @@ Players on 0.2.1 or older keep the game's own menu.
 | `speed 0`, `speed 1`, `speed 2`, `speed 3` | paused, normal, fast or fastest game speed |
 | `checkpoint` | save the live prison now |
 | `world` / `world save PATH` / `world reset` | describe the world / write it to a `.prison` file / start the prison over from the world file |
+| `world list` / `world load NAME` | the prisons in the worlds folder / change the server to one of them |
 | `start NAME`, `stop NAME`, `restart NAME` | control a resource using the code loaded at server startup. Restart the server to pick up edits |
 | `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `ban IDENTIFIER [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
 | `op PLAYER`, `deop PLAYER` | make a player an admin or take it back, kept across restarts ([server-admin.md](server-admin.md#admins-from-inside-the-game)) |

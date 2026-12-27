@@ -2130,6 +2130,68 @@ void ScenarioWorldReset() {
     RequireSequence(text, {"event=handover-rejoin session=1 actor=1", "event=session-accepted"}, "simulator");
 }
 
+// Scenario: world load. The worlds folder has a second prison. "world load"
+// with a name that is not there is refused and nothing changes; with the
+// other prison's name the simulator saves first, that save is kept aside,
+// and the simulator joins again in place on the other prison.
+void ScenarioWorldLoad() {
+    const std::filesystem::path worldDir = prisonmp::test::MakeTestDir("world-load-source");
+    const std::filesystem::path worldPath = worldDir / "home.prison";
+    const std::filesystem::path otherPath = worldDir / "Other Fort.prison";
+    {
+        std::ofstream out(worldPath, std::ios::binary | std::ios::trunc);
+        out << ServedWorldText(3000);
+        Check(out.good());
+        std::ofstream other(otherPath, std::ios::binary | std::ios::trunc);
+        other << ServedWorldText(3600);
+        Check(other.good());
+    }
+    const std::filesystem::path checkpointPath = worldDir / "saved.checkpoint";
+    const std::filesystem::path playedPath = worldDir / "played.block";
+    const prisonmp::WorldSnapshot played = WriteSimulatorBlock(playedPath, 4500);
+    ServerGuard server;
+    StartRunningServer(server, "world-load", 8, {},
+                       "sync_check_seconds=0\nworld=" + worldPath.string() +
+                           "\ncontent_mask=0x0004\ncheckpoint_seconds=0\ncheckpoint_path=" + checkpointPath.string() + "\n");
+    ExpectServerLog(server, "event=world source=file", 5000);
+
+    std::filesystem::path simOut;
+    std::vector<std::string> simArgs = SimulatorArgs(50, "simulator", "1", playedPath);
+    simArgs.insert(simArgs.end(), {"--snapshot-save-content-mask", "4", "--handover-rejoin"});
+    prisonmp::test::ChildProcess sim = StartLongConnector(server.dir, "simulator", simArgs, simOut);
+    ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 30000);
+
+    SendConsoleLine(server, "world list");
+    ExpectServerLog(server, "event=world-list prisons=Other Fort, home", 5000);
+    SendConsoleLine(server, "world load Nowhere");
+    ExpectServerLog(server, "event=console-error error=the server's worlds folder has no prison called Nowhere", 5000);
+    SendConsoleLine(server, "world load Other Fort");
+    ExpectServerLog(server, "event=world-reset result=ok by=console", 30000);
+    ExpectServerLog(server, "event=simulator-elected session=2 actor=1", 30000);
+    std::filesystem::path keptPath = checkpointPath;
+    keptPath += ".before-reset";
+    Check(ReadBytes(keptPath) == CheckpointFile(played.block));
+    SendConsoleLine(server, "quit");
+    ExpectServerLog(server, "event=server-stopped", 30000);
+    uint32_t simExit = 0;
+    Check(sim.WaitExit(15000, simExit)); // ends with the server, nonzero by design
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireSequence(log,
+                    {"event=simulator-elected session=1 actor=1",
+                     "event=world-reset result=announced by=console file=Other Fort.prison",
+                     "event=checkpoint-saved transfer=2",
+                     "event=world-reset result=ok by=console kept=",
+                     "file=Other Fort.prison",
+                     "event=session-ended session=1 actor=1 reason=17",
+                     "event=handover-begin players=1 world=file",
+                     "event=simulator-elected session=2 actor=1"},
+                    "server");
+    RequireAbsent(log, "event=reject", "server");
+    Check(prisonmp::test::CountOccurrences(log, "event=world-reset result=announced") == 1);
+}
+
 // Scenario: first player lost. Actor 1 of a server world leaves before it
 // was elected while a second player waits for it: the world is handed over
 // at once instead of keeping actor 1 for the reclaim grace, and the waiting
@@ -3003,6 +3065,7 @@ const NamedScenario kSnapshotScenarios[] = {
     {"handover-rejoins-are-free", ScenarioHandoverRejoinsAreFree},
     {"land-purchase-reloads-the-others", ScenarioLandPurchaseReloadsTheOthers},
     {"world-reset", ScenarioWorldReset},
+    {"world-load", ScenarioWorldLoad},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so
