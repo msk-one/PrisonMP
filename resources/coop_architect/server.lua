@@ -44,7 +44,7 @@ end
 
 -- What every game's panel shows.
 local function publish()
-  local players = prisonmp.getPlayers()
+  local players = prisonmp.getPlayers() or {}
   local names = {}
   for _, actor in ipairs(players) do
     names[#names + 1] = nameOf(actor) .. (isWarden(actor) and ' (warden)' or '')
@@ -84,7 +84,7 @@ end
 -- More than half of the players in the room decide either way.
 local function count()
   if not vote then return end
-  local players = prisonmp.getPlayers()
+  local players = prisonmp.getPlayers() or {}
   local yes, no = 0, 0
   for _, actor in ipairs(players) do
     if vote.yes[actor] then yes = yes + 1 elseif vote.no[actor] then no = no + 1 end
