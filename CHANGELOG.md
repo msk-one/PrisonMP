@@ -12,6 +12,7 @@ Players:
 Server owners:
 - `chat_lines_per_minute` and `chat_burst` in `server.conf` set how much one player may chat (60 a minute and 5 at once, as before). A player over the limit is now told that the line was not sent.
 - `/build` finishes a big plan in rounds of 100 jobs and goes on until nothing is left, also what the first jobs uncover, such as the lights of a room whose walls just went up. One `/build` does what took several. `/ib` is its short name.
+- `/spawn fire` works: a name typed without its capital is tried with it, and a name the game does not know is answered with how the game writes them (`Bed`, `Fire`, `Prisoner`, `Knife`).
 - `/build` calls off the concrete, bricks and steel that were ordered for what it built: what is on the order, and the stacks still on a truck. The trucks used to keep coming and held up the prisoners' bus. Objects that were ordered, such as beds, still arrive.
 - `prisonmp.finishBuilding` finishes at most 100 jobs a call when the game that runs the prison is 0.3.1 or newer. `prisonmp.cancelDeliveries` is new.
 

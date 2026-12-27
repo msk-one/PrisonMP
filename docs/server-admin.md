@@ -238,7 +238,7 @@ The sample resource `admin_tools` adds more. Turn it on with
 ```
 /money, /money AMOUNT, /money +AMOUNT, /money -AMOUNT
 /research, /research NAME, /research all
-/spawn TYPE           an object under your mouse, such as /spawn Bed
+/spawn TYPE           an object under your mouse, such as /spawn Bed; also Fire, Prisoner, Knife
 /remove               the object under your mouse, never a person
 /goto PLAYER          look where that player looks
 /lockdown on|off

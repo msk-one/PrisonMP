@@ -51,7 +51,8 @@ local function resolve(h)
 end
 Object = {
   Spawn = function(kind, x, y)
-    if kind == 'Nonsense' then return nil end
+    -- The game knows its types by their exact names.
+    if kind == 'Nonsense' or kind == 'nonsense' or kind == 'fire' then return nil end
     world.size = world.size + 1
     world.unique = world.unique + 7
     local o = {u = world.unique, kind = kind, x = x, y = y}
@@ -744,7 +745,14 @@ PRISONMP_TEST(admin_tools_spawn_and_remove_at_the_mouse) {
     Check(tools.Here(2, "mouse", at(10), at(11)) == to + "Spawned Bed at 10, 11");
     Check(tools.Here(2, "mouse", at(10), at(11)).empty());
     tools.Expect(2, "spawn Nonsense", "2 admin_tools:where mouse");
-    Check(tools.Here(2, "mouse", at(10), at(11)) == to + "The game has no object called Nonsense");
+    Check(tools.Here(2, "mouse", at(10), at(11)) ==
+          to + "The game has no object called Nonsense. Names are as the game writes them, such as Bed, Fire, "
+               "Prisoner or Knife");
+    // Typed without its capital, the name is tried with it.
+    tools.Expect(2, "spawn fire", "2 admin_tools:where mouse");
+    Check(tools.Here(2, "mouse", at(20), at(21)) == to + "Spawned Fire at 20, 21");
+    tools.Expect(2, "spawn nonsense", "2 admin_tools:where mouse");
+    Check(tools.Here(2, "mouse", at(10), at(11)).find("The game has no object called nonsense.") != std::string::npos);
     tools.Expect(2, "spawn Bed", "2 admin_tools:where mouse");
     Check(tools.Here(2, "mouse", prisonmp::ScriptNil(), prisonmp::ScriptNil()) == to + "Point at the prison with your mouse");
     // The guard is nearer than the bed, and stays.

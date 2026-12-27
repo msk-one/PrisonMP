@@ -178,12 +178,20 @@ prisonmp.registerCommand('spawn', function(source, args)
   local kind = args[1]
   if not kind or not kind:match('^[%w_]+$') or #kind > 64 then return tell(source, 'Use /spawn TYPE, such as /spawn Bed') end
   atMouse(source, function(x, y)
+    -- The game's names start with a capital: Bed, Fire, Prisoner, Knife.
+    local typed = kind
     local ok, id = prisonmp.spawnObject(kind, x, y)
+    if ok and not id and kind:match('^%l') then
+      kind = kind:sub(1, 1):upper() .. kind:sub(2)
+      ok, id = prisonmp.spawnObject(kind, x, y)
+    end
     if not ok then return refused(source, 'Spawning', id) end
-    if not id then return tell(source, 'The game has no object called ' .. kind) end
+    if not id then
+      return tell(source, 'The game has no object called ' .. typed .. '. Names are as the game writes them, such as Bed, Fire, Prisoner or Knife')
+    end
     tell(source, string.format('Spawned %s at %d, %d', kind, math.floor(x), math.floor(y)))
   end)
-end, true, 'put an object under your mouse, such as /spawn Bed')
+end, true, 'put an object, a prisoner or a fire under your mouse, such as /spawn Bed')
 
 prisonmp.registerCommand('remove', function(source)
   atMouse(source, function(x, y)
