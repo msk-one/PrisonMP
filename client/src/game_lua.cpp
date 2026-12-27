@@ -424,6 +424,15 @@ int __cdecl LuaCalmRiot(void* lua) {
     return 1;
 }
 
+// PrisonMP.StartRiot(count): how many prisoners started a riot, everyone who
+// can for 0. -1 when unavailable.
+int __cdecl LuaStartRiot(void* lua) {
+    const double count = NumberArg(lua, 1, 0);
+    g_pushNumber(lua, count >= 0 && count <= 10000 ? static_cast<double>(game_orders::StartRiot(static_cast<int32_t>(count)))
+                                                   : -1.0);
+    return 1;
+}
+
 // PrisonMP.RunClockTo(minute of the day): 1 when the clock is on its way.
 int __cdecl LuaRunClockTo(void* lua) {
     const double minute = NumberArg(lua, 1, -1);
@@ -460,6 +469,7 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"CompleteResearch", &LuaCompleteResearch},
     {"SetLockdown", &LuaSetLockdown},
     {"CalmRiot", &LuaCalmRiot},
+    {"StartRiot", &LuaStartRiot},
     {"RunClockTo", &LuaRunClockTo},
     {"ObjectsNear", &LuaObjectsNear},
     {nullptr, nullptr},
@@ -640,7 +650,7 @@ if simulator then
     PrisonMP = {Balance = g.PrisonMP.Balance, SetBalance = g.PrisonMP.SetBalance, TimeIndex = g.PrisonMP.TimeIndex,
       ObjectPosition = g.PrisonMP.ObjectPosition, ObjectIndex = g.PrisonMP.ObjectIndex,
       ResearchItem = g.PrisonMP.ResearchItem, CompleteResearch = g.PrisonMP.CompleteResearch,
-      SetLockdown = g.PrisonMP.SetLockdown, CalmRiot = g.PrisonMP.CalmRiot, RunClockTo = g.PrisonMP.RunClockTo,
+      SetLockdown = g.PrisonMP.SetLockdown, CalmRiot = g.PrisonMP.CalmRiot, StartRiot = g.PrisonMP.StartRiot, RunClockTo = g.PrisonMP.RunClockTo,
       ObjectsNear = g.PrisonMP.ObjectsNear}}
 else
   out = {

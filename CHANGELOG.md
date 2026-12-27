@@ -7,6 +7,7 @@ Players:
 
 Server owners:
 - `server_message` in `server.conf` is your message on the [server menu](docs/hosting.md#the-server-menu). Players allowed `command.checkpoint` can save the prison from it. Resources set the name and message with `prisonmp.setMenuName` and `prisonmp.setMenuMessage`.
+- `/riot` in the admin tools sample starts a riot with every prisoner who is free to join, `/riot 30` with that many, and `/calm` ends it. Resources get it as `prisonmp.startRiot(count)`.
 
 ## 0.2.2
 

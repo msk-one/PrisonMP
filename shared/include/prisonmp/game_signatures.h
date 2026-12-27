@@ -178,6 +178,9 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     {"LockdownToggle", 0x7C77E0u, "40 56 48 83 EC 20 48 8B 05 ? ? ? ? 48 8B F1 48 8B 88 78 0F 00 00 48 8B 01 FF 50 38 84 C0 0F 84 ? ? ? ? 80 BE 12 46 00 00 00 74 14 48 8B CE C6 86 12 46 00 00 00 48 83 C4 20 5E E9 ? ? ? ? C6 86 12 46 00 00 01 4C 8B 0D ? ? ? ?"},
     {"PrisonerCalmDown", 0x6AED00u, "48 89 5C 24 10 57 48 83 EC 30 83 B9 2C 0A 00 00 00 48 8B D9 74 0A C7 81 2C 0A 00 00 00 00 00 00 48 C7 81 24 0A 00 00 FF FF FF FF 83 B9 F8 02 00 00 00 74 3B 48 8B 05 ? ? ? ?"},
     {"IsStaffType", 0x7DD8E0u, "44 8B 0D ? ? ? ? 85 C9 78 1B 41 3B C9 7D 16 4C 8B 05 ? ? ? ? 48 63 C1 48 69 C0 98 01 00 00"},
+    // PrisonerStaysOut (prisoner): true for a prisoner the game keeps out of
+    // a forced riot.
+    {"PrisonerStaysOut", 0x6B0100u, "40 55 48 83 EC 20 48 8B 91 38 0D 00 00 48 8B E9 0F B6 C2 C0 E8 05 A8 01 74 08 B0 01 48 83 C4 20 5D C3 0F B6 C2 C0 E8 07 A8 01 75 EE"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,
     // Directory constructor at +0x3E, string free at +0xAC, the world save
