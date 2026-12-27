@@ -31,6 +31,7 @@ struct WorldOptions {
     std::optional<bool> fogOfWar;
     std::optional<bool> weather;
     std::optional<bool> unlimitedFunds;
+    std::optional<bool> cheats;
 };
 
 struct ServerConfig {

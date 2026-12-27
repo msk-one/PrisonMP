@@ -163,6 +163,7 @@ bool SetWorldOptions(Directory& root, const WorldOptions& options) {
         {"StaffNeeds", options.staffNeeds},         {"EscapePlans", options.escapePlans},
         {"EnabledEvents", options.events},          {"EnabledIntake", options.continuousIntake},
         {"EnabledVisibility", options.fogOfWar},    {"UnlimitedFunds", options.unlimitedFunds},
+        {"CheatsEnabled", options.cheats},
     };
     for (const auto& [name, on] : switches) {
         if (on) {
@@ -256,6 +257,7 @@ std::string DescribeWorldOptions(const Directory& root) {
         {"continuous-intake", "EnabledIntake"},
         {"fog-of-war", "EnabledVisibility"},
         {"weather", "WeatherMode"},      {"unlimited-funds", "UnlimitedFunds"},
+        {"cheats", "CheatsEnabled"},
     };
     std::string out;
     for (const auto& [name, key] : options) {
