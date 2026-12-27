@@ -88,8 +88,8 @@ If your own game joins through `install.bat`, run it again after a switch.
 - `world save PATH` on the console writes the current world as a normal
   `.prison` file you can open in single player.
 - `world reset` on the console, or `/world reset` from an admin in the game,
-  starts the prison over from the world file. Nobody has to leave: every
-  game loads the fresh prison in place. The prison as it was stays next to
+  starts the prison over from the world file. The chat says so five seconds
+  before. Nobody has to leave: every game loads the fresh prison in place. The prison as it was stays next to
   the checkpoint as `<checkpoint>.before-reset`; to go back to it, stop the
   server and give that file the checkpoint's name.
 - If the simulator leaves, the other players rejoin automatically and the

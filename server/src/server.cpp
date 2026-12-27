@@ -111,6 +111,10 @@ constexpr uint16_t kIncorrectPasswordRpcId = 7;
 // GameSpeedChange (RPC<int>): speed and pause, applied when it returns.
 constexpr uint16_t kGameSpeedChangeRpcId = 96;
 constexpr uint16_t kLandPurchasedRpcId = 10;
+// A world reset is said in the chat this long before it happens, and waits
+// this many seconds more for a join or a save that is in its way.
+constexpr uint64_t kWorldResetDelayMs = 5000;
+constexpr int kWorldResetTries = 30;
 
 // Strict unsigned decimal parse: digits only, complete consumption.
 template <typename T>
@@ -679,6 +683,19 @@ int Server::Run() {
         }
         if (checkpointWanted_ && !hasTransfer_ && pendingJoiners_.empty() && awaitingReadyTransfer_ == 0) {
             RequestCheckpoint("retry");
+        }
+        if (worldResetAtMs_ != 0 && now >= worldResetAtMs_) {
+            const bool busy = hasTransfer_ || !pendingJoiners_.empty() || awaitingReadyTransfer_ != 0;
+            if (busy && ++worldResetTries_ < kWorldResetTries) {
+                worldResetAtMs_ = now + 1000;
+            } else {
+                worldResetAtMs_ = 0;
+                worldResetTries_ = 0;
+                std::string error;
+                if (!ResetWorld(worldResetBy_, error)) {
+                    SendChat(0, "The prison did not start over: " + error + ".");
+                }
+            }
         }
         PollOperatorConsole();
         adminWeb_.Poll(now);
@@ -3894,9 +3911,7 @@ void Server::RunConsoleLine(const std::string& rawLine) {
         SaveWorld(command.text);
         return;
     case OperatorCommandKind::WorldReset:
-        if (ResetWorld("console", error)) {
-            SendChat(0, "The prison starts over.");
-        } else {
+        if (!AnnounceWorldReset("console", "", error)) {
             Logf("event=console-error error=%s", error.c_str());
         }
         return;
@@ -3964,6 +3979,28 @@ void Server::SaveWorld(const std::string& path) {
         return;
     }
     Logf("event=world-save path=%s result=ok skipped-data=%zu", path.c_str(), skipped);
+}
+
+// Players read it in the chat before their prison is gone: the reset itself
+// runs kWorldResetDelayMs later, and waits for a join or a save to end.
+bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, std::string& error) {
+    error.clear();
+    if (!world_.Loaded() || command_.config.worldPath.empty()) {
+        error = "the server has no world file to start over from";
+    } else if (worldResetAtMs_ != 0) {
+        error = "the prison is about to start over already";
+    }
+    if (!error.empty()) {
+        Logf("event=world-reset result=skipped by=%s reason=%s", by.c_str(), error.c_str());
+        return false;
+    }
+    worldResetAtMs_ = CurrentTimeMs() + kWorldResetDelayMs;
+    worldResetBy_ = by;
+    worldResetTries_ = 0;
+    Logf("event=world-reset result=announced by=%s", by.c_str());
+    SendChat(0, "The prison starts over in " + std::to_string(kWorldResetDelayMs / 1000) + " seconds" +
+                    (name.empty() ? std::string() : ", asked by " + name) + ". The server keeps the old one.");
+    return true;
 }
 
 // The prison starts over from the world file. The live prison stays next to
@@ -4794,10 +4831,7 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
             done = "Checkpoint requested.";
             break;
         case OperatorCommandKind::WorldReset:
-            ok = ResetWorld(by, error);
-            if (ok) {
-                SendChat(0, "The prison starts over" + (name.empty() ? std::string() : " by " + name) + ". The server keeps the old one.");
-            }
+            ok = AnnounceWorldReset(by, name, error);
             break;
         case OperatorCommandKind::Start:
             ok = resources_.Start(command.resource, error);

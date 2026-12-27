@@ -441,6 +441,8 @@ private:
     void LogStatus();
     void LogWorld();
     void SaveWorld(const std::string& path);
+    // "world reset": said in the chat first, done a few seconds later.
+    bool AnnounceWorldReset(const std::string& by, const std::string& name, std::string& error);
     bool ResetWorld(const std::string& by, std::string& error);
     // Starts running client entries on a session that just became Ready,
     // then dispatches player_ready to every running server resource.
@@ -561,6 +563,11 @@ private:
     uint64_t nextCheckpointMs_ = 0;
     // A checkpoint asked for while another transfer ran; retried when idle.
     bool checkpointWanted_ = false;
+    // An announced world reset: when it is due, who asked, and how often it
+    // found a join or a save in its way.
+    uint64_t worldResetAtMs_ = 0;
+    std::string worldResetBy_;
+    int worldResetTries_ = 0;
     uint64_t checkpointsSaved_ = 0;
 };
 
