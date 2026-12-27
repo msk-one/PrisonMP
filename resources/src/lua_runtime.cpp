@@ -3,6 +3,7 @@
 #include "prisonmp/access_control.h"
 #include "prisonmp/chat.h"
 #include "prisonmp/protocol.h"
+#include "prisonmp/server_menu.h"
 #include "prisonmp/simulator_eval.h"
 
 extern "C" {
@@ -1169,6 +1170,21 @@ int ApiCalmRiot(lua_State* lua) {
     return SendNative(lua, *state, 1, kDecodeNone, "calmRiot");
 }
 
+int ApiStartRiot(lua_State* lua) {
+    State* state = StateOf(lua);
+    const lua_Integer count = luaL_checkinteger(lua, 1);
+    if (count < 0 || count > 10000) {
+        return luaL_error(lua, "startRiot: count must be 0 to 10000");
+    }
+    if (!FormatOrder(*state,
+                     "local started = order('StartRiot')(%d) "
+                     "if started < 0 then error('the simulating game cannot start a riot', 0) end return started",
+                     static_cast<int>(count))) {
+        return luaL_error(lua, "startRiot: out of memory");
+    }
+    return SendNative(lua, *state, 2, kDecodeNone, "startRiot");
+}
+
 int ApiFindObjectsAt(lua_State* lua) {
     State* state = StateOf(lua);
     const double x = CheckCoordinate(lua, 1, "findObjectsAt");
@@ -1365,6 +1381,9 @@ int SetStateAt(lua_State* lua, uint16_t bag, int keyIndex) {
     const char* key = luaL_checklstring(lua, keyIndex, &size);
     if (!ValidStateKey(key, size) || !SetPendingName(*state, key, size)) {
         return luaL_error(lua, "state keys are 1 to %d printable bytes", static_cast<int>(kMaxStateKeyBytes));
+    }
+    if (IsServerStateKey(std::string_view(key, size))) {
+        return luaL_error(lua, "state keys starting with prisonmp: belong to the server");
     }
     if (const char* error = ReadLuaSingle(lua, keyIndex + 1, state->pendingValue)) {
         return luaL_error(lua, "state value: %s", error);
@@ -1611,6 +1630,34 @@ int ApiKickPlayer(lua_State* lua) {
 
 int ApiBanPlayer(lua_State* lua) {
     return RemovePlayerApi(lua, "banPlayer");
+}
+
+int SetMenuText(lua_State* lua, const char* kind, bool (*valid)(std::string_view), int maxBytes) {
+    State* state = StateOf(lua);
+    if (!lua_isnoneornil(lua, 1)) {
+        size_t size = 0;
+        const char* text = luaL_checklstring(lua, 1, &size);
+        if (!valid(std::string_view(text, size))) {
+            return luaL_error(lua, "%s: up to %d bytes of plain UTF-8 text, or nil for the one in server.conf", kind,
+                              maxBytes);
+        }
+    }
+    lua_settop(lua, 1);
+    if (const char* error = ReadLuaSingle(lua, 1, state->pendingValue)) {
+        return luaL_error(lua, "%s: %s", kind, error);
+    }
+    if (!CountSend(*state)) {
+        return luaL_error(lua, "%s: too many changes in one invocation", kind);
+    }
+    return FinishControl(lua, *state, kind);
+}
+
+int ApiSetMenuName(lua_State* lua) {
+    return SetMenuText(lua, "setMenuName", ValidMenuName, static_cast<int>(kMaxMenuNameBytes));
+}
+
+int ApiSetMenuMessage(lua_State* lua) {
+    return SetMenuText(lua, "setMenuMessage", ValidMenuMessage, static_cast<int>(kMaxMenuMessageBytes));
 }
 
 bool SetPair(State& state, const char* firstKey, ScriptValue first, const char* secondKey, ScriptValue second) noexcept {
@@ -2332,6 +2379,8 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.isAllowed", ApiIsAllowed},
     {"prisonmp.kickPlayer", ApiKickPlayer},
     {"prisonmp.banPlayer", ApiBanPlayer},
+    {"prisonmp.setMenuName", ApiSetMenuName},
+    {"prisonmp.setMenuMessage", ApiSetMenuMessage},
     {"prisonmp.getLocalActor", ApiGetLocalActor},
     {"prisonmp.gameEval", ApiGameEval},
     {"prisonmp.simulatorEval", ApiSimulatorEval},
@@ -2370,6 +2419,7 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.setTimeOfDay", ApiSetTimeOfDay},
     {"prisonmp.setLockdown", ApiSetLockdown},
     {"prisonmp.calmRiot", ApiCalmRiot},
+    {"prisonmp.startRiot", ApiStartRiot},
     {"prisonmp.getCamera", ApiGetCamera},
     {"prisonmp.getCursor", ApiGetCursor},
     {"prisonmp.setCamera", ApiSetCamera},

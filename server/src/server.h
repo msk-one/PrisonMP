@@ -26,6 +26,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace prisonmp {
@@ -435,6 +436,14 @@ private:
     // console. Fills done for whoever typed it and tells the player.
     bool SetOp(const std::string& target, bool grant, uint16_t byActor, const std::string& byName, std::string& done,
                std::string& error);
+    // What the server menu shows, as state bag keys (server_menu.h).
+    std::map<std::pair<uint16_t, std::string>, ScriptValue> MenuState() const;
+    // Sends what changed since the last call to every ready game. Called
+    // after anything the menu shows changed.
+    void RefreshMenu();
+    void SendMenuTo(ClientState& client);
+    // A resource's name or message for the menu, nil to give it back.
+    bool SetMenuText(const std::string& resource, bool message, const ScriptValue& text);
     void StartAdminWeb();
     HttpResponse AdminRequest(const HttpRequest& request);
     std::string AdminStateJson() const;
@@ -569,6 +578,17 @@ private:
     std::string worldResetBy_;
     int worldResetTries_ = 0;
     uint64_t checkpointsSaved_ = 0;
+    // When the prison was last saved, on CurrentTimeMs' clock; a checkpoint
+    // from before this start can lie before its zero.
+    std::optional<int64_t> savedAtMs_;
+    struct MenuText {
+        std::string resource;
+        std::string text;
+    };
+    // What resources set, in place of server.conf's.
+    MenuText menuName_;
+    MenuText menuMessage_;
+    std::map<std::pair<uint16_t, std::string>, ScriptValue> menuSent_;
 };
 
 } // namespace prisonmp

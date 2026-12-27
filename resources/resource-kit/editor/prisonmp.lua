@@ -161,6 +161,16 @@ function prisonmp.kickPlayer(actor, reason) end
 ---@return boolean
 function prisonmp.banPlayer(actor, reason) end
 
+---Server. Set the name on the server menu. nil brings back the one from server.conf.
+---@param name string?
+---@return boolean
+function prisonmp.setMenuName(name) end
+
+---Server. Set the owner's message on the server menu. nil brings back the one from server.conf.
+---@param message string?
+---@return boolean
+function prisonmp.setMenuMessage(message) end
+
 ---Server. Read source, sha256, bytes, directories, contentMask or checkpoints.
 ---@param key string
 ---@return string|integer|nil
@@ -361,6 +371,12 @@ function prisonmp.setLockdown(on, answer) end
 ---@param answer? PrisonAnswer
 ---@return boolean, ...
 function prisonmp.calmRiot(answer) end
+
+---Server. Make prisoners start a riot at once: this many, or everyone for 0. Gets how many did. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param count integer
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.startRiot(count, answer) end
 
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string

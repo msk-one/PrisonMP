@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+Players:
+- Escape opens the server menu while you are in a server's prison: the server's name and message, who is online and who is an admin, and when the prison was last saved. Disconnect has its own page, with loading or creating a prison of your own. It does not pause the prison. The game's own menu is back as soon as you play a prison of your own.
+
 Server owners:
-- `world reset` on the console, and `/world reset` for admins in the game, starts the prison over from the server's world file without anyone leaving. The prison as it was is kept on the server next to the checkpoint.
+- `server_message` in `server.conf` is your message on the [server menu](docs/hosting.md#the-server-menu). Players allowed `command.checkpoint` can save the prison from it. Resources set the name and message with `prisonmp.setMenuName` and `prisonmp.setMenuMessage`.
+- `/riot` in the admin tools sample starts a riot with every prisoner who is free to join, `/riot 30` with that many, and `/calm` ends it. Resources get it as `prisonmp.startRiot(count)`.
+- `cheats=1` in `server.conf` turns the game's own cheats on for the prison, as the Cheats switch does when the game creates one: every player gets the Spawn menu and everything unlocked. What one player spawns, the others see at once.
+- `world reset` on the console, and `/world reset` for admins in the game, starts the prison over from the server's world file without anyone leaving. The chat says so five seconds before, and the prison as it was is kept on the server next to the checkpoint.
 
 ## 0.2.2
 

@@ -70,7 +70,7 @@ unit test, so a function missing here fails the build's tests. Start with
 
 | Function | Notes |
 |---|---|
-| `prisonmp.setGlobalState(key, value)`, `prisonmp.getGlobalState(key)` | bag 0, synced to every game; nil deletes; keys up to 63 bytes, 256 per bag |
+| `prisonmp.setGlobalState(key, value)`, `prisonmp.getGlobalState(key)` | bag 0, synced to every game; nil deletes; keys up to 63 bytes, 256 per bag; keys starting with `prisonmp:` belong to the server |
 | `prisonmp.setPlayerState(actor, key, value)`, `prisonmp.getPlayerState(actor, key)` | one ready player's bag, cleared when they leave |
 | `prisonmp.setObjectState(object, key, value)`, `prisonmp.getObjectState(object, key)` | per object id, also `Entity(id).state.key`; 4096 objects, 32 keys each |
 
@@ -96,6 +96,19 @@ unit test, so a function missing here fails the build's tests. Start with
 | `prisonmp.banPlayer(actor, reason)` | ban every identifier of a player, then remove them; needs `players.admin` |
 
 Rules live in server.conf; see [server-admin.md](server-admin.md).
+
+### The server menu
+
+The page Escape opens in the game ([hosting.md](hosting.md#the-server-menu)).
+
+| Function | Notes |
+|---|---|
+| `prisonmp.setMenuName(name)` | the name on it, up to 63 bytes on one line. The server list keeps `server_name` |
+| `prisonmp.setMenuMessage(message)` | the owner's message, up to 300 bytes on up to 6 lines |
+
+`nil` brings back the text from server.conf, and so does stopping the
+resource that set it. When two resources set the same one, the last call
+counts. Both are plain text; control characters are an error.
 
 ### Timers, threads and commands
 
@@ -137,6 +150,7 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.setTimeOfDay(hour, minute, answer)` | runs the clock ahead to the next time it shows this, over a few seconds |
 | `prisonmp.setLockdown(on, answer)` | starts a lockdown in every sector, or ends it |
 | `prisonmp.calmRiot(answer)` | every rioting prisoner gives up; how many did |
+| `prisonmp.startRiot(count, answer)` | that many prisoners start a riot at once, everyone for `0`; how many did |
 
 Research names are the game's own, such as `Cctv` or `GuardTowers`, exactly
 as `getResearch` spells them; any other answers
@@ -149,6 +163,10 @@ game has no way back.
 The clock only runs forward, and the game does the work of every hour it
 passes. In a paused game `setTimeOfDay` answers `false, "the game is paused"`.
 `calmRiot` also cools the prison down, so nobody joins in again at once.
+`startRiot` picks prisoners all over the prison and leaves out those the
+game itself keeps out of a riot, so it can start fewer than you asked for.
+From there it is a riot like any other: guards put it down, others may join
+if the prison is hot, and `calmRiot` ends it at once.
 Whatever caused the riot is still there, and it can start again.
 
 The simulating game does the work, so it must be a PrisonMP release that

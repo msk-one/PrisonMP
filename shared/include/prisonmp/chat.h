@@ -15,6 +15,10 @@ namespace prisonmp {
 constexpr size_t kMaxChatBytes = 200;
 constexpr size_t kMaxPlayerNameBytes = 32;
 
+// A character that could reorder, hide or fake a line: control characters,
+// bidirectional overrides and the rest of the list below.
+bool RefusedInText(uint32_t codePoint);
+
 // 1 to kMaxChatBytes bytes of well-formed UTF-8 that is not only spaces and
 // holds no control characters (C0, DEL, C1), bidirectional overrides or
 // isolates, or line and paragraph separators.
