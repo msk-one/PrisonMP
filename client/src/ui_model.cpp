@@ -210,6 +210,12 @@ void UiModel::RemoveResource(const std::string& resource) {
     }
 }
 
+void UiModel::SetOwnPanel(UiPanel panel) {
+    auto key = std::make_pair(panel.resource, panel.id);
+    panels_[std::move(key)] = std::move(panel);
+    ++revision_;
+}
+
 bool UiModel::Notify(const std::string& resource, const std::string& text, int32_t seconds, uint64_t nowMs,
                      std::string& error) {
     ScriptValue value = ScriptString(text);
@@ -251,7 +257,8 @@ std::vector<UiNotice> UiModel::Notices(uint64_t nowMs) const {
 }
 
 UiLayout LayoutUi(std::vector<UiPanel> panels, std::vector<UiNotice> notices, int32_t clientWidth,
-                  int32_t clientHeight, int32_t fontHeight, const std::function<int32_t(const std::string&)>& textWidth) {
+                  int32_t clientHeight, int32_t fontHeight, const std::function<int32_t(const std::string&)>& textWidth,
+                  const std::function<int32_t(const std::string&)>& titleWidth) {
     UiLayout layout;
     layout.fontHeight = fontHeight;
     const int32_t padding = (std::max)(fontHeight / 2, 2);
@@ -266,7 +273,7 @@ UiLayout LayoutUi(std::vector<UiPanel> panels, std::vector<UiNotice> notices, in
         if (panel.width > 0) {
             inner = panel.width - 2 * padding;
         } else {
-            inner = textWidth(panel.title);
+            inner = titleWidth ? titleWidth(panel.title) : textWidth(panel.title);
             for (const std::string& line : panel.lines) {
                 inner = (std::max)(inner, textWidth(line));
             }

@@ -111,6 +111,9 @@ public:
     // the resource has too many panels.
     bool SetPanel(const std::string& resource, const std::string& id, const ScriptValue& spec, std::string& error);
     bool RemovePanel(const std::string& resource, const std::string& id);
+    // A panel of the proxy itself, under the reserved resource "prisonmp".
+    // Unlike SetPanel it takes a built panel and checks nothing.
+    void SetOwnPanel(UiPanel panel);
     void RemoveResource(const std::string& resource);
     bool Notify(const std::string& resource, const std::string& text, int32_t seconds, uint64_t nowMs,
                 std::string& error);
@@ -126,9 +129,11 @@ private:
 };
 
 // Lays panels out in client pixels for a font height; textWidth measures one
-// line of UTF-8 text in that font.
+// line of UTF-8 text in that font, titleWidth one title where titles are drawn
+// in another.
 UiLayout LayoutUi(std::vector<UiPanel> panels, std::vector<UiNotice> notices, int32_t clientWidth,
-                  int32_t clientHeight, int32_t fontHeight, const std::function<int32_t(const std::string&)>& textWidth);
+                  int32_t clientHeight, int32_t fontHeight, const std::function<int32_t(const std::string&)>& textWidth,
+                  const std::function<int32_t(const std::string&)>& titleWidth = {});
 // The topmost panel (and button) under a client point.
 bool HitTestUi(const UiLayout& layout, int32_t x, int32_t y, UiHit& hit);
 

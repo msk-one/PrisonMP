@@ -114,6 +114,7 @@ add_library(prisonmp_game_session STATIC
     client/src/game_resources.cpp
     client/src/chat_model.cpp
     client/src/ui_model.cpp
+    client/src/connection_notice.cpp
     client/src/speed_strip.cpp
     client/src/lab_control_file.cpp
 )
@@ -212,6 +213,7 @@ if(BUILD_TESTING)
         tests/test_speed_strip.cpp
         tests/test_lab_control_file.cpp
         tests/test_launcher_core.cpp
+        tests/test_connection_notice.cpp
         tests/test_game_session.cpp
         tests/test_game_interface.cpp
         tests/test_game_snapshot.cpp

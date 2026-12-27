@@ -572,6 +572,10 @@ bool RefusesVersion(DisconnectReason reason, bool helloAccepted) {
                               reason == DisconnectReason::BuildMismatch || reason == DisconnectReason::Malformed);
 }
 
+bool RefusesForGood(DisconnectReason reason, bool helloAccepted) {
+    return RefusesVersion(reason, helloAccepted) || (!helloAccepted && reason == DisconnectReason::Banned);
+}
+
 RefusalStep NextRefusalStep(SessionPhase phase, bool rejoining, bool joinReady) {
     if (phase == SessionPhase::AwaitingAccepted || rejoining) {
         return RefusalStep::Reject;
@@ -662,14 +666,24 @@ GameSessionAdapter::Action GameSessionAdapter::EnterAwaitingLocked(StockRole rol
     joinerWorldLoaded_ = false;
     autoReconnectAttempts_ = 0;
     autoReconnectDueArmed_ = false;
+    stopped_ = false;
     return Action{};
 }
 
 GameSessionAdapter::Action GameSessionAdapter::FailLocked(DisconnectReason reason, bool keepToken) {
+    // A game that is in the server's prison keeps it and waits for the player:
+    // the stock failure popup says "failed to join" and leaves a dead world
+    // behind. Another version also gets the popup, which says where to update,
+    // and cannot rejoin.
+    const bool inPrison = role_ == StockRole::Client && inRoom_ && !runtime_.ReconnectTestEnabled();
+    const bool otherVersion =
+        reason == DisconnectReason::ProtocolMismatch || reason == DisconnectReason::BuildMismatch;
+    const bool keepsPrison = inPrison && !otherVersion;
     Action action;
-    action.deliverFailure = true;
+    action.deliverFailure = !keepsPrison;
     action.failureReason = reason;
-    action.reset = true;
+    action.reset = !keepsPrison;
+    action.releaseAuthority = keepsPrison;
     action.clearIdentity = true;
     // The test-only reconnect runs exactly once: after reconnectUsed_ no
     // failure path (including server-driven SessionEnded) may keep the token
@@ -682,7 +696,9 @@ GameSessionAdapter::Action GameSessionAdapter::FailLocked(DisconnectReason reaso
     requestDue_ = false;
     hostReadyDue_ = false;
     awaitingDeadlineArmed_ = false;
-    inRoom_ = false;
+    inRoom_ = keepsPrison;
+    stopped_ = inPrison;
+    stoppedReason_ = reason;
     ClearRejoinLocked();
     return action;
 }
@@ -894,6 +910,7 @@ void GameSessionAdapter::OnJoinerWorldLoaded() {
     joinerWorldLoaded_ = true;
     autoReconnectAttempts_ = 0;
     inRoom_ = true;
+    stopped_ = false;
     ClearRejoinLocked();
 }
 
@@ -937,6 +954,7 @@ bool GameSessionAdapter::OnUserLeave(StockLeaveSource source) {
         autoReconnectAttempts_ = 0;
         autoReconnectDueArmed_ = false;
         inRoom_ = false;
+        stopped_ = false;
         ClearRejoinLocked();
     }
     // Normal abandonment releases the identity, including the reconnect token.
@@ -1101,6 +1119,37 @@ bool GameSessionAdapter::PollRejoin(uint64_t nowMs) {
 bool GameSessionAdapter::Rejoining() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return rejoining_;
+}
+
+ConnectionStatus GameSessionAdapter::Status() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    ConnectionStatus status;
+    if (stopped_) {
+        status.state = ConnectionState::Stopped;
+        status.reason = stoppedReason_;
+        status.canRejoin = inRoom_ && stoppedReason_ != DisconnectReason::Banned;
+    } else if (rejoining_) {
+        status.state = ConnectionState::Reconnecting;
+        status.reason = rejoinReason_;
+    } else if (inRoom_ && !runtime_.ReconnectTestEnabled() &&
+               (reconnectPending_ ||
+                (phase_ == SessionPhase::AwaitingAccepted && runtime_.Identity().reconnectToken != 0))) {
+        status.state = ConnectionState::Reconnecting;
+        status.reason = DisconnectReason::Timeout;
+    }
+    return status;
+}
+
+bool GameSessionAdapter::RequestRejoin() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!stopped_ || !inRoom_ || phase_ != SessionPhase::Idle || stoppedReason_ == DisconnectReason::Banned) {
+        return false;
+    }
+    stopped_ = false;
+    rejoining_ = true;
+    rejoinPending_ = true;
+    rejoinReason_ = stoppedReason_;
+    return true;
 }
 
 bool GameSessionAdapter::WantsIdleTransport() const {

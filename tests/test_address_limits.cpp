@@ -96,7 +96,7 @@ PRISONMP_TEST(address_limits_zero_turns_a_limit_off) {
 // Eight games behind one address lose the server at the same moment and come
 // back on the client's own schedule, the worst case: every reclaim attempt
 // reaches the server and fails, then every rejoin is refused (the room is
-// still reserved) for the whole five minutes. None of it may trip a limit.
+// still reserved) for the whole rejoin window. None of it may trip a limit.
 PRISONMP_TEST(address_limits_leave_a_full_room_rejoining_alone) {
     std::vector<uint64_t> attempts;
     uint64_t at = 0;
