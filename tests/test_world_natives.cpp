@@ -630,7 +630,10 @@ PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
     AdminTools tools("{size = 0, unique = 1, slots = {}, money = 25000.4}");
     const std::string to = "2 admin_tools:notice ";
     tools.Expect(2, "money", to + "Balance: $25000");
+    // Reading tells nobody else. A change tells the other player who made it.
+    Check(tools.sent.size() == 1);
     tools.Expect(2, "money 5000", to + "Balance: $5000 (was $25000)");
+    Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo set the balance to $5000 (was $25000)");
     tools.Expect(2, "money +250", to + "Balance: $5250 (was $5000)");
     tools.Expect(2, "money -6000", to + "Balance: $-750 (was $5250)");
     tools.Expect(2, "money 999999999999", to + "Balance: $100000000 (was $-750)");
@@ -720,10 +723,13 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
 
     tools.Expect(2, "lockdown", to + "Use /lockdown on or /lockdown off");
     tools.Expect(2, "lockdown on", to + "Lockdown: every door is locked");
+    Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo started a lockdown");
     tools.Expect(2, "lockdown off", to + "The lockdown is over");
     tools.Expect(2, "calm", to + "12 prisoners gave up. They may riot again if the cause is still there");
     tools.Expect(2, "calm", to + "Nobody is rioting");
+    Check(tools.sent.size() == 1);
     tools.Expect(2, "riot", to + "40 prisoners riot. /calm ends it");
+    Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo started a riot of 40 prisoners");
     tools.Expect(2, "riot 5", to + "5 prisoners riot. /calm ends it");
     tools.Expect(2, "riot 1", to + "1 prisoner riots. /calm ends it");
     for (const char* bad : {"riot 0", "riot -3", "riot 10001", "riot soon", "riot 1.5"}) {
@@ -732,7 +738,9 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     tools.Expect(2, "calm", to + "46 prisoners gave up. They may riot again if the cause is still there");
     AdminTools site("{size = 0, unique = 1, slots = {}, waiting = 37}");
     site.Expect(2, "build", to + "37 building jobs finished");
+    Check(site.sent.size() == 2 && site.sent[0] == "1 admin_tools:notice Bo finished everything that waited to be built");
     site.Expect(2, "build", to + "Nothing waits to be built");
+    Check(site.sent.size() == 1);
     AdminTools locked("{size = 0, unique = 1, slots = {}, free = 0}");
     locked.Expect(2, "riot", to + "Nobody is free to start a riot");
     tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");
