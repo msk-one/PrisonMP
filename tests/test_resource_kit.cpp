@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -435,8 +436,7 @@ PRISONMP_TEST(starter_game_modes_run_on_both_sides) {
         manager.StartAll();
         if (manager.State(name) != ResourceRunState::Running) {
             for (const std::string& line : logs.lines) {
-                std::cout << name << ": " << line << '
-';
+                std::cout << name << ": " << line << '\n';
             }
         }
         Check(manager.State(name) == ResourceRunState::Running);
