@@ -155,6 +155,7 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.removeObjects(answer)` | up to 300 objects that are not a person, an animal, a vehicle or a tree are removed; how many, and `true` when there are more |
 | `prisonmp.clearGround(x0, y0, x1, y1, answer)` | the built cells of a box of up to 900 cells become dirt under the open sky, while ground, water and roads stay; how many changed |
 | `prisonmp.getWorldSize(answer)` | the prison's width and height in cells |
+| `prisonmp.reloadPlayers()` | every player other than the one whose game runs the prison loads the prison again in place, as after a land purchase; `false` without such a game. Needs `world.edit` |
 | `prisonmp.finishBuilding(answer)` | everything that waits to be built, installed or dismantled is done at once; how many jobs |
 
 Research names are the game's own, such as `Cctv` or `GuardTowers`, exactly
@@ -171,6 +172,9 @@ passes. In a paused game `setTimeOfDay` answers `false, "the game is paused"`.
 simulating game reports every object that goes, and a game that sends too
 much at once is turned away by the server. With `true` as the second answer,
 `prisonmp.wait(500)` and call again, as the admin tools sample does.
+The game passes a changed cell on to the other players, but not thousands of
+them in a few seconds: after clearing a whole prison with `clearGround`, call
+`reloadPlayers`, or the other players keep seeing the old walls.
 `calmRiot` also cools the prison down, so nobody joins in again at once.
 `startRiot` picks prisoners all over the prison and leaves out those the
 game itself keeps out of a riot, so it can start fewer than you asked for.

@@ -587,6 +587,10 @@ struct AdminTools {
             evals.emplace_back(source, event);
             return true;
         };
+        actions.reloadPlayers = [this](const std::string&) {
+            ++reloads;
+            return true;
+        };
         manager->Attach(actions);
         manager->StartAll();
         Check(manager->State("admin_tools") == prisonmp::ResourceRunState::Running);
@@ -641,6 +645,7 @@ struct AdminTools {
     std::vector<std::string> sent;
     std::vector<std::pair<std::string, std::string>> evals;
     size_t answered = 0;
+    int reloads = 0;
     std::unique_ptr<prisonmp::ResourceManager> manager;
 };
 
@@ -800,7 +805,10 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     tools.Expect(2, "cleanup prisoners", to + "There are no prisoners");
     tools.Expect(2, "cleanup buildings", to + "Removed 2 objects and cleared 2 cells");
     Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed everything that was built");
+    // The other players loaded the cleared prison again, once.
+    Check(tools.reloads == 1);
     tools.Expect(2, "cleanup buildings", to + "Nothing is built here");
+    Check(tools.reloads == 1);
     // The guard, the dog, the truck and the tree are still there, and the road is a road.
     const std::vector<ScriptValue> left = tools.game.Run(
         "local w, kinds = FakeWorld(), {} for i = 1, w.size do if w.slots[i] then kinds[#kinds + 1] = w.slots[i].kind end end "

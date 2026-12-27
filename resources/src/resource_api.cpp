@@ -69,6 +69,7 @@ const std::vector<ResourceFunctionSpec>& ResourceFunctionRegistry() {
         {"prisonmp.removeObjects", ResourceSide::Server, "answer?", "world.edit"},
         {"prisonmp.clearGround", ResourceSide::Server, "x0: integer, y0: integer, x1: integer, y1: integer, answer?", "world.edit"},
         {"prisonmp.getWorldSize", ResourceSide::Server, "answer?", "world.edit"},
+        {"prisonmp.reloadPlayers", ResourceSide::Server, "", "world.edit"},
         {"prisonmp.export", ResourceSide::Server, "name: string, fn: function", ""},
         {"prisonmp.callExport", ResourceSide::Server, "resource: string, name: string, ...: value", ""},
         {"prisonmp.setKvp", ResourceSide::Server, "key: string, value: value", ""},

@@ -297,6 +297,8 @@ local function cleanupBuildings(source)
     end
   end
   if objects + cells == 0 then return tell(source, 'Nothing is built here') end
+  -- The game does not pass that many changed cells on: the others load the prison again.
+  prisonmp.reloadPlayers()
   announce(source, 'removed everything that was built')
   tell(source, 'Removed ' .. objects .. ' objects and cleared ' .. cells .. ' cells')
 end

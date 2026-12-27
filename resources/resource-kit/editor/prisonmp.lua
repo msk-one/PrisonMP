@@ -407,6 +407,10 @@ function prisonmp.clearGround(x0, y0, x1, y1, answer) end
 ---@return boolean, ...
 function prisonmp.getWorldSize(answer) end
 
+---Server. Make every player other than the one whose game runs the prison load the prison again in place, after a change too big to pass on piece by piece. False without such a game. Needs world.edit.
+---@return boolean
+function prisonmp.reloadPlayers() end
+
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string
 ---@param fn function

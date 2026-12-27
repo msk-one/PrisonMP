@@ -1878,6 +1878,23 @@ int ApiCheckpoint(lua_State* lua) {
     return 1;
 }
 
+// After a change too big for the game to pass on piece by piece, the other
+// players load the simulating game's prison again, as after a land purchase.
+int ApiReloadPlayers(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!CountSend(*state)) {
+        return luaL_error(lua, "reloadPlayers: too many requests in one invocation");
+    }
+    bool started = false;
+    try {
+        started = state->callbacks.reloadPlayers && state->callbacks.reloadPlayers();
+    } catch (...) {
+        return luaL_error(lua, "reloadPlayers callback failed");
+    }
+    lua_pushboolean(lua, started);
+    return 1;
+}
+
 uint64_t ClockMs(const State& state) noexcept {
     try {
         if (state.callbacks.clockMs) {
@@ -2523,6 +2540,7 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.removeObjects", ApiRemoveObjects},
     {"prisonmp.clearGround", ApiClearGround},
     {"prisonmp.getWorldSize", ApiGetWorldSize},
+    {"prisonmp.reloadPlayers", ApiReloadPlayers},
     {"prisonmp.getCamera", ApiGetCamera},
     {"prisonmp.getCursor", ApiGetCursor},
     {"prisonmp.setCamera", ApiSetCamera},

@@ -71,6 +71,7 @@ HELP = {
     "worldValue": ("PrisonValue", "Read the last checkpoint by dotted path, e.g. Finance.Balance."),
     "worldCount": ("integer?", "Count entries at a dotted path in the last checkpoint."),
     "checkpoint": ("boolean", "Request a checkpoint. Listen for checkpoint_saved."),
+    "reloadPlayers": ("boolean", "Make every player other than the one whose game runs the prison load the prison again in place, after a change too big to pass on piece by piece. False without such a game."),
     "setTimeout": ("integer", "Run once after a delay in milliseconds. Returns a timer id."),
     "setInterval": ("integer", "Repeat every ms (at least 10). Returns a timer id."),
     "clearTimer": ("boolean", "Cancel a timer by id."),

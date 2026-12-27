@@ -3710,6 +3710,13 @@ void Server::AttachResources() {
         RequestCheckpoint("script");
         return true;
     };
+    actions.reloadPlayers = [this](const std::string&) {
+        if (!world_.Loaded() || !HasReadyHost()) {
+            return false;
+        }
+        ReloadOtherPlayers(registry_.HostTransport(), "script");
+        return true;
+    };
     resources_.Attach(std::move(actions));
 }
 
