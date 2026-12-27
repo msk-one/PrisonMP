@@ -137,7 +137,7 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.setTimeOfDay(hour, minute, answer)` | runs the clock ahead to the next time it shows this, over a few seconds |
 | `prisonmp.setLockdown(on, answer)` | starts a lockdown in every sector, or ends it |
 | `prisonmp.calmRiot(answer)` | every rioting prisoner gives up; how many did |
-| `prisonmp.startRiot(seconds, answer)` | heats the prison up for 1 to 120 seconds, so prisoners start a riot |
+| `prisonmp.startRiot(count, answer)` | that many prisoners start a riot at once, everyone for `0`; how many did |
 
 Research names are the game's own, such as `Cctv` or `GuardTowers`, exactly
 as `getResearch` spells them; any other answers
@@ -150,9 +150,10 @@ game has no way back.
 The clock only runs forward, and the game does the work of every hour it
 passes. In a paused game `setTimeOfDay` answers `false, "the game is paused"`.
 `calmRiot` also cools the prison down, so nobody joins in again at once.
-`startRiot` holds the prison's temperature at its top: how many prisoners
-join, and how fast, is the game's own doing, as in a prison that boils over
-by itself. A longer time gives a bigger riot, and `calmRiot` ends it.
+`startRiot` picks prisoners all over the prison and leaves out those the
+game itself keeps out of a riot, so it can start fewer than you asked for.
+From there it is a riot like any other: guards put it down, others may join
+if the prison is hot, and `calmRiot` ends it at once.
 Whatever caused the riot is still there, and it can start again.
 
 The simulating game does the work, so it must be a PrisonMP release that

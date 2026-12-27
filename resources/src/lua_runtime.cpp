@@ -1171,14 +1171,14 @@ int ApiCalmRiot(lua_State* lua) {
 
 int ApiStartRiot(lua_State* lua) {
     State* state = StateOf(lua);
-    const lua_Integer seconds = luaL_checkinteger(lua, 1);
-    if (seconds < 1 || seconds > 120) {
-        return luaL_error(lua, "startRiot: seconds must be 1 to 120");
+    const lua_Integer count = luaL_checkinteger(lua, 1);
+    if (count < 0 || count > 10000) {
+        return luaL_error(lua, "startRiot: count must be 0 to 10000");
     }
     if (!FormatOrder(*state,
-                     "if order('StartRiot')(%d) ~= 1 then error('the simulating game cannot start a riot', 0) end "
-                     "return true",
-                     static_cast<int>(seconds))) {
+                     "local started = order('StartRiot')(%d) "
+                     "if started < 0 then error('the simulating game cannot start a riot', 0) end return started",
+                     static_cast<int>(count))) {
         return luaL_error(lua, "startRiot: out of memory");
     }
     return SendNative(lua, *state, 2, kDecodeNone, "startRiot");

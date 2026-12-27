@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace prisonmp::game_orders {
 
@@ -40,6 +41,11 @@ constexpr size_t kObjectType = 0x40;
 constexpr int32_t kTypePrisoner = 109;
 constexpr size_t kPrisonerMisconduct = 0xA2C;
 constexpr int32_t kMisconductRiot = 6;
+// The game's own forced riot (ForceRiot in a save, World+0x4610) is one line
+// in the prisoner's update (0x6B735D): misconduct 6 for every prisoner
+// PrisonerStaysOut (0x6B0100, prisoner) does not hold back. StartRiot does
+// that write for the prisoners it picks and leaves the switch alone, so no
+// save ever carries it.
 
 // World::Update (0x7BB360) adds to TimeIndex (World+0x80, minutes) and starts
 // the hourly and daily work when that very step passes an hour. So the clock
@@ -54,19 +60,17 @@ using EmergencyChangeFn = void(__fastcall*)(void* unused, int32_t type, int32_t 
 using LockdownToggleFn = void(__fastcall*)(void* world);
 using CalmDownFn = void(__fastcall*)(void* prisoner);
 using IsStaffTypeFn = bool(__fastcall*)(int32_t type);
+using StaysOutFn = bool(__fastcall*)(void* prisoner);
 using ContentActiveFn = bool(__fastcall*)(int32_t content, bool anyPlayer);
 
 EmergencyChangeFn g_emergencyChange = nullptr;
 LockdownToggleFn g_lockdownToggle = nullptr;
 CalmDownFn g_calmDown = nullptr;
 IsStaffTypeFn g_isStaffType = nullptr;
+StaysOutFn g_staysOut = nullptr;
 ContentActiveFn g_contentActive = nullptr;
 LogFn g_log = nullptr;
 const uint8_t* g_clockWorld = nullptr;
-const uint8_t* g_riotWorld = nullptr;
-uint64_t g_riotUntilMs = 0;
-// Above every prisoner's own limit.
-constexpr float kHottest = 100.0f;
 double g_clockTarget = 0;
 
 template <typename T>
@@ -100,10 +104,11 @@ void EachObject(const uint8_t* world, Visit visit) {
 
 } // namespace
 
-bool Install(uint8_t* emergencyChange, uint8_t* lockdownToggle, uint8_t* calmDown, uint8_t* isStaffType, LogFn log) {
+bool Install(uint8_t* emergencyChange, uint8_t* lockdownToggle, uint8_t* calmDown, uint8_t* isStaffType,
+             uint8_t* staysOut, LogFn log) {
     g_log = log;
     const bool ok = emergencyChange != nullptr && lockdownToggle != nullptr && calmDown != nullptr &&
-                    isStaffType != nullptr &&
+                    isStaffType != nullptr && staysOut != nullptr &&
                     std::memcmp(emergencyChange + kPackArgument, kPackArgumentBytes, sizeof(kPackArgumentBytes)) == 0 &&
                     emergencyChange[kPackCall] == 0xE8;
     if (ok) {
@@ -112,6 +117,7 @@ bool Install(uint8_t* emergencyChange, uint8_t* lockdownToggle, uint8_t* calmDow
         g_lockdownToggle = reinterpret_cast<LockdownToggleFn>(lockdownToggle);
         g_calmDown = reinterpret_cast<CalmDownFn>(calmDown);
         g_isStaffType = reinterpret_cast<IsStaffTypeFn>(isStaffType);
+        g_staysOut = reinterpret_cast<StaysOutFn>(staysOut);
         g_emergencyChange = reinterpret_cast<EmergencyChangeFn>(emergencyChange);
     }
     if (log != nullptr) {
@@ -149,20 +155,27 @@ int32_t CalmRiot() {
             ++calmed;
         }
     });
-    g_riotWorld = nullptr;
     SetField<float>(world, kWorldTemperature, 0.0f);
     return calmed;
 }
 
-bool StartRiot(int32_t seconds) {
+int32_t StartRiot(int32_t count) {
     uint8_t* world = game_view::WorldObject();
-    if (world == nullptr || seconds < 1) {
-        return false;
+    if (g_staysOut == nullptr || world == nullptr || count < 0) {
+        return -1;
     }
-    g_riotWorld = world;
-    g_riotUntilMs = GetTickCount64() + static_cast<uint64_t>(seconds) * 1000;
-    SetField<float>(world, kWorldTemperature, kHottest);
-    return true;
+    std::vector<uint8_t*> ready;
+    EachObject(world, [&ready](uint8_t* object) {
+        if (Field<int32_t>(object, kObjectType) == kTypePrisoner &&
+            Field<int32_t>(object, kPrisonerMisconduct) != kMisconductRiot && !g_staysOut(object)) {
+            ready.push_back(object);
+        }
+    });
+    const size_t started = count == 0 ? ready.size() : (std::min)(static_cast<size_t>(count), ready.size());
+    for (size_t i = 0; i < started; ++i) {
+        SetField<int32_t>(ready[i * ready.size() / started], kPrisonerMisconduct, kMisconductRiot);
+    }
+    return static_cast<int32_t>(started);
 }
 
 bool RunClockTo(int32_t minuteOfDay) {
@@ -185,16 +198,6 @@ bool RunClockTo(int32_t minuteOfDay) {
 }
 
 void OnFrame(bool simulating) {
-    // A riot on request: the temperature stays at its top until the time is
-    // up. It ends early when the world changes or another game takes over.
-    if (g_riotWorld != nullptr) {
-        uint8_t* riotWorld = simulating ? game_view::WorldObject() : nullptr;
-        if (riotWorld == nullptr || riotWorld != g_riotWorld || GetTickCount64() >= g_riotUntilMs) {
-            g_riotWorld = nullptr;
-        } else {
-            SetField<float>(riotWorld, kWorldTemperature, kHottest);
-        }
-    }
     if (g_clockWorld == nullptr) {
         return;
     }

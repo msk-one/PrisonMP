@@ -424,10 +424,12 @@ int __cdecl LuaCalmRiot(void* lua) {
     return 1;
 }
 
-// PrisonMP.StartRiot(seconds): 1 when the prison heats up for that long.
+// PrisonMP.StartRiot(count): how many prisoners started a riot, everyone who
+// can for 0. -1 when unavailable.
 int __cdecl LuaStartRiot(void* lua) {
-    const double seconds = NumberArg(lua, 1, 0);
-    g_pushNumber(lua, seconds >= 1 && seconds <= 120 && game_orders::StartRiot(static_cast<int32_t>(seconds)) ? 1.0 : 0.0);
+    const double count = NumberArg(lua, 1, 0);
+    g_pushNumber(lua, count >= 0 && count <= 10000 ? static_cast<double>(game_orders::StartRiot(static_cast<int32_t>(count)))
+                                                   : -1.0);
     return 1;
 }
 

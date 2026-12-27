@@ -9,7 +9,7 @@
 --   /goto PLAYER        look where that player looks (name or number)
 --   /lockdown on|off    lock every door, or end it
 --   /calm               every rioting prisoner gives up
---   /riot or /riot N    heat the prison up for N seconds (20) until a riot starts
+--   /riot or /riot N    every prisoner starts a riot, or N of them
 --   /time HH or HH:MM   run the clock ahead to that time
 -- Every command is restricted: a player needs command.money for /money and so
 -- on (add_ace in server.conf). The console may use those that need no mouse.
@@ -220,17 +220,18 @@ prisonmp.registerCommand('calm', function(source)
 end, true, 'make every rioting prisoner give up')
 
 prisonmp.registerCommand('riot', function(source, args)
-  local seconds = 20
-  if args[1] then seconds = tonumber(args[1]) end
-  if not seconds or seconds ~= math.floor(seconds) or seconds < 1 or seconds > 120 then
-    return tell(source, 'Use /riot or /riot SECONDS, 1 to 120')
+  local count = 0
+  if args[1] then count = tonumber(args[1]) end
+  if not count or count ~= math.floor(count) or count < (args[1] and 1 or 0) or count > 10000 then
+    return tell(source, 'Use /riot for every prisoner or /riot NUMBER for that many')
   end
   prisonmp.thread(function()
-    local ok, why = prisonmp.startRiot(seconds)
-    if not ok then return refused(source, 'The riot', why) end
-    tell(source, 'The prison heats up for ' .. seconds .. ' seconds. /calm ends a riot')
+    local ok, started = prisonmp.startRiot(count)
+    if not ok then return refused(source, 'The riot', started) end
+    if started == 0 then return tell(source, 'Nobody is free to start a riot') end
+    tell(source, started .. (started == 1 and ' prisoner riots' or ' prisoners riot') .. '. /calm ends it')
   end)
-end, true, 'start a riot: heat the prison up for 20 seconds, or the number you give')
+end, true, 'start a riot with every prisoner, or with the number you give')
 
 prisonmp.registerCommand('time', function(source, args)
   local hour, minute = (args[1] or ''):match('^(%d%d?):?(%d?%d?)$')

@@ -16,19 +16,21 @@ struct NearObject {
     float distance = 0;
 };
 
-// The addresses are the EmergencyChange, LockdownToggle, PrisonerCalmDown and
-// IsStaffType signatures. False (wrong bytes) leaves every order unavailable.
-bool Install(uint8_t* emergencyChange, uint8_t* lockdownToggle, uint8_t* calmDown, uint8_t* isStaffType, LogFn log);
+// The addresses are the EmergencyChange, LockdownToggle, PrisonerCalmDown,
+// IsStaffType and PrisonerStaysOut signatures. False (wrong bytes) leaves
+// every order unavailable.
+bool Install(uint8_t* emergencyChange, uint8_t* lockdownToggle, uint8_t* calmDown, uint8_t* isStaffType,
+             uint8_t* staysOut, LogFn log);
 // Every door locked down, or the lockdown over in every sector. True when the
 // prison is in the state asked for.
 bool SetLockdown(bool on);
 // Every rioting prisoner gives up and the prison's temperature starts again
 // at 0. How many gave up, -1 when unavailable.
 int32_t CalmRiot();
-// Holds the prison's temperature at its top for this many seconds, so
-// prisoners join a riot as they do when a prison boils over. False without
-// a world.
-bool StartRiot(int32_t seconds);
+// Prisoners start a riot at once: this many, spread over the prison, or
+// everyone for 0. Those the game keeps out of a forced riot stay out. How
+// many started, -1 when unavailable.
+int32_t StartRiot(int32_t count);
 // Runs the clock ahead to the next time it shows this minute of the day
 // (0-1439), over the next frames. False without a world or in a paused game.
 bool RunClockTo(int32_t minuteOfDay);

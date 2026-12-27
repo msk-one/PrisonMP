@@ -126,9 +126,11 @@ if not world.old then
     world.rioting = 0
     return calmed
   end
-  PrisonMP.StartRiot = function(seconds)
-    world.heated = seconds
-    return 1
+  PrisonMP.StartRiot = function(count)
+    local free = world.free or 40
+    local started = count == 0 and free or math.min(count, free)
+    world.rioting = (world.rioting or 0) + started
+    return started
   end
   PrisonMP.RunClockTo = function(minute)
     if world.paused then return 0 end
@@ -716,11 +718,15 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     tools.Expect(2, "lockdown off", to + "The lockdown is over");
     tools.Expect(2, "calm", to + "12 prisoners gave up. They may riot again if the cause is still there");
     tools.Expect(2, "calm", to + "Nobody is rioting");
-    tools.Expect(2, "riot", to + "The prison heats up for 20 seconds. /calm ends a riot");
-    tools.Expect(2, "riot 60", to + "The prison heats up for 60 seconds. /calm ends a riot");
-    for (const char* bad : {"riot 0", "riot 121", "riot soon", "riot 1.5"}) {
-        tools.Expect(2, bad, to + "Use /riot or /riot SECONDS, 1 to 120");
+    tools.Expect(2, "riot", to + "40 prisoners riot. /calm ends it");
+    tools.Expect(2, "riot 5", to + "5 prisoners riot. /calm ends it");
+    tools.Expect(2, "riot 1", to + "1 prisoner riots. /calm ends it");
+    for (const char* bad : {"riot 0", "riot -3", "riot 10001", "riot soon", "riot 1.5"}) {
+        tools.Expect(2, bad, to + "Use /riot for every prisoner or /riot NUMBER for that many");
     }
+    tools.Expect(2, "calm", to + "46 prisoners gave up. They may riot again if the cause is still there");
+    AdminTools locked("{size = 0, unique = 1, slots = {}, free = 0}");
+    locked.Expect(2, "riot", to + "Nobody is free to start a riot");
     tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");
     tools.Expect(2, "time 21:30", to + "The clock runs ahead to 21:30");
     const std::vector<ScriptValue> clock = tools.game.Run("return FakeWorld().clock");
