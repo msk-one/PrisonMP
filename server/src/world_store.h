@@ -38,6 +38,10 @@ struct ServerWorld {
 // too large.
 bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& error);
 
+// The options the world was created with or server.conf set, as "gangs=0
+// staff-needs=1 ..." for the log. Gangs and weather are the game's modes.
+std::string DescribeWorldOptions(const Directory& root);
+
 // checkpoint_path, or the world path plus ".checkpoint"; empty without world=.
 std::filesystem::path CheckpointPathFor(const ServerConfig& config);
 

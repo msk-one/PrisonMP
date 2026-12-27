@@ -421,15 +421,17 @@ private:
     void RunConsoleLine(const std::string& rawLine);
     // A player's "/VERB ..." for the built-in commands an ACE can grant
     // (command.VERB): speed, say, kick, ban, unban, checkpoint, start, stop
-    // and restart. False when VERB is none of them (resources get it).
+    // and restart, and /help for everyone. False when VERB is none of them
+    // (resources get it).
     bool RunPlayerCommand(uint16_t actor, const std::string& line);
     // IsRoomSpeed. Applied now when a game simulates, else when one does.
     // Announced in chat; name (empty for the console) says who set it.
     bool SetServerSpeed(int32_t speed, const std::string& by, const std::string& name, std::string& error);
     bool Unban(const std::string& identifier);
     // Makes a player an admin, or takes that back. target: a player number, an
-    // exact name or a license. byActor is 0 for the console. Fills done for
-    // whoever typed it and tells the player.
+    // exact name or a license. Players pick their names, so granting by name
+    // only answers who that is and which number to use. byActor is 0 for the
+    // console. Fills done for whoever typed it and tells the player.
     bool SetOp(const std::string& target, bool grant, uint16_t byActor, const std::string& byName, std::string& done,
                std::string& error);
     void StartAdminWeb();

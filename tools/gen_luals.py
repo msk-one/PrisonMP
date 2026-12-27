@@ -75,7 +75,7 @@ HELP = {
     "thread": ("integer", "Start a coroutine that can wait for time or answers."),
     "wait": ("", "Yield a thread for this many milliseconds."),
     "now": ("integer", "Read the clock in milliseconds."),
-    "registerCommand": ("", "Server: handler(source, args, raw), source 0 for console. Restricted needs command.<name>. Client: handler(args, raw)."),
+    "registerCommand": ("", "Server: handler(source, args, raw), source 0 for console. Restricted needs command.<name>. Client: handler(args, raw). The description is one line for /help."),
     "export": ("", "Offer a function to other resources on this side."),
     "callExport": ("any", "Call an export on this side. Returns the function's results."),
     "setKvp": ("", "Store a value across restarts. Pass nil to delete it."),
@@ -115,6 +115,10 @@ ANSWERS = {
     "getResearch": "List research items, their progress and prerequisites.",
     "completeResearch": "Permanently finish an item and its prerequisites. Lists the names just finished.",
     "completeAllResearch": "Permanently finish all research. Lists the names just finished.",
+    "findObjectsAt": "List the objects near a point as {id, type, person}, nearest first.",
+    "setTimeOfDay": "Run the clock ahead to the next time it shows this hour and minute.",
+    "setLockdown": "Start a lockdown in every sector, or end it.",
+    "calmRiot": "Make every rioting prisoner give up. Gets how many did.",
 }
 
 TYPES = {

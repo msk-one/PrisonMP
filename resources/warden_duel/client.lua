@@ -44,7 +44,7 @@ end)
 prisonmp.on('warden_duel:ui', function(panel, button)
   if button == 'last' then jump() end
 end)
-prisonmp.registerCommand('lastincident', jump)
+prisonmp.registerCommand('lastincident', jump, false, 'look at the last incident in your half (F8)')
 prisonmp.bindKey('F8', 'lastincident')
 prisonmp.on('warden_duel:last', function(x, y) lastX, lastY = x, y end)
 prisonmp.on('warden_duel:notice', function(text) prisonmp.notify(text, 8) end)

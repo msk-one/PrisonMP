@@ -32,11 +32,13 @@
 #include <enet/enet.h>
 #include "chat_model.h"
 #include "prisonmp/access_control.h"
+#include "prisonmp/command_help.h"
 #include "game_lua.h"
 #include "chat_overlay.h"
 #include "ui_overlay.h"
 #include "lab_control.h"
 #include "nui_bridge.h"
+#include "game_orders.h"
 #include "game_research.h"
 #include "game_view.h"
 #include "game_watch.h"
@@ -1938,6 +1940,7 @@ BOOL WINAPI SwapBuffersHook(HDC deviceContext) {
     prisonmp::game_lua::OnFrame();
     prisonmp::game_view::OnFrame();
     prisonmp::game_watch::OnFrame(LocalIsAuthority() && prisonmp::game_mods::MapLoaded());
+    prisonmp::game_orders::OnFrame(LocalIsAuthority() && prisonmp::game_mods::MapLoaded());
     // Layers, back to front: HTML pages, native panels, chat. A page that
     // has focus comes in front of the panels (they do not take the mouse
     // while it has it), so an open page is never covered by them.
@@ -2082,6 +2085,10 @@ bool InstallHooks() {
     prisonmp::game_view::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)), &ModLog);
     prisonmp::game_research::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                      reinterpret_cast<uint8_t*>(g_addresses["ResearchAdvance"]), &ModLog);
+    prisonmp::game_orders::Install(reinterpret_cast<uint8_t*>(g_addresses["EmergencyChange"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["LockdownToggle"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["PrisonerCalmDown"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["IsStaffType"]), &ModLog);
     prisonmp::game_lua::SetLocalActorSource([]() -> uint16_t { return g_runtime.Identity().actorId; });
     prisonmp::game_lua::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                 reinterpret_cast<uint8_t*>(g_addresses["ScriptSystemInit"]),
@@ -2617,16 +2624,21 @@ void WatchGameClock(ENetPeer* server) {
     if (previous < 0 || hour < previous || hour - previous > 48) {
         return;
     }
-    const int64_t day = hour / 24 + 1;
-    const int64_t hourOfDay = hour % 24;
-    SendControl(server, prisonmp::EncodeScriptEvent(prisonmp::MakeSimulatorGameEvent(
-                            "hour_changed", {prisonmp::ScriptInteger(day), prisonmp::ScriptInteger(hourOfDay)})));
-    if (hourOfDay == 0) {
-        SendControl(server, prisonmp::EncodeScriptEvent(
-                                prisonmp::MakeSimulatorGameEvent("day_changed", {prisonmp::ScriptInteger(day)})));
+    // Every hour the clock passed since the last sample gets its event, in
+    // order: a clock that runs ahead (3x, or an admin moving the time) crosses
+    // several hours, and midnight, between two samples.
+    for (int64_t passed = previous + 1; passed <= hour; ++passed) {
+        const int64_t day = passed / 24 + 1;
+        const int64_t hourOfDay = passed % 24;
+        SendControl(server, prisonmp::EncodeScriptEvent(prisonmp::MakeSimulatorGameEvent(
+                                "hour_changed", {prisonmp::ScriptInteger(day), prisonmp::ScriptInteger(hourOfDay)})));
+        if (hourOfDay == 0) {
+            SendControl(server, prisonmp::EncodeScriptEvent(
+                                    prisonmp::MakeSimulatorGameEvent("day_changed", {prisonmp::ScriptInteger(day)})));
+        }
+        Postf("event=game-clock-event day=%lld hour=%lld time-index=%.3f", static_cast<long long>(day),
+              static_cast<long long>(hourOfDay), time);
     }
-    Postf("event=game-clock-event day=%lld hour=%lld time-index=%.3f", static_cast<long long>(day),
-          static_cast<long long>(hourOfDay), time);
 }
 
 void PollKeyBindings() {
@@ -2668,6 +2680,8 @@ void PollKeyBindings() {
     }
 }
 
+void ShowChatNotice(const char* text);
+
 void SendQueuedChat(ENetPeer* server) {
     std::vector<std::string> lines;
     {
@@ -2681,6 +2695,20 @@ void SendQueuedChat(ENetPeer* server) {
         }
         prisonmp::Chat chat;
         chat.text = text;
+        if (text == "/help" || text.rfind("/help ", 0) == 0) {
+            // This game's own commands are the first ones on the pages.
+            std::vector<std::string> own;
+            for (const prisonmp::CommandInfo& command : g_resourceHost.Commands()) {
+                own.push_back(prisonmp::HelpEntry(command.name, "", command.description));
+            }
+            if (!own.empty()) {
+                const size_t page = prisonmp::ParseHelpRequest(text).page;
+                for (const std::string& line : prisonmp::LocalHelpLines(own, page)) {
+                    ShowChatNotice(line.c_str());
+                }
+                chat.text = "/help " + std::to_string(page) + " " + std::to_string(own.size());
+            }
+        }
         const auto encoded = prisonmp::EncodeChat(chat);
         ENetPacket* packet = encoded.empty() ? nullptr
                                              : enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);

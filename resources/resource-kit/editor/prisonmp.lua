@@ -216,12 +216,13 @@ function prisonmp.wait(ms) end
 ---@return integer
 function prisonmp.now() end
 
----Server + client. Server: handler(source, args, raw), source 0 for console. Restricted needs command.<name>. Client: handler(args, raw).
----@overload fun(name: string, handler: fun(args: string[], raw: string))
+---Server + client. Server: handler(source, args, raw), source 0 for console. Restricted needs command.<name>. Client: handler(args, raw). The description is one line for /help.
+---@overload fun(name: string, handler: fun(args: string[], raw: string), restricted?: false, description?: string)
 ---@param name string
 ---@param handler fun(source: integer, args: string[], raw: string)
 ---@param restricted? boolean
-function prisonmp.registerCommand(name, handler, restricted) end
+---@param description? string
+function prisonmp.registerCommand(name, handler, restricted, description) end
 
 ---Server. Spawn an object and get its id. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
 ---@param type string
@@ -334,6 +335,32 @@ function prisonmp.completeResearch(name, answer) end
 ---@param answer? PrisonAnswer
 ---@return boolean, ...
 function prisonmp.completeAllResearch(answer) end
+
+---Server. List the objects near a point as {id, type, person}, nearest first. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param x number
+---@param y number
+---@param radius number
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.findObjectsAt(x, y, radius, answer) end
+
+---Server. Run the clock ahead to the next time it shows this hour and minute. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param hour integer
+---@param minute integer
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.setTimeOfDay(hour, minute, answer) end
+
+---Server. Start a lockdown in every sector, or end it. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param on boolean
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.setLockdown(on, answer) end
+
+---Server. Make every rioting prisoner give up. Gets how many did. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.calmRiot(answer) end
 
 ---Server + client. Offer a function to other resources on this side.
 ---@param name string

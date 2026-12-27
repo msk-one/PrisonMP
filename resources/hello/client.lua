@@ -21,5 +21,5 @@ end)
 
 prisonmp.registerCommand('wave', function()
   prisonmp.triggerServer('hello:wave')
-end)
+end, false, 'wave to everyone (F9)')
 prisonmp.bindKey('F9', 'wave')
