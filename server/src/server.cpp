@@ -110,6 +110,7 @@ constexpr uint16_t kKickPlayerRpcId = 6;
 constexpr uint16_t kIncorrectPasswordRpcId = 7;
 // GameSpeedChange (RPC<int>): speed and pause, applied when it returns.
 constexpr uint16_t kGameSpeedChangeRpcId = 96;
+constexpr uint16_t kLandPurchasedRpcId = 10;
 
 // Strict unsigned decimal parse: digits only, complete consumption.
 template <typename T>
@@ -1204,6 +1205,15 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
     // change speed, applied locally on every game.
     if (stock.rpcId == kGameSpeedChangeRpcId) {
         Logf("event=speed-change-dropped transport=%u actor=%u reason=server-only", id, stock.sourceActor);
+        return;
+    }
+    // A land purchase replaces the simulator's world with a bigger one. The
+    // stock game would now send its save to every other game, and they wait
+    // for it ("loading land expansion"). That save does not exist here, so
+    // the event goes nowhere and every other player joins again in place and
+    // loads the simulator's world as it is now.
+    if (stock.rpcId == kLandPurchasedRpcId && record->role == StockRole::Host) {
+        ReloadOtherPlayers(id, "land-purchased");
         return;
     }
     // Between the host's pause and its save cut, a non-host event can reach
@@ -3352,6 +3362,50 @@ void Server::HandOverWorld(uint16_t hostTransportId) {
     for (const uint16_t actor : readyLeft) {
         resources_.OnPlayerLeft(actor);
     }
+}
+
+// The simulator's world changed as a whole while it kept simulating. Every
+// other player's session ends with SimulatorChanged on a transport that stays
+// open, as in a handover, but the world and its simulator stay: each game
+// asks for a new session in place and loads the simulator's world.
+void Server::ReloadOtherPlayers(uint16_t hostTransportId, const char* why) {
+    size_t players = 0;
+    for (auto& [id, other] : clients_) {
+        const SessionRecord* record = SessionFor(other);
+        if (id == hostTransportId || !record || record->state == SessionState::Disconnected || other.rejected) {
+            continue;
+        }
+        // A join in flight loads what the simulator saves for it.
+        if (hasTransfer_ && !transfer_.checkpoint && transfer_.joinerTransport == id) {
+            continue;
+        }
+        const SessionRecord ended = *record;
+        SessionEnded notice;
+        notice.sessionId = ended.sessionId;
+        notice.actorId = ended.actorId;
+        notice.reason = DisconnectReason::SimulatorChanged;
+        Send(other, Channel::Control, EncodeSessionEnded(notice), true);
+        Logf("event=session-ended session=%llu actor=%u reason=%u",
+             static_cast<unsigned long long>(ended.sessionId), ended.actorId,
+             static_cast<uint16_t>(DisconnectReason::SimulatorChanged));
+        registry_.Abandon(id);
+        sync_.Forget(ended.actorId);
+        other.sessionId = 0;
+        other.awaitingFreshSnapshot = false;
+        other.authorizationPayload.clear();
+        other.handoverPending = true;
+        other.handoverEventsDropped = 0;
+        other.joinAdmitted = true;
+        heldGameplay_.erase(id);
+        heldJoinerEvents_.erase(id);
+        BroadcastSessionEnded(ended, DisconnectReason::SimulatorChanged, id);
+        BroadcastPresence(PresenceChange::Left, ended.actorId, DisconnectReason::SimulatorChanged);
+        if (ended.state == SessionState::Ready) {
+            resources_.OnPlayerLeft(ended.actorId);
+        }
+        ++players;
+    }
+    Logf("event=world-reload players=%zu reason=%s", players, why);
 }
 
 void Server::OnTransportGone(uint16_t transportId, DisconnectReason reason) {
