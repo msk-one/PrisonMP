@@ -297,10 +297,12 @@ local function cleanupBuildings(source)
     end
   end
   if objects + cells == 0 then return tell(source, 'Nothing is built here') end
-  -- The game does not pass that many changed cells on: the others load the prison again.
+  -- Said first: the game does not pass that many changed cells on, so the
+  -- others load the prison again now, and nothing reaches a player who is
+  -- loading.
+  announce(source, 'removed everything that was built. The prison loads again')
+  tell(source, 'Removed ' .. objects .. ' objects and cleared ' .. cells .. ' cells. The prison loads again for everyone else')
   prisonmp.reloadPlayers()
-  announce(source, 'removed everything that was built')
-  tell(source, 'Removed ' .. objects .. ' objects and cleared ' .. cells .. ' cells')
 end
 
 prisonmp.registerCommand('cleanup', function(source, args)

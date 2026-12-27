@@ -803,8 +803,8 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     tools.Expect(2, "cleanup prisoners", to + "3 prisoners removed");
     Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed every prisoner");
     tools.Expect(2, "cleanup prisoners", to + "There are no prisoners");
-    tools.Expect(2, "cleanup buildings", to + "Removed 2 objects and cleared 2 cells");
-    Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed everything that was built");
+    tools.Expect(2, "cleanup buildings", to + "Removed 2 objects and cleared 2 cells. The prison loads again for everyone else");
+    Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed everything that was built. The prison loads again");
     // The other players loaded the cleared prison again, once.
     Check(tools.reloads == 1);
     tools.Expect(2, "cleanup buildings", to + "Nothing is built here");
