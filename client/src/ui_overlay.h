@@ -31,6 +31,8 @@ public:
     // thread like a real one.
     static void ClickAt(int x, int y);
     static void Stop();
+    // Asks the game window to close, as its close button does.
+    static void CloseGame();
     // While an NUI page has the cursor, clicks go to the page, not the panels.
     static void SetPaused(bool paused);
     // While the server menu is open the panels neither show nor take clicks.

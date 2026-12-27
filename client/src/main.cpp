@@ -96,6 +96,7 @@ struct Options {
     bool standalonePlayer = false;
     int expectActor = 0;
     bool handoverRejoin = false; // player: on SimulatorChanged, ask for a new session in place
+    bool landPurchaseOnReady = false; // simulator: send LandPurchased (RPC 10) once another player is ready
     uint64_t reconnectToken = 0;
     std::string joinPassword;
     // --identity-key PATH (created when missing) and --steam-id N: the
@@ -357,6 +358,8 @@ bool ParseOptions(int argc, char** argv, Options& options) {
                 options.snapshotSimJoiner = true;
             } else if (arg == "--handover-rejoin") {
                 options.handoverRejoin = true;
+            } else if (arg == "--land-purchase-on-ready") {
+                options.landPurchaseOnReady = true;
             } else if (arg == "--snapshot-refuse-checkpoint") {
                 options.snapshotRefuseCheckpoint = true;
             } else if (arg == "--snapshot-sim-simulator") {
@@ -1169,6 +1172,16 @@ private:
             Logf("event=presence change=%s actor=%u reason=%u players=%zu names=%s",
                  kChanges[static_cast<size_t>(presence.change)], presence.actorId,
                  static_cast<uint16_t>(presence.reason), presence.players.size(), names.c_str());
+            if (options_.landPurchaseOnReady && !landPurchaseSent_ && presence.change == prisonmp::PresenceChange::Ready &&
+                presence.actorId != actorId_) {
+                // What the simulating game sends after it bought land and loaded the bigger prison.
+                prisonmp::StockEvent purchased;
+                purchased.rpcId = 10;
+                purchased.sourceActor = actorId_;
+                Send(prisonmp::Channel::Gameplay, prisonmp::EncodeStockEvent(purchased), true);
+                landPurchaseSent_ = true;
+                Logf("event=land-purchased-sent actor=%u", actorId_);
+            }
             break;
         }
         case prisonmp::MessageType::Chat: {
@@ -1275,6 +1288,9 @@ private:
     // the Bulk channel. RPC 1/3 on the Gameplay channel would mean save data
     // leaked as ordinary traffic.
     void OnStockEventMessage(const prisonmp::StockEvent& stock, uint8_t channel) {
+        if (stock.rpcId == 10) {
+            Logf("event=land-purchased-received source=%u", stock.sourceActor);
+        }
         if (stock.rpcId == 47 && stock.payload.size() == 8 &&
             std::memcmp(stock.payload.data(), "SOAK", 4) == 0) {
             const uint32_t sequence = static_cast<uint32_t>(stock.payload[4]) |
@@ -2760,6 +2776,7 @@ private:
     };
     std::map<uint16_t, SoakTrack> soak_;
     uint32_t soakSent_ = 0;
+    bool landPurchaseSent_ = false;
     uint64_t nextSoakAtMs_ = 0;
     std::mt19937 fuzzRng_{1};
     uint32_t fuzzSent_ = 0;

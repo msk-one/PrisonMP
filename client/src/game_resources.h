@@ -118,6 +118,9 @@ public:
     // A typed command without its '/'; true when a client resource
     // registered it (it then never reaches the server).
     bool RunCommand(const std::string& line);
+    // The commands of every running client resource, for /help: the server
+    // does not know them.
+    std::vector<CommandInfo> Commands() const;
     // A page's fetch to https://<resource>/<name>. False when the resource is
     // not running or registered no such callback (the page then gets 404).
     bool OnNuiCallback(const std::string& resource, const std::string& name, const ScriptValue& data, int64_t id);

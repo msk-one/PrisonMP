@@ -1,6 +1,7 @@
 #include "server.h"
 
 #include "prisonmp/chat.h"
+#include "prisonmp/command_help.h"
 #include "prisonmp/crypto.h"
 #include "prisonmp/log_time.h"
 #include "prisonmp/resource_api.h"
@@ -110,6 +111,7 @@ constexpr uint16_t kKickPlayerRpcId = 6;
 constexpr uint16_t kIncorrectPasswordRpcId = 7;
 // GameSpeedChange (RPC<int>): speed and pause, applied when it returns.
 constexpr uint16_t kGameSpeedChangeRpcId = 96;
+constexpr uint16_t kLandPurchasedRpcId = 10;
 
 // Strict unsigned decimal parse: digits only, complete consumption.
 template <typename T>
@@ -961,6 +963,9 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     accepted.serverName = command_.config.serverName;
     accepted.serverId = serverId_;
     accepted.joinChallenge = client.joinChallenge;
+    if (!command_.config.staffBudgetLimit) {
+        accepted.features |= kFeatureNoStaffBudgetLimit;
+    }
     Send(client, Channel::Control, EncodeHelloAccepted(accepted), true);
     // Every client gets the mod set, even an empty one: the game must report
     // the set it scanned before it gets a session.
@@ -1210,6 +1215,15 @@ void Server::OnStockEvent(ClientState& client, const ENetPacket* packet) {
     // change speed, applied locally on every game.
     if (stock.rpcId == kGameSpeedChangeRpcId) {
         Logf("event=speed-change-dropped transport=%u actor=%u reason=server-only", id, stock.sourceActor);
+        return;
+    }
+    // A land purchase replaces the simulator's world with a bigger one. The
+    // stock game would now send its save to every other game, and they wait
+    // for it ("loading land expansion"). That save does not exist here, so
+    // the event goes nowhere and every other player joins again in place and
+    // loads the simulator's world as it is now.
+    if (stock.rpcId == kLandPurchasedRpcId && record->role == StockRole::Host) {
+        ReloadOtherPlayers(id, "land-purchased");
         return;
     }
     // Between the host's pause and its save cut, a non-host event can reach
@@ -1611,6 +1625,9 @@ void Server::HandleServedSaveAck(ClientState& client, const StockEvent& stock) {
         return;
     }
     transfer_.chunksAcked += 1;
+    // Every chunk went out at once, so the coordinator already waits for the
+    // load. A slow download is still progress, not a load that hangs.
+    coordinator_.ChunkDelivered(transfer_.transferId, CurrentTimeMs());
     Logf("event=snapshot-ack transfer=%llu actor=%u index=%u source=world",
          static_cast<unsigned long long>(transfer_.transferId), stock.sourceActor,
          transfer_.chunksAcked - 1);
@@ -3366,6 +3383,50 @@ void Server::HandOverWorld(uint16_t hostTransportId) {
     RefreshMenu();
 }
 
+// The simulator's world changed as a whole while it kept simulating. Every
+// other player's session ends with SimulatorChanged on a transport that stays
+// open, as in a handover, but the world and its simulator stay: each game
+// asks for a new session in place and loads the simulator's world.
+void Server::ReloadOtherPlayers(uint16_t hostTransportId, const char* why) {
+    size_t players = 0;
+    for (auto& [id, other] : clients_) {
+        const SessionRecord* record = SessionFor(other);
+        if (id == hostTransportId || !record || record->state == SessionState::Disconnected || other.rejected) {
+            continue;
+        }
+        // A join in flight loads what the simulator saves for it.
+        if (hasTransfer_ && !transfer_.checkpoint && transfer_.joinerTransport == id) {
+            continue;
+        }
+        const SessionRecord ended = *record;
+        SessionEnded notice;
+        notice.sessionId = ended.sessionId;
+        notice.actorId = ended.actorId;
+        notice.reason = DisconnectReason::SimulatorChanged;
+        Send(other, Channel::Control, EncodeSessionEnded(notice), true);
+        Logf("event=session-ended session=%llu actor=%u reason=%u",
+             static_cast<unsigned long long>(ended.sessionId), ended.actorId,
+             static_cast<uint16_t>(DisconnectReason::SimulatorChanged));
+        registry_.Abandon(id);
+        sync_.Forget(ended.actorId);
+        other.sessionId = 0;
+        other.awaitingFreshSnapshot = false;
+        other.authorizationPayload.clear();
+        other.handoverPending = true;
+        other.handoverEventsDropped = 0;
+        other.joinAdmitted = true;
+        heldGameplay_.erase(id);
+        heldJoinerEvents_.erase(id);
+        BroadcastSessionEnded(ended, DisconnectReason::SimulatorChanged, id);
+        BroadcastPresence(PresenceChange::Left, ended.actorId, DisconnectReason::SimulatorChanged);
+        if (ended.state == SessionState::Ready) {
+            resources_.OnPlayerLeft(ended.actorId);
+        }
+        ++players;
+    }
+    Logf("event=world-reload players=%zu reason=%s", players, why);
+}
+
 void Server::OnTransportGone(uint16_t transportId, DisconnectReason reason) {
     const auto it = clients_.find(transportId);
     if (it == clients_.end()) {
@@ -3913,6 +3974,7 @@ void Server::LogWorld() {
          world_.stats.directories, world_.stats.data, world_.snapshot.uncompressedBytes,
          world_.snapshot.block.size(), world_.snapshot.chunks.size(), world_.snapshot.sha256.c_str(),
          world_.contentMask, command_.config.failureConditions ? "world" : "off");
+    Logf("event=world-options %s", DescribeWorldOptions(world_.root).c_str());
 }
 
 void Server::SaveWorld(const std::string& path) {
@@ -4574,6 +4636,7 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
     std::string license = byLicense ? target : std::string();
     std::string name = target;
     size_t matches = 0;
+    uint16_t number = 0;
     for (const auto& [id, client] : clients_) {
         const SessionRecord* record = SessionFor(client);
         if (!record || record->state == SessionState::Disconnected || client.rejected) {
@@ -4592,7 +4655,9 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
                       : byNumber ? record->actorId == target[0] - '0' : client.displayName == target) {
             ++matches;
             license = own;
-            name = client.displayName + " (player " + std::to_string(record->actorId) + ")";
+            number = record->actorId;
+            name = client.displayName + " (player " + std::to_string(number) +
+                   (own.empty() ? "" : ", license ending " + own.substr(own.size() - 6)) + ")";
         }
     }
     if (!byLicense && matches != 1) {
@@ -4613,6 +4678,11 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
         }
         if (!access_.GroupAllowsAnything(kAdminGroup)) {
             error = "group.admin may do nothing yet. Add this line to server.conf: add_ace group.admin command allow";
+            return false;
+        }
+        if (!byLicense && !byNumber) {
+            error = name + ": anyone can pick that name. If you are sure who it is, use " +
+                    (byActor == 0 ? "op " : "/op ") + std::to_string(number) + ".";
             return false;
         }
     } else {
@@ -4701,11 +4771,15 @@ bool Server::SetServerSpeed(int32_t speed, const std::string& by, const std::str
 }
 
 bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
-    static const char* const kVerbs[] = {"speed", "say", "kick", "ban", "unban", "checkpoint", "start", "stop", "restart",
-                                          "op", "deop"};
     const std::string verb = line.substr(0, line.find(' '));
-    if (std::find(std::begin(kVerbs), std::end(kVerbs), verb) == std::end(kVerbs)) {
+    const bool help = verb == "help";
+    if (!help && FindBuiltInCommand(verb) == nullptr) {
         return false;
+    }
+    const std::vector<CommandInfo> resourceCommands = help ? resources_.Commands() : std::vector<CommandInfo>();
+    if (std::any_of(resourceCommands.begin(), resourceCommands.end(),
+                    [](const CommandInfo& command) { return command.name == "help"; })) {
+        return false; // The server's own resource answers it.
     }
     std::string name;
     std::vector<std::string> identifiers;
@@ -4715,6 +4789,24 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
             name = client.displayName;
             identifiers = client.identifiers;
         }
+    }
+    if (help) {
+        std::vector<std::string> entries;
+        for (const CommandInfo& command : resourceCommands) {
+            if (FindBuiltInCommand(command.name) == nullptr &&
+                (!command.restricted || access_.IsAllowed(identifiers, "command." + command.name))) {
+                entries.push_back(HelpEntry(command.name, "", command.description));
+            }
+        }
+        for (const BuiltInCommand& command : BuiltInCommands()) {
+            if (access_.IsAllowed(identifiers, std::string("command.") + command.verb)) {
+                entries.push_back(HelpEntry(command.verb, command.arguments, command.description));
+            }
+        }
+        for (const std::string& text : HelpLines(entries, ParseHelpRequest(line))) {
+            SendChatTo(actor, text);
+        }
+        return true;
     }
     if (!access_.IsAllowed(identifiers, "command." + verb)) {
         Logf("event=player-command actor=%u name=%s result=denied", actor, verb.c_str());

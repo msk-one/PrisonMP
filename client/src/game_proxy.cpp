@@ -32,12 +32,14 @@
 #include <enet/enet.h>
 #include "chat_model.h"
 #include "prisonmp/access_control.h"
+#include "prisonmp/command_help.h"
 #include "game_lua.h"
 #include "game_menu.h"
 #include "chat_overlay.h"
 #include "ui_overlay.h"
 #include "lab_control.h"
 #include "nui_bridge.h"
+#include "game_orders.h"
 #include "game_research.h"
 #include "game_view.h"
 #include "game_watch.h"
@@ -58,6 +60,7 @@
 #include "prisonmp/stock_save.h"
 #include "prisonmp/version.h"
 #include "prisonmp/version_notice.h"
+#include "connection_notice.h"
 #include "prisonmp/world_directory.h"
 
 // Compile-time half of the wiring/signature regression gate (the unit test
@@ -200,11 +203,12 @@ prisonmp::Sha256Digest g_joinChallenge{};
 // game's failure popup for a kick, a ban or another version.
 std::mutex g_serverMessageLock;
 std::string g_serverMessage;
-// The server runs another version (RefusesVersion): the game says so once and
-// does not connect again.
-std::atomic<bool> g_versionRefused{false};
-prisonmp::DisconnectReason g_versionRefusedReason = prisonmp::DisconnectReason::None;
-bool g_versionRefusalShown = false;
+prisonmp::DisconnectReason g_serverMessageReason = prisonmp::DisconnectReason::None;
+// The server refused this game for good (RefusesForGood): the game says so
+// once and does not connect again.
+std::atomic<bool> g_refused{false};
+prisonmp::DisconnectReason g_refusedReason = prisonmp::DisconnectReason::None;
+bool g_refusalShown = false;
 
 // This PC's identity key, %LOCALAPPDATA%\PrisonMP\identity.key, created on
 // first use; null when it cannot be read or made (the game then joins with
@@ -1163,6 +1167,20 @@ void __fastcall ClientContrabandUpdateHook(void* contraband) {
     }
 }
 
+// Without an accountant the game refuses to hire staff whose wages would take
+// the daily cashflow below zero ("Exceeds Daily Budget"). A server can lift
+// that for its world (staff_budget_limit=0).
+using StaffBudgetAllowsFn = bool(__fastcall*)(void*, int32_t);
+StaffBudgetAllowsFn g_staffBudgetAllows = nullptr;
+std::atomic<bool> g_noStaffBudgetLimit{false};
+
+bool __fastcall StaffBudgetAllowsHook(void* finance, int32_t dailyChange) {
+    if (g_runtime.StandaloneSessionEnabled() && g_serverWorldLoaded.load() && g_noStaffBudgetLimit.load()) {
+        return true;
+    }
+    return g_staffBudgetAllows(finance, dailyChange);
+}
+
 void* __fastcall ReadNewObjectHook(void* directory) {
     void* object = g_readNewObject(directory);
     if (object || !directory || !g_runtime.StandaloneSessionEnabled() || !g_gameOperatorNew ||
@@ -1946,6 +1964,7 @@ BOOL WINAPI SwapBuffersHook(HDC deviceContext) {
     const bool folderOpen = prisonmp::game_menu::Open();
     prisonmp::UiOverlay::SetHidden(folderOpen);
     prisonmp::nui::SetHidden(folderOpen);
+    prisonmp::game_orders::OnFrame(LocalIsAuthority() && prisonmp::game_mods::MapLoaded());
     // Layers, back to front: HTML pages, native panels, chat. A page that
     // has focus comes in front of the panels (they do not take the mouse
     // while it has it), so an open page is never covered by them.
@@ -2034,6 +2053,7 @@ bool InstallHooks() {
     ok &= CreateNamedHook("ReadNewObject", &ReadNewObjectHook, &g_readNewObject);
     ok &= CreateNamedHook("WorldSimulate", &WorldSimulateHook, &g_worldSimulate);
     ok &= CreateNamedHook("ClientContrabandUpdate", &ClientContrabandUpdateHook, &g_clientContrabandUpdate);
+    ok &= CreateNamedHook("StaffBudgetAllows", &StaffBudgetAllowsHook, &g_staffBudgetAllows);
     ok &= CreateNamedHook("CloseMap", &CloseMapHook, &g_closeMap);
     ok &= CreateNamedHook("CanAutosave", &CanAutosaveHook, &g_canAutosave);
     ok &= CreateNamedHook("InterfaceConstructor", &InterfaceConstructorHook, &g_interfaceConstructor);
@@ -2091,6 +2111,10 @@ bool InstallHooks() {
     prisonmp::game_view::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)), &ModLog);
     prisonmp::game_research::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                      reinterpret_cast<uint8_t*>(g_addresses["ResearchAdvance"]), &ModLog);
+    prisonmp::game_orders::Install(reinterpret_cast<uint8_t*>(g_addresses["EmergencyChange"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["LockdownToggle"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["PrisonerCalmDown"]),
+                                   reinterpret_cast<uint8_t*>(g_addresses["IsStaffType"]), &ModLog);
     prisonmp::game_lua::SetLocalActorSource([]() -> uint16_t { return g_runtime.Identity().actorId; });
     prisonmp::game_lua::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                 reinterpret_cast<uint8_t*>(g_addresses["ScriptSystemInit"]),
@@ -2152,11 +2176,14 @@ void ApplyServerResourceSpeed(int32_t speed) {
 prisonmp::UiModel g_uiModel;
 std::mutex g_uiLock;
 std::vector<prisonmp::UiHit> g_uiClicks;
+// Clicks on the proxy's own panel, which no resource hears of.
+std::vector<prisonmp::UiHit> g_ownUiClicks;
 
 void QueueUiClick(const prisonmp::UiHit& hit) {
     std::lock_guard<std::mutex> guard(g_uiLock);
-    if (g_uiClicks.size() < 16) {
-        g_uiClicks.push_back(hit);
+    std::vector<prisonmp::UiHit>& clicks = hit.resource == prisonmp::kOwnUiResource ? g_ownUiClicks : g_uiClicks;
+    if (clicks.size() < 16) {
+        clicks.push_back(hit);
     }
 }
 
@@ -2664,16 +2691,21 @@ void WatchGameClock(ENetPeer* server) {
     if (previous < 0 || hour < previous || hour - previous > 48) {
         return;
     }
-    const int64_t day = hour / 24 + 1;
-    const int64_t hourOfDay = hour % 24;
-    SendControl(server, prisonmp::EncodeScriptEvent(prisonmp::MakeSimulatorGameEvent(
-                            "hour_changed", {prisonmp::ScriptInteger(day), prisonmp::ScriptInteger(hourOfDay)})));
-    if (hourOfDay == 0) {
-        SendControl(server, prisonmp::EncodeScriptEvent(
-                                prisonmp::MakeSimulatorGameEvent("day_changed", {prisonmp::ScriptInteger(day)})));
+    // Every hour the clock passed since the last sample gets its event, in
+    // order: a clock that runs ahead (3x, or an admin moving the time) crosses
+    // several hours, and midnight, between two samples.
+    for (int64_t passed = previous + 1; passed <= hour; ++passed) {
+        const int64_t day = passed / 24 + 1;
+        const int64_t hourOfDay = passed % 24;
+        SendControl(server, prisonmp::EncodeScriptEvent(prisonmp::MakeSimulatorGameEvent(
+                                "hour_changed", {prisonmp::ScriptInteger(day), prisonmp::ScriptInteger(hourOfDay)})));
+        if (hourOfDay == 0) {
+            SendControl(server, prisonmp::EncodeScriptEvent(
+                                    prisonmp::MakeSimulatorGameEvent("day_changed", {prisonmp::ScriptInteger(day)})));
+        }
+        Postf("event=game-clock-event day=%lld hour=%lld time-index=%.3f", static_cast<long long>(day),
+              static_cast<long long>(hourOfDay), time);
     }
-    Postf("event=game-clock-event day=%lld hour=%lld time-index=%.3f", static_cast<long long>(day),
-          static_cast<long long>(hourOfDay), time);
 }
 
 void PollKeyBindings() {
@@ -2715,6 +2747,8 @@ void PollKeyBindings() {
     }
 }
 
+void ShowChatNotice(const char* text);
+
 void SendQueuedChat(ENetPeer* server) {
     std::vector<std::string> lines;
     {
@@ -2728,6 +2762,20 @@ void SendQueuedChat(ENetPeer* server) {
         }
         prisonmp::Chat chat;
         chat.text = text;
+        if (text == "/help" || text.rfind("/help ", 0) == 0) {
+            // This game's own commands are the first ones on the pages.
+            std::vector<std::string> own;
+            for (const prisonmp::CommandInfo& command : g_resourceHost.Commands()) {
+                own.push_back(prisonmp::HelpEntry(command.name, "", command.description));
+            }
+            if (!own.empty()) {
+                const size_t page = prisonmp::ParseHelpRequest(text).page;
+                for (const std::string& line : prisonmp::LocalHelpLines(own, page)) {
+                    ShowChatNotice(line.c_str());
+                }
+                chat.text = "/help " + std::to_string(page) + " " + std::to_string(own.size());
+            }
+        }
         const auto encoded = prisonmp::EncodeChat(chat);
         ENetPacket* packet = encoded.empty() ? nullptr
                                              : enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
@@ -2752,10 +2800,15 @@ void ShowChatNotice(const char* text) {
     g_chatOverlay.Invalidate();
 }
 
-// Shows a version refusal in the game's own failure popup, once the game is
+// Shows such a refusal in the game's own failure popup, once the game is
 // far enough to show one.
-void DriveVersionRefusal() {
-    if (!g_versionRefused.load() || g_versionRefusalShown || !g_adapter) {
+void DriveRefusal() {
+    if (!g_refused.load() || g_refusalShown || !g_adapter) {
+        return;
+    }
+    // A stopped game already says why over its prison.
+    if (g_adapter->Status().state == prisonmp::ConnectionState::Stopped) {
+        g_refusalShown = true;
         return;
     }
     const auto step = prisonmp::NextRefusalStep(g_adapter->Phase(), g_adapter->Rejoining(),
@@ -2773,13 +2826,76 @@ void DriveVersionRefusal() {
     }
     prisonmp::ControlMessage rejected;
     rejected.kind = prisonmp::ControlKind::SessionRejected;
-    rejected.reason = g_versionRefusedReason;
+    rejected.reason = g_refusedReason;
     // When only the first of the two went out, the next call finds the join
     // under way and lets it fail.
     if (SubmitControlMessage(rejected)) {
-        g_versionRefusalShown = true;
+        g_refusalShown = true;
         Postf("event=version-refusal-shown started-join=%d",
               step == prisonmp::RefusalStep::BeginAndReject ? 1 : 0);
+    }
+}
+
+// The panel over the server's prison while the game is not connected to it
+// the way it was, and its buttons (network thread).
+void DriveConnectionPanel() {
+    static prisonmp::ConnectionStatus shown;
+    if (!g_adapter) {
+        return;
+    }
+    std::vector<prisonmp::UiHit> clicks;
+    {
+        std::lock_guard<std::mutex> guard(g_uiLock);
+        clicks.swap(g_ownUiClicks);
+    }
+    for (const prisonmp::UiHit& hit : clicks) {
+        if (hit.button == prisonmp::kRejoinButton && g_adapter->RequestRejoin()) {
+            Postf("event=rejoin-requested");
+        } else if (hit.button == prisonmp::kQuitButton) {
+            Postf("event=quit-requested");
+            prisonmp::UiOverlay::CloseGame();
+        }
+    }
+    prisonmp::ConnectionStatus status = g_adapter->Status();
+    if (status.state == prisonmp::ConnectionState::Stopped && g_refused.load() &&
+        g_refusedReason != prisonmp::DisconnectReason::Banned) {
+        status.reason = prisonmp::DisconnectReason::ProtocolMismatch;
+        status.canRejoin = false;
+    }
+    if (status.state == shown.state && status.reason == shown.reason && status.canRejoin == shown.canRejoin) {
+        return;
+    }
+    shown = status;
+    Postf("event=connection-panel state=%u reason=%u rejoin=%d", static_cast<unsigned>(status.state),
+          static_cast<unsigned>(status.reason), status.canRejoin ? 1 : 0);
+    if (status.state == prisonmp::ConnectionState::Ok) {
+        {
+            std::lock_guard<std::mutex> guard(g_uiLock);
+            g_uiModel.RemovePanel(prisonmp::kOwnUiResource, prisonmp::kConnectionPanelId);
+        }
+        UiChanged();
+        return;
+    }
+    std::string message;
+    {
+        std::lock_guard<std::mutex> lock(g_serverMessageLock);
+        if (g_serverMessageReason == status.reason || g_refused.load()) {
+            message = g_serverMessage;
+        }
+    }
+    const prisonmp::UiPanel panel = prisonmp::ConnectionPanel(status, message);
+    const std::string title = panel.title;
+    {
+        std::lock_guard<std::mutex> guard(g_uiLock);
+        g_uiModel.SetOwnPanel(panel);
+    }
+    UiChanged();
+    if (status.state == prisonmp::ConnectionState::Stopped) {
+        // The server's resources ended with the session, their panels too.
+        g_resources = prisonmp::ResourceReceiver{};
+        g_resourceReadySent = false;
+        g_resourceHost.Reset();
+        ShowChatNotice(title.c_str());
     }
 }
 
@@ -2797,6 +2913,7 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 std::lock_guard<std::mutex> guard(g_menuLock);
                 g_menu.OnHello(accepted.serverName, accepted.serverTimeMs, prisonmp::CurrentTimeMs());
             }
+            g_noStaffBudgetLimit = (accepted.features & prisonmp::kFeatureNoStaffBudgetLimit) != 0;
             g_enetAccepted = true;
             Postf("event=enet-hello-accepted client=%u mode=standalone server-release=%s", accepted.clientId,
                   accepted.release.c_str());
@@ -3079,19 +3196,25 @@ void HandleStandaloneReceive(const ENetEvent& event) {
             {
                 std::lock_guard<std::mutex> lock(g_serverMessageLock);
                 g_serverMessage = disconnect.message;
+                g_serverMessageReason = disconnect.reason;
             }
             const auto phase = g_adapter ? g_adapter->Phase() : prisonmp::SessionPhase::Idle;
-            if (prisonmp::RefusesVersion(disconnect.reason, g_enetAccepted.load())) {
+            if (prisonmp::RefusesForGood(disconnect.reason, g_enetAccepted.load())) {
                 if (disconnect.reason == prisonmp::DisconnectReason::Malformed) {
                     std::lock_guard<std::mutex> lock(g_serverMessageLock);
                     g_serverMessage = prisonmp::VersionMismatchText(
                         {}, {prisonmp::kProtocolVersion, prisonmp::kBuildId, prisonmp::kVersion},
                         prisonmp::kDownloadShort);
                 }
-                g_versionRefusedReason = disconnect.reason;
-                g_versionRefused = true;
-                prisonmp::game_mods::StopWaiting("the server runs another version");
-                Postf("event=version-refused reason=%u", static_cast<unsigned>(disconnect.reason));
+                g_refusedReason = disconnect.reason;
+                g_refused = true;
+                if (disconnect.reason == prisonmp::DisconnectReason::Banned) {
+                    prisonmp::game_mods::StopWaiting("the server banned this address");
+                    Postf("event=ban-refused");
+                } else {
+                    prisonmp::game_mods::StopWaiting("the server runs another version");
+                    Postf("event=version-refused reason=%u", static_cast<unsigned>(disconnect.reason));
+                }
             } else if (phase == prisonmp::SessionPhase::AwaitingAccepted && !prisonmp::RefusesJoin(disconnect.reason)) {
                 // The connection drops next, and the adapter asks again on
                 // the new one.
@@ -3280,8 +3403,9 @@ void RunEnetClient() {
             }
         }
         const uint64_t now = prisonmp::CurrentTimeMs();
-        DriveVersionRefusal();
-        const bool mayConnect = !server && g_adapter && !g_versionRefused.load();
+        DriveRefusal();
+        DriveConnectionPanel();
+        const bool mayConnect = !server && g_adapter && !g_refused.load();
         if (mayConnect && g_adapter->PollReconnectTransport(now)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
             if (peer) {
@@ -3300,7 +3424,7 @@ void RunEnetClient() {
                 SubmitControlMessage(dropped);
             }
         }
-        const bool rejoining = g_adapter && !g_versionRefused.load() && g_adapter->Rejoining();
+        const bool rejoining = g_adapter && !g_refused.load() && g_adapter->Rejoining();
         if (!server && mayConnect && g_adapter->WantsIdleTransport() &&
             idleReconnect.PollDue(now, rejoining ? prisonmp::kRejoinReconnectMaxDelayMs
                                                  : prisonmp::kIdleReconnectMaxDelayMs)) {
@@ -3319,8 +3443,10 @@ void RunEnetClient() {
             }
         }
         if (rejoining && (!rejoinNoticed || now >= nextRejoinNotice)) {
+            const bool lost = prisonmp::SessionFailureRetries(g_adapter->Status().reason);
             ShowChatNotice(rejoinNoticed ? "Still trying to rejoin the server..."
-                                         : "Lost the server. Trying to rejoin, this can take a few minutes.");
+                           : lost         ? "Lost the server. Trying to rejoin, this can take a few minutes."
+                                          : "Rejoining the server...");
             Postf("event=rejoin-notice repeat=%d", rejoinNoticed ? 1 : 0);
             nextRejoinNotice = now + kRejoinNoticeEveryMs;
         }
@@ -3514,12 +3640,11 @@ void WireAdapterDependencies() {
         prisonmp::StockRoomResult result;
         result.status = status;
         result.message = message;
-        if (status == static_cast<int32_t>(prisonmp::DisconnectReason::Kicked) ||
-            status == static_cast<int32_t>(prisonmp::DisconnectReason::Banned) || g_versionRefused.load()) {
+        if (status != 0) {
+            const auto reason = static_cast<prisonmp::DisconnectReason>(status);
             std::lock_guard<std::mutex> lock(g_serverMessageLock);
-            if (!g_serverMessage.empty()) {
-                result.message = g_serverMessage;
-            }
+            result.message = prisonmp::JoinFailureMessage(
+                reason, g_serverMessageReason == reason || g_refused.load() ? g_serverMessage : std::string());
         }
         callback(manager, &result);
         Postf("event=room-callback-invoked host=%d status=%d tid=%lu", isHost ? 1 : 0, status, GetCurrentThreadId());

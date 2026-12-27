@@ -114,6 +114,16 @@ PRISONMP_TEST(ui_model_notices_expire_and_stay_bounded) {
     Check(model.Notices(2000).empty());
 }
 
+PRISONMP_TEST(ui_layout_measures_a_title_in_its_own_font) {
+    UiModel model;
+    std::string error;
+    Check(model.SetPanel("shop", "main", Table({{Str("title"), Str("You were removed from the server")}}), error));
+    const auto bold = [](const std::string& text) { return Measure(text) + 40; };
+    const UiLayout layout = prisonmp::LayoutUi(model.Panels(), {}, 1920, 1080, 20, Measure, bold);
+    Check(layout.boxes.size() == 1);
+    Check(layout.boxes[0].title.width >= bold("You were removed from the server"));
+}
+
 PRISONMP_TEST(ui_layout_anchors_and_hit_tests_buttons) {
     UiModel model;
     std::string error;

@@ -4,13 +4,27 @@
 
 Players:
 - Escape opens the server menu while you are in a server's prison: the server's name and message, who is online and who is an admin, and when the prison was last saved. Disconnect has its own page, with loading or creating a prison of your own. It does not pause the prison. The game's own menu is back as soon as you play a prison of your own.
+- `/help` lists the commands you may use, each with what it does, the game's own and the server's together.
+- Removed from a server, or cut off from it, the game now says why in a panel that stays until you answer it, with **Rejoin** and **Quit game**. It no longer shows "Failed to join game" for a session you were already in.
+- While a server restarts, a panel says the game joins again by itself, and it waits fifteen minutes instead of five.
+- A refused join says why in plain words, with the admin's reason for a kick or ban. A banned player used to get nothing at all.
+- With Prison Architect already running, Join now offers to close it and join, instead of only asking you to close it.
+- A panel's title is no longer cut off when it is the widest line in it, in server panels too.
 
 Server owners:
 - `server_message` in `server.conf` is your message on the [server menu](docs/hosting.md#the-server-menu). Players allowed `command.checkpoint` can save the prison from it. Resources set the name and message with `prisonmp.setMenuName` and `prisonmp.setMenuMessage`.
+- More commands in the admin tools sample, each behind its own permission and listed by `/help`: `/spawn TYPE` and `/remove` under your mouse, `/goto PLAYER`, `/lockdown on|off`, `/calm` to end a riot and `/time HH:MM` to run the clock ahead. Resources get the same as `findObjectsAt`, `setLockdown`, `calmRiot` and `setTimeOfDay`.
+- `/op` no longer promotes by name alone, since players pick their names. `/op NAME` says who that is, with the player number and the end of the license, and `/op NUMBER` promotes. The console works the same way.
+- `hour_changed` and `day_changed` reach resources for every hour the clock passes, also when it runs ahead at 3x or with `/time`.
+- `staff_budget_limit=0` in `server.conf` lifts the game's rule that staff wages may not take the daily cashflow below zero before the prison has an accountant, so a warden or chief can be hired right away. Players need this release for it.
+- The options the game asks for before it creates a prison are now settings in `server.conf`: `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather` and `unlimited_funds`. They work on a prison that is already running, after a restart. [Prison options](docs/hosting.md#prison-options).
+- The log says which of them the prison has, as `event=world-options`.
 
 ## 0.2.1
 
 Players:
+- Players other than the one whose game runs the prison are no longer removed from the server for using ordinary parts of the game: Utilities, the intake time, loans, staff pay, parole and visitation, and about twenty more controls. The fix is on the server, so a 0.2.1 server cures it for players still on 0.2.0.
+- Chat scrolls back through the last 50 messages with the mouse wheel and Page Up, and selected text can be copied with Ctrl+C.
 - The server's regular saves no longer stop the prison, and another player joining stops it only for a moment instead of until they have loaded.
 - When the player whose game runs the prison leaves, the others are back in it sooner.
 - The space under the clock is back in use in a session: it shows the game speed, or that the game is paused, and how many players are in the room.
@@ -28,6 +42,9 @@ Players:
 - The launcher refuses a join link that is followed by launcher options.
 
 Server owners:
+- `/op NAME` and `/deop NAME` make a player an admin, and take it back, from inside the game. The rights are kept in `ops.txt` over a restart.
+- The admin tools sample: `/money` shows and changes the balance, `/research all` finishes the research at once. Resources get `getResearch`, `completeResearch` and `completeAllResearch`.
+- A message the server drops or refuses is logged with its number and name, as `event=stock-rpc-refused`.
 - Admins have speed buttons in the game. Players allowed `command.speed` get the game's own buttons under the clock, and pressing one sets the speed for everyone, like `/speed`. [How to allow it](docs/server-admin.md#game-speed).
 - Two new speeds for the whole room: paused and 3x, from the buttons, the console (`speed 0` to `speed 3`), the web panel, `/speed` and resources.
 - A pause holds until someone sets another speed, also after the admin left and after a restart. `status` and the panel say since when and by whom. The other speeds are kept over a restart too.

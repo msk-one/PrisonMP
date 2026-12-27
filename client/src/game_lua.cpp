@@ -1,5 +1,6 @@
 #include "game_lua.h"
 
+#include "game_orders.h"
 #include "game_research.h"
 #include "game_view.h"
 
@@ -401,6 +402,52 @@ int __cdecl LuaCompleteResearch(void* lua) {
     return 1;
 }
 
+// Number argument index, or fallback when it is none.
+double NumberArg(void* lua, int index, double fallback) {
+    if (GetTop(lua) < index || Arg(lua, index)->type != kTypeNumber) {
+        return fallback;
+    }
+    double value = 0;
+    std::memcpy(&value, &Arg(lua, index)->value, sizeof(value));
+    return std::isfinite(value) ? value : fallback;
+}
+
+// PrisonMP.SetLockdown(0 or 1): 1 when the prison is in that state now.
+int __cdecl LuaSetLockdown(void* lua) {
+    g_pushNumber(lua, game_orders::SetLockdown(NumberArg(lua, 1, 0) != 0) ? 1.0 : 0.0);
+    return 1;
+}
+
+// PrisonMP.CalmRiot(): how many prisoners gave up, -1 when unavailable.
+int __cdecl LuaCalmRiot(void* lua) {
+    g_pushNumber(lua, static_cast<double>(game_orders::CalmRiot()));
+    return 1;
+}
+
+// PrisonMP.RunClockTo(minute of the day): 1 when the clock is on its way.
+int __cdecl LuaRunClockTo(void* lua) {
+    const double minute = NumberArg(lua, 1, -1);
+    g_pushNumber(lua, minute >= 0 && minute < 1440 && game_orders::RunClockTo(static_cast<int32_t>(minute)) ? 1.0 : 0.0);
+    return 1;
+}
+
+// PrisonMP.ObjectsNear(x, y, radius): "ID PERSON,..." nearest first, PERSON 0
+// or 1, at most 32.
+int __cdecl LuaObjectsNear(void* lua) {
+    game_orders::NearObject found[32];
+    const size_t count = game_orders::ObjectsNear(
+        static_cast<float>(NumberArg(lua, 1, -1)), static_cast<float>(NumberArg(lua, 2, -1)),
+        static_cast<float>(NumberArg(lua, 3, 0)), found, std::size(found));
+    char text[32 * 16];
+    size_t size = 0;
+    for (size_t i = 0; i < count; ++i) {
+        size += static_cast<size_t>(std::snprintf(text + size, sizeof(text) - size, "%s%d %d", i == 0 ? "" : ",",
+                                                  found[i].id, found[i].person ? 1 : 0));
+    }
+    g_pushString(lua, text, size);
+    return 1;
+}
+
 constexpr LuaReg kPrisonMpFunctions[] = {
     {"Trigger", &LuaTrigger},
     {"LocalActor", &LuaLocalActor},
@@ -411,6 +458,10 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"ObjectIndex", &LuaObjectIndex},
     {"ResearchItem", &LuaResearchItem},
     {"CompleteResearch", &LuaCompleteResearch},
+    {"SetLockdown", &LuaSetLockdown},
+    {"CalmRiot", &LuaCalmRiot},
+    {"RunClockTo", &LuaRunClockTo},
+    {"ObjectsNear", &LuaObjectsNear},
     {nullptr, nullptr},
 };
 
@@ -588,7 +639,9 @@ if simulator then
   out = {Game = {Time = raw.Time}, Object = g.Object, World = g.World,
     PrisonMP = {Balance = g.PrisonMP.Balance, SetBalance = g.PrisonMP.SetBalance, TimeIndex = g.PrisonMP.TimeIndex,
       ObjectPosition = g.PrisonMP.ObjectPosition, ObjectIndex = g.PrisonMP.ObjectIndex,
-      ResearchItem = g.PrisonMP.ResearchItem, CompleteResearch = g.PrisonMP.CompleteResearch}}
+      ResearchItem = g.PrisonMP.ResearchItem, CompleteResearch = g.PrisonMP.CompleteResearch,
+      SetLockdown = g.PrisonMP.SetLockdown, CalmRiot = g.PrisonMP.CalmRiot, RunClockTo = g.PrisonMP.RunClockTo,
+      ObjectsNear = g.PrisonMP.ObjectsNear}}
 else
   out = {
     Game = {Time = raw.Time},

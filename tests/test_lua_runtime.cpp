@@ -284,10 +284,10 @@ PRISONMP_TEST(lua_api_table_matches_registry_per_side) {
     Check(serverRuntime.Start(error));
     Check(joined(server.logs) == ApiNames(ResourceSide::Server));
     Check(joined(server.logs) ==
-          "banPlayer,callExport,checkpoint,clearTimer,completeAllResearch,completeResearch,deleteKvp,deleteObject,emit,export,findObjects,getCell,getConfig,getGameSpeed,getGameTime,getGlobalState,"
+          "banPlayer,callExport,calmRiot,checkpoint,clearTimer,completeAllResearch,completeResearch,deleteKvp,deleteObject,emit,export,findObjects,findObjectsAt,getCell,getConfig,getGameSpeed,getGameTime,getGlobalState,"
           "getKvp,getKvpKeys,getMoney,getObject,getObjectPosition,getObjectProperty,getObjectState,getPlayerIdentifiers,getPlayerName,getPlayerState,getPlayers,getResearch,isAllowed,kickPlayer,log,moveObject,"
-          "navigateObject,now,on,registerCommand,setCellMaterial,setGameSpeed,setGlobalState,setInterval,setKvp,setMenuMessage,setMenuName,setMoney,"
-          "setObjectProperty,setObjectState,setPlayerState,setTimeout,simulatorEval,spawnObject,thread,trigger,triggerClient,wait,"
+          "navigateObject,now,on,registerCommand,setCellMaterial,setGameSpeed,setGlobalState,setInterval,setKvp,setLockdown,setMenuMessage,setMenuName,setMoney,"
+          "setObjectProperty,setObjectState,setPlayerState,setTimeOfDay,setTimeout,simulatorEval,spawnObject,thread,trigger,triggerClient,wait,"
           "worldCount,worldInfo,worldValue");
 
     Captured client;
@@ -740,6 +740,26 @@ PRISONMP_TEST(lua_commands_run_with_source_and_args) {
     Check(clientRuntime.RunCommand("hud off now", 0, handled, error));
     Check(handled && local.logs.back() == "off off now");
 
+    Captured listed;
+    LuaRuntime described = MakeRuntime(
+        "prisonmp.registerCommand('warp', function() end, true, 'go somewhere')\n"
+        "prisonmp.registerCommand('visits', function() end)\n"
+        "prisonmp.registerCommand('wave', function() end, false, 'old')\n"
+        "prisonmp.registerCommand('wave', function() end, false, 'say hello')\n",
+        listed);
+    Check(described.Commands().empty());
+    Check(described.Start(error));
+    const std::vector<prisonmp::CommandInfo> commands = described.Commands();
+    Check(commands.size() == 3);
+    Check(commands[0].name == "warp" && commands[0].description == "go somewhere" && commands[0].restricted);
+    Check(commands[1].name == "visits" && commands[1].description.empty() && !commands[1].restricted);
+    Check(commands[2].name == "wave" && commands[2].description == "say hello");
+    Check(described.RunCommand("wave", 1, handled, error) && handled);
+    for (const char* bad : {"''", "'two\\nlines'", "string.rep('x', 121)"}) {
+        Check(Contains(StartError(std::string("prisonmp.registerCommand('a', function() end, false, ") + bad + ")"),
+                       "description"));
+    }
+
     Check(Contains(StartError("prisonmp.registerCommand('Bad Name', function() end)"), "registerCommand"));
     Check(Contains(StartError("for i = 1, 40 do prisonmp.registerCommand('c' .. i, function() end) end"),
                    "too many commands"));
@@ -799,6 +819,14 @@ PRISONMP_TEST(lua_world_natives_send_fixed_chunks_and_decode_answers) {
     Check(Contains(StartError("prisonmp.completeResearch(\"x'] os.exit() --\", 'test:x')", options), "name"));
     Check(Contains(StartError("prisonmp.completeResearch('', 'test:x')", options), "name"));
     Check(Contains(StartError("prisonmp.completeResearch(nil, 'test:x')", options), "string expected"));
+    Check(Contains(StartError("prisonmp.setLockdown(true, 'test:x')"), "world.edit"));
+    Check(Contains(StartError("prisonmp.setLockdown('on', 'test:x')", options), "boolean expected"));
+    Check(Contains(StartError("prisonmp.calmRiot('test:x')"), "world.edit"));
+    Check(Contains(StartError("prisonmp.setTimeOfDay(8, 0, 'test:x')"), "world.edit"));
+    Check(Contains(StartError("prisonmp.setTimeOfDay(24, 0, 'test:x')", options), "hour"));
+    Check(Contains(StartError("prisonmp.setTimeOfDay(8, 60, 'test:x')", options), "minute"));
+    Check(Contains(StartError("prisonmp.findObjectsAt(1, 1, 17, 'test:x')", options), "radius"));
+    Check(Contains(StartError("prisonmp.findObjectsAt(-1, 1, 1, 'test:x')", options), "coordinates"));
 }
 
 PRISONMP_TEST(lua_client_view_and_key_bindings_reach_the_host) {

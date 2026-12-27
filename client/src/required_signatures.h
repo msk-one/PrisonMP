@@ -78,6 +78,11 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "ScriptSystemInit",
     // Direct call: finishes a research item for prisonmp.completeResearch.
     "ResearchAdvance",
+    // Direct calls: an admin's orders (lockdown, riot, objects at a place).
+    "EmergencyChange",
+    "LockdownToggle",
+    "PrisonerCalmDown",
+    "IsStaffType",
     // Late joiners: a typeless world object survives the snapshot load.
     "ReadNewObject",
     "PlainWorldObjectCreate",
@@ -86,6 +91,8 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "WorldUpdateDispatch",
     // A joiner keeps the simulator's shakedown until its count arrives.
     "ClientContrabandUpdate",
+    // The daily budget limit on hiring, which a server can lift.
+    "StaffBudgetAllows",
     // Final checkpoint: the simulator builds and compresses its save on the
     // game thread as it closes its world (CloseMap is then also hooked).
     "SaveFullBuild",

@@ -118,7 +118,7 @@ counts. Both are plain text; control characters are an error.
 | `prisonmp.clearTimer(id)` | |
 | `prisonmp.thread(fn)`, `prisonmp.wait(ms)` | a coroutine; `wait` only inside one |
 | `prisonmp.now()` | milliseconds |
-| `prisonmp.registerCommand(name, handler, restricted)` | `handler(source, args, raw)`; source 0 is the console; 32 commands. A restricted command only runs for players allowed `command.<name>` |
+| `prisonmp.registerCommand(name, handler, restricted, description)` | `handler(source, args, raw)`; source 0 is the console; 32 commands. A restricted command only runs for players allowed `command.<name>`. `description` is one line of up to 120 bytes for `/help`. The last two may be left out |
 
 ### World natives
 
@@ -146,6 +146,10 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.getResearch(answer)` | a list of the research items: `name`, `progress` (0 to 1), `done`, `queued`, and `requires` when another item comes first |
 | `prisonmp.completeResearch(name, answer)` | finishes one item and everything it requires; a list of the names it finished, empty when it was done |
 | `prisonmp.completeAllResearch(answer)` | finishes every item; a list of the names it finished |
+| `prisonmp.findObjectsAt(x, y, radius, answer)` | the objects within 16 cells or less of a point, nearest first, 32 at most: `id`, `type`, and `person` for prisoners and staff |
+| `prisonmp.setTimeOfDay(hour, minute, answer)` | runs the clock ahead to the next time it shows this, over a few seconds |
+| `prisonmp.setLockdown(on, answer)` | starts a lockdown in every sector, or ends it |
+| `prisonmp.calmRiot(answer)` | every rioting prisoner gives up; how many did |
 
 Research names are the game's own, such as `Cctv` or `GuardTowers`, exactly
 as `getResearch` spells them; any other answers
@@ -155,13 +159,18 @@ had done the work, in every game and in the saved world, only without the
 Steam achievement for finishing them all. Finished items stay finished: the
 game has no way back.
 
+The clock only runs forward, and the game does the work of every hour it
+passes. In a paused game `setTimeOfDay` answers `false, "the game is paused"`.
+`calmRiot` also cools the prison down, so nobody joins in again at once.
+Whatever caused the riot is still there, and it can start again.
+
 The simulating game does the work, so it must be a PrisonMP release that
 knows the function. An older one answers
 `false, "the simulating game needs a newer PrisonMP"`: the player whose game
 runs the prison has to update. The other players need nothing.
 
-With a function or inside a thread, `findObjects` and the research functions
-give lists. A result event gets the plain text they are made from.
+With a function or inside a thread, `findObjects`, `findObjectsAt` and the
+research functions give lists. A result event gets the plain text they are made from.
 
 ### Exports
 
@@ -220,7 +229,7 @@ most about half a second earlier. Any position the game no longer has is
 | `prisonmp.getLocalActor()` | this game's actor |
 | `prisonmp.gameEval(source, answer)` | run read-only Lua in the game's own scripting; an *answer* |
 | `prisonmp.setTimeout`, `prisonmp.setInterval`, `prisonmp.clearTimer`, `prisonmp.thread`, `prisonmp.wait`, `prisonmp.now` | as on the server |
-| `prisonmp.registerCommand(name, handler)` | `handler(args, raw)`; a `/name` chat line runs it here |
+| `prisonmp.registerCommand(name, handler, false, description)` | `handler(args, raw)`; a `/name` chat line runs it here. The last two may be left out |
 | `prisonmp.getCamera()`, `prisonmp.getCursor()` | `{x, y, zoom}` and `{x, y}` in cells, nil without a world |
 | `prisonmp.setCamera(x, y)` | |
 | `prisonmp.bindKey(key, command)` | F1-F12, A-Z, 0-9; 16 per resource |

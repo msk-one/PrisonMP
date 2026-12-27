@@ -1043,7 +1043,7 @@ void ScenarioOpSurvivesARestart() {
     ExpectOutput(hostOut, "event=server-menu bag=0 key=prisonmp:menu.name value=", 5000, "host");
     Check(prisonmp::test::ReadTextFile(hostOut).find("key=prisonmp:menu.admin") == std::string::npos);
     // The game hears of the right it got, and lost, without a rejoin.
-    SendLine(server, "op Warden");
+    SendLine(server, "op 1");
     ExpectServerLog(server, "event=speed-status-sent actor=1 speed=1 may-change=1", 5000);
     ExpectOutput(hostOut, "event=server-menu bag=1 key=prisonmp:menu.admin value=yes", 5000, "host");
     SendLine(server, "deop Warden");
@@ -1051,7 +1051,25 @@ void ScenarioOpSurvivesARestart() {
     ExpectOutput(hostOut, "event=server-menu bag=1 key=prisonmp:menu.admin value=none", 5000, "host");
     Check(second("nobody", "/op Nobody Here").find("text=Nobody here is called Nobody Here.") != std::string::npos);
     Check(second("denied", "/kick 1").find("text=You are not allowed to use /kick.") != std::string::npos);
-    Check(second("promotes", "/op Second Player").find("text=Second Player made you an admin.") != std::string::npos);
+    // A name proves nothing: it only says who that is and what to type. The
+    // number is not known before, because left sessions keep theirs a while.
+    std::vector<std::string> namedArgs = BaseConnectorArgs(15);
+    namedArgs.insert(namedArgs.end(), {"--name", "Second Player", "--standalone-connect", "--identity-key", key,
+                                       "--chat", "/op Second Player"});
+    std::filesystem::path namedOut;
+    prisonmp::test::ChildProcess named = StartLongConnector(server.dir, "by-name", namedArgs, namedOut);
+    ExpectServerLog(server, "text=Second Player (player ", 10000);
+    ExpectServerLog(server, "anyone can pick that name.", 2000);
+    const std::string answered = prisonmp::test::ReadTextFile(server.logPath);
+    const std::string open = "text=Second Player (player ";
+    const std::string number = answered.substr(answered.find(open) + open.size(), 1);
+    Check(answered.find("use /op " + number + ".") != std::string::npos);
+    // Only the console's "op 1" above has promoted anybody so far.
+    Check(prisonmp::test::CountOccurrences(answered, "event=op-granted") == 1);
+    SendLine(server, "op " + number);
+    ExpectServerLog(server, "event=op-granted identifier=license:", 5000);
+    ExpectOutput(namedOut, "text=The server made you an admin.", 5000, "by-name");
+    ExpectProcessExit(named, "by-name", 30000);
     const std::string file = prisonmp::test::ReadTextFile(server.dir / "ops.txt");
     Check(file.find("license:") != std::string::npos && file.find(" Second Player\n") != std::string::npos);
     StopServer(server);

@@ -145,6 +145,7 @@ sends none, which reads as no features, and later fields come after them.
 | Bit | Feature |
 |---:|---|
 | 0 | SpeedStatus, and the speeds 0 (paused) and 3 in it and in the server's speed control. The server sends it when the player is ready and when the speed or the player's `command.speed` permission changes. The game shows its speed buttons with it; a press is the chat line `/speed N`. |
+| 1 | Only in HelloAccepted: the server lifts the game's daily budget limit on hiring (`staff_budget_limit=0`). A game without it keeps the limit for its own player. |
 
 A game without bit 0 follows speeds 1 and 2 only. The server keeps the room at
 those while such a game is in it, and answers its SessionRequest with

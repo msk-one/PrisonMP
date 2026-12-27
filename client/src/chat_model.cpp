@@ -94,6 +94,7 @@ void ChatModel::OpenInput() {
     if (!inputOpen_) {
         inputOpen_ = true;
         input_.clear();
+        caret_ = 0;
         ++revision_;
     }
 }
@@ -103,6 +104,7 @@ void ChatModel::CancelInput() {
         inputOpen_ = false;
         scroll_ = 0;
         input_.clear();
+        caret_ = 0;
         ++revision_;
     }
 }
@@ -119,22 +121,88 @@ void ChatModel::Type(std::string_view utf8) {
         at += length;
         const bool allowed = piece == " " || ValidChatText(piece);
         if (allowed && input_.size() + piece.size() <= kMaxChatBytes) {
-            input_.append(piece);
+            input_.insert(caret_, piece);
+            caret_ += piece.size();
             ++revision_;
         }
     }
 }
 
+namespace {
+
+// The start of the character before, or after, a byte offset that sits
+// between two characters of valid UTF-8.
+size_t CharacterBefore(const std::string& text, size_t at) {
+    if (at == 0) {
+        return 0;
+    }
+    --at;
+    while (at > 0 && (static_cast<uint8_t>(text[at]) & 0xC0) == 0x80) {
+        --at;
+    }
+    return at;
+}
+
+size_t CharacterAfter(const std::string& text, size_t at) {
+    if (at >= text.size()) {
+        return text.size();
+    }
+    ++at;
+    while (at < text.size() && (static_cast<uint8_t>(text[at]) & 0xC0) == 0x80) {
+        ++at;
+    }
+    return at;
+}
+
+} // namespace
+
 void ChatModel::Backspace() {
-    if (!inputOpen_ || input_.empty()) {
+    if (!inputOpen_ || caret_ == 0) {
         return;
     }
-    size_t end = input_.size() - 1;
-    while (end > 0 && (static_cast<uint8_t>(input_[end]) & 0xC0) == 0x80) {
-        --end;
-    }
-    input_.erase(end);
+    const size_t start = CharacterBefore(input_, caret_);
+    input_.erase(start, caret_ - start);
+    caret_ = start;
     ++revision_;
+}
+
+void ChatModel::Delete() {
+    if (!inputOpen_ || caret_ >= input_.size()) {
+        return;
+    }
+    input_.erase(caret_, CharacterAfter(input_, caret_) - caret_);
+    ++revision_;
+}
+
+void ChatModel::MoveCaret(int characters) {
+    if (!inputOpen_) {
+        return;
+    }
+    size_t at = caret_;
+    for (; characters < 0 && at > 0; ++characters) {
+        at = CharacterBefore(input_, at);
+    }
+    for (; characters > 0 && at < input_.size(); --characters) {
+        at = CharacterAfter(input_, at);
+    }
+    if (at != caret_) {
+        caret_ = at;
+        ++revision_;
+    }
+}
+
+void ChatModel::CaretHome() {
+    if (inputOpen_ && caret_ != 0) {
+        caret_ = 0;
+        ++revision_;
+    }
+}
+
+void ChatModel::CaretEnd() {
+    if (inputOpen_ && caret_ != input_.size()) {
+        caret_ = input_.size();
+        ++revision_;
+    }
 }
 
 std::optional<std::string> ChatModel::Submit() {

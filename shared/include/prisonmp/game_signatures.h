@@ -137,6 +137,12 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // count (+0x68, sent by the authority) to +0x70 and, when it is 0, ends
     // the shakedown (0x502180 zeroes the flags and the total at +0x74).
     {"ClientContrabandUpdate", 0x4F76E0u, "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 80 BB 8C 00 00 00 00 75 0F 48 8B CB E8 ? ? ? ? C6 83 8C 00 00 00 01 80 7B 60 00 74 66 8B 43 70 39 43 68 7D 21"},
+    // StaffBudgetAllows(finance, daily change): true with unlimited funds or
+    // with an accountant (0x6EDEC0 on research 6 Finance, which also asks for
+    // the employed administrator), else whether the daily cashflow (0x5A4170)
+    // plus the change stays at or above zero. Asked before a hire is placed
+    // (0x4C8A60, result -3 "Exceeds Daily Budget").
+    {"StaffBudgetAllows", 0x5A03B0u, "48 89 5C 24 08 57 48 83 EC 20 48 8B 05 ? ? ? ? 8B DA 48 8B F9 4C 8B 80 98 01 00 00 41 80 B8 16 46 00 00 00 74 0D B0 01 48 8B 5C 24 30 48 83 C4 20 5F C3 BA 06 00 00 00 E8 ? ? ? ?"},
     {"WorldSimulate", 0x7BB360u, "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC B0 00 00 00 48 C7 45 97 FE FF FF FF 48 89 58 10 0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98 44 0F 29 48 88 44 0F 29 54 24 60 44 0F 28 C9 48 8B F9 F2 0F 10 99 80 00 00 00"},
     {"WorldUpdateDispatch", 0x184C93u, "48 8B 8F 78 0F 00 00 48 8B 01 FF 50 38 0F 28 CE 48 8B 8F 98 01 00 00 84 C0 74 07 E8 ? ? ? ? EB 05 E8 ? ? ? ?"},
     // CanAutosave(app): false without a map, in a campaign or a few other
@@ -159,6 +165,15 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // count is read at +0x21, the item list at +0x34, ResearchUnlocked is
     // called at +0xA1.
     {"ResearchAdvance", 0x6ED4A0u, "85 D2 0F 88 ? ? ? ? 57 48 81 EC 90 00 00 00 48 C7 44 24 30 FE FF FF FF 48 89 9C 24 A0 00 00 00 3B 15 ? ? ? ? 0F 8D ? ? ? ? 48 63 DA 48 C1 E3 07 48 03 1D ? ? ? ? F3 0F 10 5B 70 F3 0F 10 0D ? ? ? ? 0F 2F D9 0F 83 ? ? ? ? 66 0F 6E 43 58"},
+    // What an admin's orders call on the simulating game (game_orders.cpp):
+    // EmergencyChange (unused, type, sector, on) changes the emergency table
+    // and acts on it, LockdownToggle (world) is the lockdown of a prison
+    // without sectors, PrisonerCalmDown (prisoner) ends a misconduct, and
+    // IsStaffType (type) tells staff from everything else.
+    {"EmergencyChange", 0x1F7230u, "48 89 5C 24 20 57 48 83 EC 20 48 8B 05 ? ? ? ? 33 FF 48 89 6C 24 30 48 89 74 24 38 4C 89 74 24 40 4C 63 F2 49 6B F6 0E 49 63 C8 48 03 88 98 01 00 00 44 88 8C 31 C8 44 00 00 45 85 C0 75 79"},
+    {"LockdownToggle", 0x7C77E0u, "40 56 48 83 EC 20 48 8B 05 ? ? ? ? 48 8B F1 48 8B 88 78 0F 00 00 48 8B 01 FF 50 38 84 C0 0F 84 ? ? ? ? 80 BE 12 46 00 00 00 74 14 48 8B CE C6 86 12 46 00 00 00 48 83 C4 20 5E E9 ? ? ? ? C6 86 12 46 00 00 01 4C 8B 0D ? ? ? ?"},
+    {"PrisonerCalmDown", 0x6AED00u, "48 89 5C 24 10 57 48 83 EC 30 83 B9 2C 0A 00 00 00 48 8B D9 74 0A C7 81 2C 0A 00 00 00 00 00 00 48 C7 81 24 0A 00 00 FF FF FF FF 83 B9 F8 02 00 00 00 74 3B 48 8B 05 ? ? ? ?"},
+    {"IsStaffType", 0x7DD8E0u, "44 8B 0D ? ? ? ? 85 C9 78 1B 41 3B C9 7D 16 4C 8B 05 ? ? ? ? 48 63 C1 48 69 C0 98 01 00 00"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,
     // Directory constructor at +0x3E, string free at +0xAC, the world save
