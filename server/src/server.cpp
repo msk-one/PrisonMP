@@ -4157,6 +4157,21 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
         Logf("event=world-reset result=error by=%s error=%s", by.c_str(), error.c_str());
         return false;
     }
+    // Another prison than the server's own is written as the checkpoint at
+    // once: a restart before anybody played it would otherwise go back to
+    // the prison of server.conf.
+    if (!worldResetFile_.empty() && !checkpointPath_.empty()) {
+        std::string saveError;
+        if (!SaveCheckpoint(fresh, checkpointPath_, saveError)) {
+            std::filesystem::remove(checkpointPath_, ec);
+            if (live) {
+                std::filesystem::rename(kept, checkpointPath_, ec);
+            }
+            error = "cannot write the checkpoint: " + saveError;
+            Logf("event=world-reset result=error by=%s error=%s", by.c_str(), error.c_str());
+            return false;
+        }
+    }
     world_ = std::move(fresh);
     checkpointWanted_ = false;
     Logf("event=world-reset result=ok by=%s kept=%s sha256=%s file=%s", by.c_str(),

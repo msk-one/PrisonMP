@@ -2167,6 +2167,8 @@ void ScenarioWorldLoad() {
     ExpectServerLog(server, "event=console-error error=the server's worlds folder has no prison called Nowhere", 5000);
     SendConsoleLine(server, "world load Other Fort");
     ExpectServerLog(server, "event=world-reset result=ok by=console", 30000);
+    // The loaded prison is the checkpoint already, before anybody played it.
+    Check(std::filesystem::exists(checkpointPath) && ReadBytes(checkpointPath) != CheckpointFile(played.block));
     ExpectServerLog(server, "event=simulator-elected session=2 actor=1", 30000);
     std::filesystem::path keptPath = checkpointPath;
     keptPath += ".before-reset";
