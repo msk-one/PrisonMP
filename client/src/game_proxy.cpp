@@ -247,16 +247,17 @@ prisonmp::ClientPlatform RunningPlatform() {
 }
 
 // The game's DLC as Steam names them installed, the question the game itself
-// asks Steam at its start. False when Steam's library is not loaded or has
-// not started, so the server reads "unknown" and not "none".
-bool SteamDlc(uint16_t& mask) {
+// asks Steam at its start. Null when Steam answered, else what was in the
+// way, so the server reads "unknown" and not "none". The Hello goes out
+// before the game has started Steam; the SessionRequest asks again.
+const char* SteamDlc(uint16_t& mask) {
     using ClientFn = void*(__cdecl*)();
     using HandleFn = int32_t(__cdecl*)();
     using AppsFn = void*(__cdecl*)(void*, int32_t, int32_t, const char*);
     using InstalledFn = bool(__cdecl*)(void*, uint32_t);
     const HMODULE steam = GetModuleHandleW(L"steam_api64.dll");
     if (steam == nullptr) {
-        return false;
+        return "no-steam-library";
     }
     const auto client = reinterpret_cast<ClientFn>(GetProcAddress(steam, "SteamClient"));
     const auto user = reinterpret_cast<HandleFn>(GetProcAddress(steam, "SteamAPI_GetHSteamUser"));
@@ -265,16 +266,16 @@ bool SteamDlc(uint16_t& mask) {
     const auto installed =
         reinterpret_cast<InstalledFn>(GetProcAddress(steam, "SteamAPI_ISteamApps_BIsDlcInstalled"));
     if (client == nullptr || user == nullptr || pipe == nullptr || apps == nullptr || installed == nullptr) {
-        return false;
+        return "other-steam-library";
     }
     void* const steamClient = client();
     const int32_t steamPipe = pipe();
     if (steamClient == nullptr || steamPipe == 0) {
-        return false;
+        return "steam-not-started";
     }
     void* const steamApps = apps(steamClient, user(), steamPipe, "STEAMAPPS_INTERFACE_VERSION008");
     if (steamApps == nullptr) {
-        return false;
+        return "no-steam-apps";
     }
     uint16_t found = 0;
     for (const prisonmp::DlcInfo& dlc : prisonmp::KnownDlc()) {
@@ -283,7 +284,19 @@ bool SteamDlc(uint16_t& mask) {
         }
     }
     mask = found;
-    return true;
+    return nullptr;
+}
+
+// Fills what a Hello and a SessionRequest say about the game's DLC.
+void ReportDlc(const char* at, bool& known, uint16_t& dlc) {
+    const char* const why = SteamDlc(dlc);
+    known = why == nullptr;
+    if (known) {
+        Postf("event=dlc-report at=%s known=1 dlc=%s", at, prisonmp::DlcKeys(dlc).c_str());
+    } else {
+        dlc = 0;
+        Postf("event=dlc-report at=%s known=0 why=%s", at, why);
+    }
 }
 
 void SendControl(ENetPeer* peer, const std::vector<uint8_t>& encoded) {
@@ -2446,6 +2459,7 @@ void DriveStandaloneSession(ENetPeer* server) {
                   static_cast<unsigned>(request.role), static_cast<unsigned long>(request.requestNonce));
         } else {
             request.steamId = g_options.steamId;
+            ReportDlc("join", request.dlcKnown, request.dlc);
             if (const prisonmp::IdentityKey* key = IdentityKey()) {
                 request.identityProof = prisonmp::IdentityProof(*key, g_serverId);
             }
@@ -3417,9 +3431,7 @@ void RunEnetClient() {
                 hello.package = g_options.package;
                 hello.platform = RunningPlatform();
                 hello.nonce = static_cast<uint32_t>(prisonmp::CurrentTimeMs());
-                hello.dlcKnown = SteamDlc(hello.dlc);
-                Postf("event=dlc-report known=%d dlc=%s", hello.dlcKnown ? 1 : 0,
-                      hello.dlcKnown ? prisonmp::DlcKeys(hello.dlc).c_str() : "unknown");
+                ReportDlc("hello", hello.dlcKnown, hello.dlc);
                 const auto encoded = prisonmp::EncodeHello(hello);
                 ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
                 if (packet) {

@@ -170,6 +170,24 @@ const char* ClientPlatformName(ClientPlatform platform) {
 
 namespace {
 
+// The DLC a game has, at the end of a Hello and a SessionRequest (dlc.h).
+// Up to 0.3.0 both end before it. Without the bit that says the game knows,
+// every other bit is 0.
+void WriteDlc(Writer& writer, bool known, uint16_t dlc) {
+    writer.U16(known ? static_cast<uint16_t>((dlc & ~kDlcKnownBit) | kDlcKnownBit) : uint16_t{0});
+}
+
+bool ReadDlc(Reader& reader, bool& sent, bool& known, uint16_t& dlc) {
+    uint16_t value = 0;
+    sent = !reader.Finish();
+    if (sent && (!reader.U16(value) || ((value & kDlcKnownBit) == 0 && value != 0))) {
+        return false;
+    }
+    known = (value & kDlcKnownBit) != 0;
+    dlc = static_cast<uint16_t>(value & ~kDlcKnownBit);
+    return true;
+}
+
 // The first protocol whose Hello names the release.
 constexpr uint16_t kReleaseInHelloProtocol = 14;
 
@@ -218,7 +236,7 @@ std::vector<uint8_t> EncodeHello(const Hello& message) {
         writer.U32(message.features);
     }
     if (message.dlcSent) {
-        writer.U16(message.dlcKnown ? static_cast<uint16_t>(message.dlc | kDlcKnownBit) : uint16_t{0});
+        WriteDlc(writer, message.dlcKnown, message.dlc);
     }
     return writer.Finish();
 }
@@ -237,16 +255,7 @@ bool DecodeHello(const uint8_t* data, size_t size, Hello& message) {
         !reader.Features(decoded.features)) {
         return false;
     }
-    // Up to 0.3.0 a Hello ends here. A later one says which DLC the game has,
-    // or 0 when it does not know.
-    uint16_t dlc = 0;
-    decoded.dlcSent = !reader.Finish();
-    if (decoded.dlcSent && (!reader.U16(dlc) || ((dlc & kDlcKnownBit) == 0 && dlc != 0))) {
-        return false;
-    }
-    decoded.dlcKnown = (dlc & kDlcKnownBit) != 0;
-    decoded.dlc = static_cast<uint16_t>(dlc & ~kDlcKnownBit);
-    if (!reader.FinishSkippingAdded()) {
+    if (!ReadDlc(reader, decoded.dlcSent, decoded.dlcKnown, decoded.dlc) || !reader.FinishSkippingAdded()) {
         return false;
     }
     decoded.protocolVersion = version.protocolVersion;
@@ -478,6 +487,9 @@ std::vector<uint8_t> EncodeSessionRequest(const SessionRequest& message) {
     WriteDigest(writer, message.joinProof);
     WriteDigest(writer, message.identityProof);
     writer.U64(message.steamId);
+    if (message.dlcSent) {
+        WriteDlc(writer, message.dlcKnown, message.dlc);
+    }
     return writer.Finish();
 }
 
@@ -492,12 +504,15 @@ bool DecodeSessionRequest(const uint8_t* data, size_t size, SessionRequest& mess
     Sha256Digest joinProof{};
     Sha256Digest identityProof{};
     uint64_t steamId = 0;
+    bool dlcSent = false;
+    bool dlcKnown = false;
+    uint16_t dlc = 0;
     if (!reader.U8(type) || type != static_cast<uint8_t>(MessageType::SessionRequest) ||
         !reader.U8(role) || role > static_cast<uint8_t>(StockRole::Client) ||
         !reader.U32(requestNonce) || !reader.U16(resourceProtocol) ||
         !ReadDigest(reader, expectedResourceSet) || !reader.U64(reconnectToken) ||
         !ReadDigest(reader, joinProof) || !ReadDigest(reader, identityProof) || !reader.U64(steamId) ||
-        !reader.FinishSkippingAdded()) {
+        !ReadDlc(reader, dlcSent, dlcKnown, dlc) || !reader.FinishSkippingAdded()) {
         return false;
     }
     message.role = static_cast<StockRole>(role);
@@ -508,6 +523,9 @@ bool DecodeSessionRequest(const uint8_t* data, size_t size, SessionRequest& mess
     message.joinProof = joinProof;
     message.identityProof = identityProof;
     message.steamId = steamId;
+    message.dlcSent = dlcSent;
+    message.dlcKnown = dlcKnown;
+    message.dlc = dlc;
     return true;
 }
 

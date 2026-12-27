@@ -1016,13 +1016,17 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
 
 // A server with required_dlc lets in only a game that says it has them. That
 // is the game's own word, what Steam told it, and not a proof of purchase.
+// A game seldom knows at its Hello, which goes out before Steam answers it:
+// then the SessionRequest decides.
 bool Server::AdmitsDlc(ClientState& client, const Hello& hello) {
     const uint16_t required = command_.config.requiredDlc;
     const uint16_t id = IdFor(client);
+    client.dlcKnown = hello.dlcKnown;
+    client.dlc = hello.dlc;
     if (hello.dlcKnown) {
         Logf("event=client-dlc transport=%u dlc=%s", id, DlcKeys(hello.dlc).c_str());
     }
-    if (required == 0 || (hello.dlcKnown && (hello.dlc & required) == required)) {
+    if (required == 0 || (hello.dlcSent && !hello.dlcKnown)) {
         return true;
     }
     if (!hello.dlcSent) {
@@ -1031,14 +1035,38 @@ bool Server::AdmitsDlc(ClientState& client, const Hello& hello) {
         Logf("event=dlc-refused transport=%u cause=old-game release=%s required=%s", id, hello.release.c_str(),
              DlcKeys(required).c_str());
         Reject(client, DisconnectReason::BuildMismatch, OldGameDlcText(required, hello.release, kDownloadShort));
-    } else if (!hello.dlcKnown) {
+        return false;
+    }
+    return HasRequiredDlc(client);
+}
+
+bool Server::AdmitsDlc(ClientState& client, const SessionRequest& request) {
+    const uint16_t id = IdFor(client);
+    if (request.dlcSent && request.dlcKnown && (!client.dlcKnown || client.dlc != request.dlc)) {
+        client.dlcKnown = true;
+        client.dlc = request.dlc;
+        Logf("event=client-dlc transport=%u dlc=%s", id, DlcKeys(request.dlc).c_str());
+    }
+    const uint16_t required = command_.config.requiredDlc;
+    if (required == 0) {
+        return true;
+    }
+    if (!client.dlcKnown) {
         Logf("event=dlc-refused transport=%u cause=unknown required=%s", id, DlcKeys(required).c_str());
         Reject(client, DisconnectReason::MissingDlc, UnknownDlcText(required));
-    } else {
-        Logf("event=dlc-refused transport=%u cause=missing required=%s missing=%s", id, DlcKeys(required).c_str(),
-             DlcKeys(static_cast<uint16_t>(required & ~hello.dlc)).c_str());
-        Reject(client, DisconnectReason::MissingDlc, MissingDlcText(required, hello.dlc));
+        return false;
     }
+    return HasRequiredDlc(client);
+}
+
+bool Server::HasRequiredDlc(ClientState& client) {
+    const uint16_t required = command_.config.requiredDlc;
+    if ((client.dlc & required) == required) {
+        return true;
+    }
+    Logf("event=dlc-refused transport=%u cause=missing required=%s missing=%s", IdFor(client),
+         DlcKeys(required).c_str(), DlcKeys(static_cast<uint16_t>(required & ~client.dlc)).c_str());
+    Reject(client, DisconnectReason::MissingDlc, MissingDlcText(required, client.dlc));
     return false;
 }
 
@@ -2787,6 +2815,9 @@ void Server::OnSessionRequest(ClientState& client, const ENetPacket* packet) {
     if (const BanEntry* ban = bans_.Find(client.identifiers, &bannedIdentifier)) {
         Logf("event=ban-refused transport=%u identifier=%s", id, bannedIdentifier.c_str());
         Reject(client, DisconnectReason::Banned, "banned: " + ban->reason);
+        return;
+    }
+    if (!AdmitsDlc(client, request)) {
         return;
     }
     if (request.resourceProtocol != kResourceProtocolVersion) {

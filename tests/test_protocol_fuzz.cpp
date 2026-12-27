@@ -144,8 +144,11 @@ std::vector<FuzzTarget> AllTargets() {
     request.expectedResourceSet = Digest(1);
     request.reconnectToken = 0x0123456789ABCDEFull;
     request.joinProof = Digest(4);
+    request.dlcKnown = true;
+    request.dlc = 0x0420;
     targets.push_back(MakeTarget("SessionRequest", request, prisonmp::EncodeSessionRequest,
                                  prisonmp::DecodeSessionRequest, true));
+    targets.back().olderSizes = {targets.back().seed.size() - 2};
 
     prisonmp::SessionAccepted sessionAccepted;
     sessionAccepted.sessionId = 7;

@@ -531,6 +531,8 @@ void ScenarioClientInfoAndAddedFields() {
 
 // Scenario: a server with required_dlc lets in a game that says it has them
 // and tells every other game what is missing, in words its release can show.
+// A real game does not know its DLC at the Hello yet and says it when it
+// asks for its session.
 void ScenarioRequiredDlc() {
     ServerGuard server;
     PrepareServerDir(server, "required-dlc", 8, {});
@@ -540,44 +542,56 @@ void ScenarioRequiredDlc() {
     }
     LaunchServer(server, {});
     Check(prisonmp::test::WaitForFileContent(server.logPath, "event=server-listen", 8000));
-    const auto game = [](const std::string& name, const std::string& dlc) {
+    const auto game = [](const std::string& name, const std::vector<std::string>& dlc) {
         std::vector<std::string> args = BaseConnectorArgs(3);
-        args.insert(args.end(), {"--name", name, "--standalone-host", "--dlc", dlc});
+        args.insert(args.end(), {"--name", name, "--standalone-host"});
+        args.insert(args.end(), dlc.begin(), dlc.end());
         return args;
     };
-    const auto refused = [&](const std::string& name, const std::string& dlc, const std::string& reason) {
+    const auto refused = [&](const std::string& name, const std::vector<std::string>& dlc, const std::string& reason) {
         std::vector<std::string> args = game(name, dlc);
         args.push_back("--expect-reject");
-        return ExpectConnectorRejected(server.dir, name, args, reason);
+        return ExpectConnectorRejected(server.dir, name, args, reason).output;
     };
+    const std::string both = "message=This server needs DLC your game does not have: Island Bound and Gangs.";
     // Island Bound is the game's content 5, Gangs 10, Psych Ward 1.
-    Check(refused("base-game", "0", "reason=21")
-              .output.find("message=This server needs DLC your game does not have: Island Bound and Gangs.") !=
-          std::string::npos);
-    Check(refused("one-of-two", "34", "reason=21")
-              .output.find("message=This server needs DLC your game does not have: Gangs.") != std::string::npos);
-    Check(refused("no-steam", "unknown", "reason=21").output.find("could not ask Steam") != std::string::npos);
+    Check(refused("base-game", {"--dlc", "0", "--dlc-late"}, "reason=21").find(both) != std::string::npos);
+    Check(refused("one-of-two", {"--dlc", "34", "--dlc-late"}, "reason=21")
+              .find("message=This server needs DLC your game does not have: Gangs.") != std::string::npos);
+    Check(refused("no-steam", {"--dlc", "unknown"}, "reason=21").find("could not ask Steam") != std::string::npos);
+    // A game that knows at its Hello is refused there.
+    Check(refused("early", {"--dlc", "0"}, "reason=21").find(both) != std::string::npos);
     // A release that reports no DLC reads it as another version's refusal.
-    Check(refused("older-release", "unsent", "reason=2")
-              .output.find(std::string("PrisonMP ") + prisonmp::kVersion + " cannot tell a server which DLC you have. "
-                                                                           "Get the newest at hub.prison.mp/download.") !=
+    Check(refused("older-release", {"--dlc", "unsent"}, "reason=2")
+              .find(std::string("PrisonMP ") + prisonmp::kVersion + " cannot tell a server which DLC you have. "
+                                                                    "Get the newest at hub.prison.mp/download.") !=
           std::string::npos);
-    {
-        std::vector<std::string> args = game("owner", "1058");
+    for (const bool late : {true, false}) {
+        std::vector<std::string> args = game(late ? "owner" : "early-owner", {"--dlc", "1058"});
         args.insert(args.end(), {"--expect-actor", "1"});
-        ExpectConnectorOk(server.dir, "owner", args);
+        if (late) {
+            args.push_back("--dlc-late");
+        }
+        ExpectConnectorOk(server.dir, late ? "owner" : "early-owner", args);
     }
     StopServer(server);
-    Check(server.output.find("event=required-dlc dlc=island-bound,gangs") != std::string::npos);
-    Check(server.output.find("event=dlc-refused transport=2 cause=missing required=island-bound,gangs "
-                             "missing=island-bound,gangs") != std::string::npos);
-    Check(server.output.find("event=dlc-refused transport=3 cause=missing required=island-bound,gangs missing=gangs") !=
-          std::string::npos);
-    Check(server.output.find("event=dlc-refused transport=4 cause=unknown") != std::string::npos);
-    Check(server.output.find("event=dlc-refused transport=5 cause=old-game release=" + std::string(prisonmp::kVersion)) !=
-          std::string::npos);
-    Check(server.output.find("event=client-dlc transport=6 dlc=psych-ward,island-bound,gangs") != std::string::npos);
-    Check(server.output.find("event=hello-accepted transport=6 name=owner") != std::string::npos);
+    const auto logged = [&](const std::string& line) { return server.output.find(line) != std::string::npos; };
+    Check(logged("event=required-dlc dlc=island-bound,gangs"));
+    // The first three got as far as asking for a session, the next two did not.
+    Check(logged("event=hello-accepted transport=2 name=base-game"));
+    Check(logged("event=dlc-refused transport=2 cause=missing required=island-bound,gangs missing=island-bound,gangs"));
+    Check(logged("event=client-dlc transport=3 dlc=psych-ward,island-bound"));
+    Check(logged("event=dlc-refused transport=3 cause=missing required=island-bound,gangs missing=gangs"));
+    Check(logged("event=hello-accepted transport=4 name=no-steam"));
+    Check(logged("event=dlc-refused transport=4 cause=unknown required=island-bound,gangs"));
+    Check(logged("event=dlc-refused transport=5 cause=missing"));
+    Check(!logged("event=hello-accepted transport=5"));
+    Check(logged("event=dlc-refused transport=6 cause=old-game release=" + std::string(prisonmp::kVersion)));
+    Check(!logged("event=hello-accepted transport=6"));
+    Check(logged("event=client-dlc transport=7 dlc=psych-ward,island-bound,gangs"));
+    Check(logged("event=hello-accepted transport=7 name=owner"));
+    Check(logged("event=hello-accepted transport=8 name=early-owner"));
+    Check(!logged("event=dlc-refused transport=7") && !logged("event=dlc-refused transport=8"));
 }
 
 // Scenario: a nonzero expected resource-set hash that does not match the

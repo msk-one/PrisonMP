@@ -519,10 +519,26 @@ PRISONMP_TEST(protocol_session_request_roundtrip) {
         input.joinProof.fill(0x7e);
         input.identityProof.fill(0x3c);
         input.steamId = 76561197960287930ull;
+        input.dlcKnown = true;
+        input.dlc = (1u << 5) | (1u << 10);
         const auto bytes = prisonmp::EncodeSessionRequest(input);
-        Check(bytes.size() == 48 + 32 + 32 + 8);
+        Check(bytes.size() == 48 + 32 + 32 + 8 + 2);
         SessionRequest output;
         Check(prisonmp::DecodeSessionRequest(bytes.data(), bytes.size(), output));
+        Check(output.dlcSent && output.dlcKnown && output.dlc == input.dlc);
+        // Up to 0.3.0 it ends before the DLC.
+        SessionRequest older;
+        Check(prisonmp::DecodeSessionRequest(bytes.data(), bytes.size() - 2, older));
+        Check(!older.dlcSent && !older.dlcKnown && older.dlc == 0 && older.steamId == input.steamId);
+        input.dlcSent = false;
+        Check(prisonmp::EncodeSessionRequest(input) == std::vector<uint8_t>(bytes.begin(), bytes.end() - 2));
+        input.dlcSent = true;
+        // A game that could not ask Steam.
+        input.dlcKnown = false;
+        const auto unknown = prisonmp::EncodeSessionRequest(input);
+        Check(unknown.size() == bytes.size() && unknown[unknown.size() - 1] == 0 && unknown[unknown.size() - 2] == 0);
+        Check(prisonmp::DecodeSessionRequest(unknown.data(), unknown.size(), older) && older.dlcSent &&
+              !older.dlcKnown);
         Check(output.role == input.role);
         Check(output.requestNonce == input.requestNonce);
         Check(output.resourceProtocol == 1);

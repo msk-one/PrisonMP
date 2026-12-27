@@ -198,7 +198,9 @@ struct Hello {
     uint32_t nonce = 0;
     uint32_t features = kFeatures;
     // The DLC the game has, as it says itself (dlc.h); releases up to 0.3.0
-    // end before it. dlcKnown is false when the game could not ask Steam.
+    // end before it. dlcKnown is false when the game could not ask Steam,
+    // which is the rule this early in its start: the SessionRequest says it
+    // again.
     bool dlcSent = true;
     bool dlcKnown = false;
     uint16_t dlc = 0;
@@ -269,6 +271,10 @@ struct SessionRequest {
     // one. steamId is the claimed SteamID64, 0 when unknown.
     Sha256Digest identityProof{};
     uint64_t steamId = 0;
+    // The DLC the game has, as in Hello, asked again now that Steam answers.
+    bool dlcSent = true;
+    bool dlcKnown = false;
+    uint16_t dlc = 0;
 };
 
 struct SessionAccepted {
