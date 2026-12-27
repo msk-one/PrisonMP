@@ -1038,7 +1038,7 @@ void ScenarioOpSurvivesARestart() {
     prisonmp::test::ChildProcess host = startHost("host-1", hostOut);
     ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
     // The game hears of the right it got, and lost, without a rejoin.
-    SendLine(server, "op Warden");
+    SendLine(server, "op 1");
     ExpectServerLog(server, "event=speed-status-sent actor=1 speed=1 may-change=1", 5000);
     SendLine(server, "deop Warden");
     ExpectServerLog(server, "event=op-revoked identifier=license:", 5000);
@@ -1057,7 +1057,8 @@ void ScenarioOpSurvivesARestart() {
     const std::string open = "text=Second Player (player ";
     const std::string number = answered.substr(answered.find(open) + open.size(), 1);
     Check(answered.find("use /op " + number + ".") != std::string::npos);
-    Check(answered.find("event=op-granted") == std::string::npos);
+    // Only the console's "op 1" above has promoted anybody so far.
+    Check(prisonmp::test::CountOccurrences(answered, "event=op-granted") == 1);
     SendLine(server, "op " + number);
     ExpectServerLog(server, "event=op-granted identifier=license:", 5000);
     ExpectOutput(namedOut, "text=The server made you an admin.", 5000, "by-name");
