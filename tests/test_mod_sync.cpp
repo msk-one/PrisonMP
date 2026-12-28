@@ -524,6 +524,8 @@ PRISONMP_TEST(game_proxy_mod_sync_wiring) {
     Check(close != std::string::npos && upload != std::string::npos && shutdown != std::string::npos &&
           swap != std::string::npos && closed != std::string::npos);
     Check(upload < shutdown && shutdown < swap && swap < closed);
+    // A close that keeps the network (a land purchase) keeps the set.
+    Check(source.find("game_mods::BeforeMapClose(leaveNetwork &&", close) == swap);
     const size_t leave = source.find("void __fastcall LeaveHook(");
     const size_t kept = source.find("event=leave-kept-session", leave);
     const size_t left = source.find("game_mods::OnWorldLeft()", leave);

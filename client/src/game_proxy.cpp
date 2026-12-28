@@ -1933,7 +1933,12 @@ void __fastcall CloseMapHook(void* app, bool leaveNetwork) {
         UploadFinalCheckpoint(app);
     }
     if (g_closeMapShutdownReturn != 0 && reinterpret_cast<uintptr_t>(_ReturnAddress()) != g_closeMapShutdownReturn) {
-        prisonmp::game_mods::BeforeMapClose(g_adapter && g_adapter->Phase() == prisonmp::SessionPhase::Joined &&
+        // Only a close that leaves the network leaves the server's world. The
+        // game also closes the map to make it bigger after a land purchase,
+        // and stays in the session: switching to the player's own mods there
+        // left the game unable to join again without a restart.
+        prisonmp::game_mods::BeforeMapClose(leaveNetwork && g_adapter &&
+                                            g_adapter->Phase() == prisonmp::SessionPhase::Joined &&
                                             !g_adapter->KeepsSessionOnMapClose());
     }
     g_closeMap(app, leaveNetwork);
