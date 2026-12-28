@@ -302,6 +302,7 @@ private:
     void FinishCheckpoint();
     // The simulator's own save, uploaded as it closes its world.
     void OnCheckpointUpload(ClientState& client, const ENetPacket* packet);
+    void KeepOwnMods(ServerWorld& world, const char* from);
     void FinishCheckpointUpload(ClientState& client);
     // Runs the loop until no transfer is active or the deadline passes.
     void DrainForShutdownCheckpoint();
