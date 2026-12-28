@@ -405,6 +405,12 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.failureConditions = value == "1";
+        } else if (key == "update_notice") {
+            if (value != "0" && value != "1") {
+                error = LinePrefix(lineNumber) + "update_notice must be 0 or 1";
+                return false;
+            }
+            config.updateNotice = value == "1";
         } else if (key == "staff_budget_limit") {
             if (value != "0" && value != "1") {
                 error = LinePrefix(lineNumber) + "staff_budget_limit must be 0 or 1";

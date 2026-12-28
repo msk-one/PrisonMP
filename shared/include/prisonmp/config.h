@@ -65,6 +65,9 @@ struct ServerConfig {
     uint32_t sessionDeadlineSeconds = 120;
     // Chat lines one player may send: so many a minute, and so many at once
     // after a quiet while. 0 a minute turns the limit off.
+    // Tell a player whose PrisonMP is older than the server's, once in the
+    // chat, that a newer release is out.
+    bool updateNotice = true;
     uint32_t chatLinesPerMinute = 60;
     uint32_t chatBurst = 5;
     std::string logPath;

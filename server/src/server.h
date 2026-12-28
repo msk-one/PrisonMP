@@ -132,6 +132,8 @@ private:
         uint32_t chatDropped = 0;
         // The optional protocol parts the game's Hello says it knows.
         uint32_t features = 0;
+        // The PrisonMP release the game's Hello named.
+        std::string release;
         // The DLC the game says it has (dlc.h), once it knew.
         bool dlcKnown = false;
         uint16_t dlc = 0;

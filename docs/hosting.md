@@ -281,6 +281,7 @@ so a typo stops the server instead of being ignored.
 | `content_mask` | `0` | DLC content a joiner must enable, a 15-bit mask |
 | `required_dlc` | none | the DLC a player's game must have to join, by name and separated by commas ([DLC](#dlc)). Players need 0.3.1 or later for it |
 | `failure_conditions` | `0` | `1` keeps the world's own failure conditions; `0` switches them off and brings a failed prison back |
+| `update_notice` | `1` | the server tells a player whose PrisonMP is older than its own, once in the chat, that a newer release is out; `0` says nothing |
 | `staff_budget_limit` | `1` | `0` lets players hire staff the daily cashflow does not cover yet; the game itself asks for an accountant first. Players need 0.2.2 or later for it |
 | `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather`, `unlimited_funds`, `cheats` | the prison's own | `0` or `1`: what the game asks before it creates a prison ([prison options](#prison-options)) |
 | `checkpoint_seconds` | `300` | 0-86400, 0 keeps only console and shutdown checkpoints |

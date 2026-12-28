@@ -452,6 +452,15 @@ bool ValidateServerBootstrap(const ServerCommandLine& command, std::vector<Resou
     if (!LoadServerWorld(command.config, world, error)) {
         return false;
     }
+    bool modsRewritten = false;
+    if (!SetWorldMods(world, mods, modsRewritten, error)) {
+        error = "world: " + error;
+        return false;
+    }
+    if (modsRewritten) {
+        notes.push_back("event=world-mods detail=the prison named other mods than this server runs; it now names the "
+                        "server's " + std::to_string(mods.mods.size()));
+    }
     if (!command.config.logPath.empty()) {
         std::ofstream probe(command.config.logPath, std::ios::app);
         if (!probe.good()) {
@@ -988,6 +997,7 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     client.ready = true;
     client.name = hello.clientName.empty() ? "client" : hello.clientName;
     client.requestedName = hello.clientName;
+    client.release = hello.release;
     client.features = hello.features;
     Logf("event=hello-accepted transport=%u name=%s nonce=%u", id, client.name.c_str(),
          hello.nonce);
@@ -4251,7 +4261,9 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
         config.worldPath = worldResetFile_.string();
     }
     ServerWorld fresh;
-    if (!LoadServerWorld(config, fresh, error) || !fresh.Loaded()) {
+    bool modsRewritten = false;
+    if (!LoadServerWorld(config, fresh, error) || !fresh.Loaded() ||
+        !SetWorldMods(fresh, mods_, modsRewritten, error)) {
         if (error.empty()) {
             error = "the world file did not load";
         }
@@ -4275,6 +4287,10 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
             Logf("event=world-reset result=error by=%s error=%s", by.c_str(), error.c_str());
             return false;
         }
+    }
+    if (modsRewritten) {
+        Logf("event=world-mods detail=the prison named other mods than this server runs; it now names the server's %zu",
+             mods_.mods.size());
     }
     world_ = std::move(fresh);
     checkpointWanted_ = false;
@@ -4312,6 +4328,13 @@ void Server::OnSessionBecameReady(uint16_t transportId, uint16_t actorId) {
         return;
     }
     it->second.loadFailures = 0;
+    // Older releases of this protocol play here, but nothing tells their
+    // players that a newer one is out: the launchers up to 0.3.1 do not look.
+    if (command_.config.updateNotice && !it->second.release.empty() && it->second.release[0] >= '0' &&
+        it->second.release[0] <= '9' && NewerRelease(kVersion, it->second.release)) {
+        Logf("event=update-notice actor=%u release=%s", actorId, it->second.release.c_str());
+        SendChatTo(actorId, OlderReleaseNotice(it->second.release, kVersion, kDownloadShort));
+    }
     ElectSimulator(it->second);
     const SessionRecord* readyRecord = SessionFor(it->second);
     if (readyRecord && readyRecord->role == StockRole::Host) {

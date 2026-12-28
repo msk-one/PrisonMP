@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace prisonmp {
 
@@ -18,6 +19,13 @@ struct VersionSide {
     // Empty when that side did not say it.
     std::string release;
 };
+
+// True when release a is newer than b, by their first three numbers
+// ("0.10.0" over "0.9.9"). Text that is no release is never newer.
+bool NewerRelease(std::string_view a, std::string_view b);
+// What a server says in the chat, once, to a player whose PrisonMP is older
+// than its own but plays with it all the same.
+std::string OlderReleaseNotice(std::string_view player, std::string_view server, const char* link);
 
 // "PrisonMP 0.2.0", or as much as is known about a side that named no release.
 std::string VersionName(const VersionSide& side);

@@ -385,6 +385,14 @@ PRISONMP_TEST(config_staff_budget_limit_default_on) {
     Check(FailsWith("config_version=1\nstaff_budget_limit=off\n", "staff_budget_limit must be 0 or 1"));
 }
 
+PRISONMP_TEST(config_update_notice_default_on) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error) && config.updateNotice);
+    Check(ParseServerConfig("config_version=1\nupdate_notice=0\n", config, error) && !config.updateNotice);
+    Check(FailsWith("config_version=1\nupdate_notice=no\n", "update_notice must be 0 or 1"));
+}
+
 PRISONMP_TEST(config_chat_limit_keys) {
     ServerConfig config;
     std::string error;

@@ -1,5 +1,6 @@
 #include "prisonmp/version_notice.h"
 
+#include <array>
 #include <utility>
 
 namespace prisonmp {
@@ -10,6 +11,28 @@ namespace {
 // release.
 constexpr uint16_t kLastUnnamedProtocol = 13;
 
+}
+
+bool NewerRelease(std::string_view a, std::string_view b) {
+    const auto parse = [](std::string_view text) {
+        std::array<int, 3> parts{};
+        for (int& part : parts) {
+            const size_t dot = text.find('.');
+            const std::string_view digits = text.substr(0, dot);
+            if (digits.empty() || digits.size() > 6 || digits.find_first_not_of("0123456789") != std::string_view::npos) {
+                break;
+            }
+            part = std::stoi(std::string(digits));
+            text = dot == std::string_view::npos ? std::string_view() : text.substr(dot + 1);
+        }
+        return parts;
+    };
+    return parse(a) > parse(b);
+}
+
+std::string OlderReleaseNotice(std::string_view player, std::string_view server, const char* link) {
+    return "PrisonMP " + std::string(server) + " is out and has fixes your " + std::string(player) +
+           " lacks. Get it at " + link + " when you are done here.";
 }
 
 std::string VersionName(const VersionSide& side) {
