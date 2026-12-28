@@ -10,7 +10,7 @@
 --   /lockdown on|off    lock every door, or end it
 --   /calm               every rioting prisoner gives up
 --   /riot or /riot N    every prisoner starts a riot, or N of them
---   /build              finish everything that waits to be built
+--   /build, /ib         finish everything that waits to be built
 --   /cleanup prisoners  every prisoner leaves the prison
 --   /cleanup buildings  everything built goes: objects, walls and floors
 --   /time HH or HH:MM   run the clock ahead to that time
@@ -178,12 +178,20 @@ prisonmp.registerCommand('spawn', function(source, args)
   local kind = args[1]
   if not kind or not kind:match('^[%w_]+$') or #kind > 64 then return tell(source, 'Use /spawn TYPE, such as /spawn Bed') end
   atMouse(source, function(x, y)
+    -- The game's names start with a capital: Bed, Fire, Prisoner, Knife.
+    local typed = kind
     local ok, id = prisonmp.spawnObject(kind, x, y)
+    if ok and not id and kind:match('^%l') then
+      kind = kind:sub(1, 1):upper() .. kind:sub(2)
+      ok, id = prisonmp.spawnObject(kind, x, y)
+    end
     if not ok then return refused(source, 'Spawning', id) end
-    if not id then return tell(source, 'The game has no object called ' .. kind) end
+    if not id then
+      return tell(source, 'The game has no object called ' .. typed .. '. Names are as the game writes them, such as Bed, Fire, Prisoner or Knife')
+    end
     tell(source, string.format('Spawned %s at %d, %d', kind, math.floor(x), math.floor(y)))
   end)
-end, true, 'put an object under your mouse, such as /spawn Bed')
+end, true, 'put an object, a prisoner or a fire under your mouse, such as /spawn Bed')
 
 prisonmp.registerCommand('remove', function(source)
   atMouse(source, function(x, y)
@@ -252,15 +260,58 @@ prisonmp.registerCommand('riot', function(source, args)
   end)
 end, true, 'start a riot with every prisoner, or with the number you give')
 
-prisonmp.registerCommand('build', function(source)
+-- The simulating game finishes a hundred jobs a call and reports each one to
+-- the server, so a big plan goes in rounds with a pause. What a finished job
+-- uncovers, the lights of a room whose walls just went up, joins the queue a
+-- moment later, on the game's own next look at its building sites: two
+-- seconds without a job end it.
+local BUILD_PAUSE_MS = 400
+local BUILD_ROUNDS = 600
+local BUILD_EMPTY_ROUNDS = 5
+local building = false
+
+local function build(source)
+  if building then return tell(source, 'A /build is already running') end
+  building = true
   prisonmp.thread(function()
-    local ok, finished = prisonmp.finishBuilding()
-    if not ok then return refused(source, 'Building', finished) end
-    if finished > 0 then announce(source, 'finished everything that waited to be built') end
-    tell(source, finished == 0 and 'Nothing waits to be built'
-      or finished .. (finished == 1 and ' building job' or ' building jobs') .. ' finished')
+    local total, empty, failed = 0, 0, nil
+    -- Whatever goes wrong in a round, the next /build may run.
+    pcall(function()
+      for round = 1, BUILD_ROUNDS do
+        local ok, finished = prisonmp.finishBuilding()
+        if not ok then failed = finished break end
+        total = total + finished
+        empty = finished == 0 and empty + 1 or 0
+        if empty >= BUILD_EMPTY_ROUNDS or (total == 0 and round == 1) then break end
+        if round == 1 and finished >= 100 then tell(source, 'Building. A big plan takes a moment') end
+        prisonmp.wait(BUILD_PAUSE_MS)
+      end
+    end)
+    -- What was built this way needs no concrete, bricks or steel: the trucks
+    -- that would bring them only block the road for the prisoners' bus.
+    local stacks = 0
+    if total > 0 then
+      pcall(function()
+        for round = 1, BUILD_ROUNDS do
+          local ok, removed, more = prisonmp.cancelDeliveries()
+          if not ok then break end
+          stacks = stacks + removed
+          if not more then break end
+          prisonmp.wait(BUILD_PAUSE_MS)
+        end
+      end)
+    end
+    building = false
+    if failed and total == 0 then return refused(source, 'Building', failed) end
+    if total > 0 then announce(source, 'finished everything that waited to be built') end
+    tell(source, total == 0 and 'Nothing waits to be built'
+      or total .. (total == 1 and ' building job' or ' building jobs') .. ' finished'
+        .. (stacks > 0 and '. ' .. stacks .. (stacks == 1 and ' stack' or ' stacks') .. ' on the trucks sent back' or ''))
   end)
-end, true, 'finish everything that waits to be built, installed or dismantled')
+end
+
+prisonmp.registerCommand('build', build, true, 'finish everything that waits to be built, installed or dismantled')
+prisonmp.registerCommand('ib', build, true, 'instant build, the short name of /build')
 
 -- The ground is cleared in boxes: one chunk on the simulating game may only
 -- do so much at once. Objects and prisoners go 300 at a time with a pause,

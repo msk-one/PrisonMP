@@ -45,6 +45,10 @@ master_server=hub.prison.mp:27160
 # address_connects_per_minute=120
 # address_joins_per_minute=8
 # session_deadline_seconds=120
+# Chat lines one player may send: so many a minute, and so many at once after
+# a quiet while. A line over it is not sent, and the player is told.
+# chat_lines_per_minute=60
+# chat_burst=5
 
 # The world this server owns: a .prison save loaded at boot with the game's own
 # parser (no game runs on the server). The console's world command reports it

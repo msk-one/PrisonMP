@@ -172,6 +172,10 @@ void SnapshotCoordinator::Tick(uint64_t nowMs) {
     const int64_t sinceChunkMs = static_cast<int64_t>(nowMs) - static_cast<int64_t>(lastChunkAtMs_);
     switch (progress_.state) {
     case SnapshotState::Pausing:
+        if (inStateMs > static_cast<int64_t>(kSnapshotPauseTimeoutMs)) {
+            AbortInternal(DisconnectReason::Timeout);
+        }
+        break;
     case SnapshotState::DrainingGameplay:
         if (inStateMs > static_cast<int64_t>(kSnapshotPauseDrainTimeoutMs)) {
             AbortInternal(DisconnectReason::Timeout);

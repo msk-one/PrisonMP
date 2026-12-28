@@ -207,6 +207,10 @@ prisonmp::DisconnectReason g_serverMessageReason = prisonmp::DisconnectReason::N
 // The server refused this game for good (RefusesForGood): the game says so
 // once and does not connect again.
 std::atomic<bool> g_refused{false};
+// A server that refused this game's mods is not asked again by itself before
+// this time: every such connection ends the same way, a second apart.
+std::atomic<uint64_t> g_idleReconnectHoldUntilMs{0};
+constexpr uint64_t kModRefusalHoldMs = 60000;
 prisonmp::DisconnectReason g_refusedReason = prisonmp::DisconnectReason::None;
 bool g_refusalShown = false;
 
@@ -3195,6 +3199,9 @@ void HandleStandaloneReceive(const ENetEvent& event) {
         prisonmp::Disconnect disconnect;
         if (prisonmp::DecodeDisconnect(event.packet->data, event.packet->dataLength, disconnect)) {
             Postf("event=enet-server-disconnect reason=%u message=%s", static_cast<uint16_t>(disconnect.reason), disconnect.message.c_str());
+            if (disconnect.reason == prisonmp::DisconnectReason::ModMismatch) {
+                g_idleReconnectHoldUntilMs = prisonmp::CurrentTimeMs() + kModRefusalHoldMs;
+            }
             {
                 std::lock_guard<std::mutex> lock(g_serverMessageLock);
                 g_serverMessage = disconnect.message;
@@ -3428,6 +3435,7 @@ void RunEnetClient() {
         }
         const bool rejoining = g_adapter && !g_refused.load() && g_adapter->Rejoining();
         if (!server && mayConnect && g_adapter->WantsIdleTransport() &&
+            (rejoining || prisonmp::CurrentTimeMs() >= g_idleReconnectHoldUntilMs.load()) &&
             idleReconnect.PollDue(now, rejoining ? prisonmp::kRejoinReconnectMaxDelayMs
                                                  : prisonmp::kIdleReconnectMaxDelayMs)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);

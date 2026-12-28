@@ -238,13 +238,13 @@ The sample resource `admin_tools` adds more. Turn it on with
 ```
 /money, /money AMOUNT, /money +AMOUNT, /money -AMOUNT
 /research, /research NAME, /research all
-/spawn TYPE           an object under your mouse, such as /spawn Bed
+/spawn TYPE           an object under your mouse, such as /spawn Bed; also Fire, Prisoner, Knife
 /remove               the object under your mouse, never a person
 /goto PLAYER          look where that player looks
 /lockdown on|off
 /calm                 every rioting prisoner gives up
 /riot, /riot NUMBER   every prisoner starts a riot, or that many
-/build                finish everything that waits to be built
+/build, /ib           finish everything that waits to be built
 /cleanup prisoners    every prisoner leaves the prison
 /cleanup buildings    everything built goes: objects, walls and floors
 /time HH, /time HH:MM run the clock ahead to that time

@@ -16,6 +16,8 @@ extern "C" {
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <chrono>
+#include <thread>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,7 +51,8 @@ local function resolve(h)
 end
 Object = {
   Spawn = function(kind, x, y)
-    if kind == 'Nonsense' then return nil end
+    -- The game knows its types by their exact names.
+    if kind == 'Nonsense' or kind == 'nonsense' or kind == 'fire' then return nil end
     world.size = world.size + 1
     world.unique = world.unique + 7
     local o = {u = world.unique, kind = kind, x = x, y = y}
@@ -65,6 +68,7 @@ Object = {
     if name == 'Type' then return o.kind end
     if name == 'Pos.x' then return o.x end
     if name == 'Pos.y' then return o.y end
+    if o[name] ~= nil then return o[name] end
     return o.properties and o.properties[name]
   end,
   SetProperty = function(h, name, value)
@@ -134,10 +138,19 @@ if not world.old then
     world.rioting = 0
     return calmed
   end
+  -- A hundred jobs a call, as the game does. What they uncover (later) waits
+  -- once the first are done.
   PrisonMP.FinishBuilding = function()
-    local waiting = world.waiting or 0
-    world.waiting = 0
-    return waiting
+    world.buildCalls = (world.buildCalls or 0) + 1
+    local done = math.min(world.waiting or 0, 100)
+    world.waiting = (world.waiting or 0) - done
+    if done == 0 and world.later then world.waiting, world.later = world.later, nil end
+    return done
+  end
+  PrisonMP.CancelBuildingOrders = function()
+    local ordered = world.ordered or 0
+    world.ordered = 0
+    return ordered
   end
   PrisonMP.ObjectList = function(what)
     local ids = {}
@@ -632,6 +645,21 @@ struct AdminTools {
         return sent.empty() ? "" : sent.back();
     }
 
+    // For a command that pauses between its rounds: waits for the answer.
+    void ExpectSoon(uint16_t actor, const std::string& line, const std::string& answer) {
+        std::string got = Type(actor, line);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (got != answer && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            const std::string next = Pump();
+            got = next.empty() ? got : next;
+        }
+        if (got != answer) {
+            std::printf("%s: '%s', expected '%s'\n", line.c_str(), got.c_str(), answer.c_str());
+        }
+        Check(got == answer);
+    }
+
     void Expect(uint16_t actor, const std::string& line, const std::string& answer) {
         const std::string got = Type(actor, line);
         if (got != answer) {
@@ -667,7 +695,7 @@ PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
 
     // Both commands tell /help what they do, and that they are for admins.
     const std::vector<prisonmp::CommandInfo> commands = tools.manager->Commands();
-    Check(commands.size() == 11 && commands[0].name == "money" && commands[1].name == "research");
+    Check(commands.size() == 12 && commands[0].name == "money" && commands[1].name == "research");
     for (const prisonmp::CommandInfo& command : commands) {
         Check(command.restricted && !command.description.empty());
     }
@@ -717,7 +745,14 @@ PRISONMP_TEST(admin_tools_spawn_and_remove_at_the_mouse) {
     Check(tools.Here(2, "mouse", at(10), at(11)) == to + "Spawned Bed at 10, 11");
     Check(tools.Here(2, "mouse", at(10), at(11)).empty());
     tools.Expect(2, "spawn Nonsense", "2 admin_tools:where mouse");
-    Check(tools.Here(2, "mouse", at(10), at(11)) == to + "The game has no object called Nonsense");
+    Check(tools.Here(2, "mouse", at(10), at(11)) ==
+          to + "The game has no object called Nonsense. Names are as the game writes them, such as Bed, Fire, "
+               "Prisoner or Knife");
+    // Typed without its capital, the name is tried with it.
+    tools.Expect(2, "spawn fire", "2 admin_tools:where mouse");
+    Check(tools.Here(2, "mouse", at(20), at(21)) == to + "Spawned Fire at 20, 21");
+    tools.Expect(2, "spawn nonsense", "2 admin_tools:where mouse");
+    Check(tools.Here(2, "mouse", at(10), at(11)).find("The game has no object called nonsense.") != std::string::npos);
     tools.Expect(2, "spawn Bed", "2 admin_tools:where mouse");
     Check(tools.Here(2, "mouse", prisonmp::ScriptNil(), prisonmp::ScriptNil()) == to + "Point at the prison with your mouse");
     // The guard is nearer than the bed, and stays.
@@ -760,10 +795,32 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     }
     tools.Expect(2, "calm", to + "46 prisoners gave up. They may riot again if the cause is still there");
     AdminTools site("{size = 0, unique = 1, slots = {}, waiting = 37}");
-    site.Expect(2, "build", to + "37 building jobs finished");
+    site.ExpectSoon(2, "build", to + "37 building jobs finished");
     Check(site.sent.size() == 2 && site.sent[0] == "1 admin_tools:notice Bo finished everything that waited to be built");
     site.Expect(2, "build", to + "Nothing waits to be built");
     Check(site.sent.size() == 1);
+    // A big plan goes a hundred jobs a round, and what the first jobs
+    // uncover is finished too: one /build does it all. /ib is its short name.
+    AdminTools plan("{size = 0, unique = 1, slots = {}, waiting = 237, later = 5}");
+    plan.ExpectSoon(2, "ib", to + "242 building jobs finished");
+    const std::vector<ScriptValue> calls = plan.game.Run("return FakeWorld().buildCalls, FakeWorld().waiting");
+    Check(calls.size() == 3 && calls[1].integerValue == 10 && calls[2].integerValue == 0);
+    // What was ordered for it is called off: the order, and the bricks and
+    // steel still on a truck. Food on the same truck, bricks a workman
+    // carries and bricks on the ground stay.
+    AdminTools road(
+        "{size = 7, unique = 100, waiting = 3, ordered = 60, slots = {"
+        "{u = 11, kind = 'SupplyTruck', x = 1, y = 1}, {u = 12, kind = 'Workman', x = 5, y = 5}, "
+        "{u = 13, kind = 'Stack', x = 1, y = 1, Contents = 'Brick', Loaded = true, ['CarrierId.u'] = 11}, "
+        "{u = 14, kind = 'Stack', x = 1, y = 1, Contents = 'Steel', Loaded = true, ['CarrierId.u'] = 11}, "
+        "{u = 15, kind = 'Stack', x = 1, y = 1, Contents = 'Ingredients', Loaded = true, ['CarrierId.u'] = 11}, "
+        "{u = 16, kind = 'Stack', x = 5, y = 5, Contents = 'Brick', Loaded = true, ['CarrierId.u'] = 12}, "
+        "{u = 17, kind = 'Stack', x = 8, y = 8, Contents = 'Brick'}}}");
+    road.ExpectSoon(2, "build", to + "3 building jobs finished. 2 stacks on the trucks sent back");
+    const std::vector<ScriptValue> left = road.game.Run(
+        "local w, ids = FakeWorld(), {} for i = 1, w.size do if w.slots[i] then ids[#ids + 1] = w.slots[i].u end end "
+        "return table.concat(ids, ' '), w.ordered");
+    Check(left.size() == 3 && left[1].stringValue == "11 12 15 16 17" && left[2].integerValue == 0);
     AdminTools locked("{size = 0, unique = 1, slots = {}, free = 0}");
     locked.Expect(2, "riot", to + "Nobody is free to start a riot");
     tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");
@@ -833,7 +890,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "ObjectList", "WorldSize", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "ObjectList", "WorldSize", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);

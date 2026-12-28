@@ -32,10 +32,13 @@ int32_t CalmRiot();
 // everyone for 0. Those the game keeps out of a forced riot stay out. How
 // many started, -1 when unavailable.
 int32_t StartRiot(int32_t count);
-// Everything that waits to be built, installed or dismantled is done at
-// once, as if a workman had just finished each job. How many jobs, -1 when
-// unavailable.
+// What waits to be built, installed or dismantled is done at once, as if a
+// workman had just finished each job, up to 100 jobs a call. How many jobs,
+// -1 when unavailable.
 int32_t FinishBuilding();
+// Takes the concrete, bricks and steel the prison has on order off the order:
+// how many, -1 when unavailable. Game thread.
+int32_t CancelBuildingOrders();
 // The ids of the world's prisoners, or of every object that is neither a
 // prisoner nor staff, as "ID,ID,...". Empty without a world.
 std::string ObjectList(bool prisoners);

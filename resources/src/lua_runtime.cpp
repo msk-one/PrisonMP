@@ -1206,6 +1206,31 @@ int ApiRemovePrisoners(lua_State* lua) {
     return SendNative(lua, *state, 1, kDecodeNone, "removePrisoners");
 }
 
+// What was ordered for building and has not arrived is called off: the
+// concrete, bricks and steel on the prison's order (a game of 0.3.1 or
+// newer), and the stacks of them still on a truck. Answers how many stacks
+// went, whether there are more, and how much came off the order.
+int ApiCancelDeliveries(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatNative(*state,
+                      "local list = PrisonMP.ObjectList "
+                      "if not list then error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local cancel = PrisonMP.CancelBuildingOrders local ordered = cancel and cancel() or 0 "
+                      "local building = {Concrete = true, Brick = true, Steel = true} local n = 0 "
+                      "for id in list(2):gmatch('%%d+') do local o = find(tonumber(id)) "
+                      "if o and Object.GetProperty(o, 'Type') == 'Stack' and Object.GetProperty(o, 'Loaded') "
+                      "and building[tostring(Object.GetProperty(o, 'Contents'))] then "
+                      "local carrier = tonumber(Object.GetProperty(o, 'CarrierId.u')) "
+                      "local truck = carrier and carrier > 0 and find(carrier) "
+                      "if truck and tostring(Object.GetProperty(truck, 'Type')):find('Truck', 1, true) then "
+                      "if n >= %d then return n, true, math.max(ordered, 0) end Object.Delete(o) n = n + 1 end "
+                      "end end return n, false, math.max(ordered, 0)",
+                      kMaxNativeDeletes)) {
+        return luaL_error(lua, "cancelDeliveries: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "cancelDeliveries");
+}
+
 // Everything players put into the prison goes: each object that is not a
 // person, an animal, a vehicle or a tree. Answers how many went and whether
 // there are more.
@@ -2538,6 +2563,7 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.finishBuilding", ApiFinishBuilding},
     {"prisonmp.removePrisoners", ApiRemovePrisoners},
     {"prisonmp.removeObjects", ApiRemoveObjects},
+    {"prisonmp.cancelDeliveries", ApiCancelDeliveries},
     {"prisonmp.clearGround", ApiClearGround},
     {"prisonmp.getWorldSize", ApiGetWorldSize},
     {"prisonmp.reloadPlayers", ApiReloadPlayers},

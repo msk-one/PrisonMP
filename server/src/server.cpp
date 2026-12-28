@@ -77,16 +77,19 @@ constexpr uint64_t kSimulatorCandidateIdleMs = 20000;
 // large populated prison (host about 180 events/s and 170 KB/s; joiners about 45 events/s after
 // ready and 245/s during their world load). The save-path RPCs are paced by
 // the transfer protocol and are not counted. Exceeding a budget is
-// RateLimited.
-constexpr double kHostStockEventsPerSecond = 1000;
+// RateLimited. The game that runs the prison reports a big change all at
+// once: a plan of 800 jobs that finishes in one tick is 2,400 events within
+// a second, and losing that game costs everyone the minutes since the last
+// checkpoint. So it may save up ten seconds of its budget.
+constexpr double kHostStockEventsPerSecond = 2000;
 constexpr double kHostStockBytesPerSecond = 2.0 * 1024 * 1024;
 constexpr double kPlayerStockEventsPerSecond = 300;
 constexpr double kPlayerStockBytesPerSecond = 256.0 * 1024;
+constexpr double kHostStockBurstSeconds = 10;
 constexpr double kStockBurstSeconds = 2;
-// Chat: five lines at once, then one per second; twenty refused lines in a
-// row end the session for rate.
-constexpr double kChatMessagesPerSecond = 1;
-constexpr double kChatBurst = 5;
+// Chat: chat_burst lines at once, then chat_lines_per_minute (five and sixty
+// unless server.conf says otherwise); twenty refused lines in a row end the
+// session for rate.
 constexpr uint32_t kMaxChatDropsInRow = 20;
 constexpr char kRestartNote[] = "Using code loaded at server startup. Restart the server to pick up edits.";
 // Client script events: per player, dropped past the rate and rejected after
@@ -882,10 +885,10 @@ void Server::OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet
             const bool host = record && record->role == StockRole::Host;
             const double events = host ? kHostStockEventsPerSecond : kPlayerStockEventsPerSecond;
             const double bytes = host ? kHostStockBytesPerSecond : kPlayerStockBytesPerSecond;
+            const double burst = host ? kHostStockBurstSeconds : kStockBurstSeconds;
             const uint64_t now = CurrentTimeMs();
-            if (!client.stockEvents.Take(1, events, events * kStockBurstSeconds, now) ||
-                !client.stockBytes.Take(static_cast<double>(packet->dataLength), bytes,
-                                        bytes * kStockBurstSeconds, now)) {
+            if (!client.stockEvents.Take(1, events, events * burst, now) ||
+                !client.stockBytes.Take(static_cast<double>(packet->dataLength), bytes, bytes * burst, now)) {
                 if (decoded) {
                     RejectStockEvent(client, peek, "rate-limited", DisconnectReason::RateLimited,
                                      "stock event rate limit", "too many messages at once");
@@ -4451,9 +4454,16 @@ void Server::OnChat(ClientState& client, const ENetPacket* packet) {
         Reject(client, DisconnectReason::Malformed, "chat requires a session");
         return;
     }
-    if (!client.chat.Take(1, kChatMessagesPerSecond, kChatBurst, CurrentTimeMs())) {
+    const uint32_t perMinute = command_.config.chatLinesPerMinute;
+    const double burst = (std::max)(command_.config.chatBurst, 1u);
+    if (perMinute != 0 && !client.chat.Take(1, perMinute / 60.0, burst, CurrentTimeMs())) {
         ++client.chatDropped;
         Logf("event=chat-dropped actor=%u reason=rate dropped=%u", record->actorId, client.chatDropped);
+        if (client.chatDropped == 1) {
+            // Told once for a run of dropped lines, so the answer is no flood itself.
+            SendChatTo(record->actorId, "Slow down: this server takes " + std::to_string(perMinute) +
+                                            " chat lines a minute. Your last line was not sent.");
+        }
         if (client.chatDropped >= kMaxChatDropsInRow) {
             Reject(client, DisconnectReason::RateLimited, "chat rate limit");
         }

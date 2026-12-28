@@ -63,6 +63,10 @@ struct ServerConfig {
     // a connection may stay without one. 0 turns a limit off.
     AddressLimitSettings addressLimits;
     uint32_t sessionDeadlineSeconds = 120;
+    // Chat lines one player may send: so many a minute, and so many at once
+    // after a quiet while. 0 a minute turns the limit off.
+    uint32_t chatLinesPerMinute = 60;
+    uint32_t chatBurst = 5;
     std::string logPath;
     // The world the server owns: a .prison file loaded at boot. A public
     // server needs one, because no game may host on it. On loopback a test

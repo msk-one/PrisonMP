@@ -29,7 +29,7 @@ takes no game as the host.
 | Joining | The join password never goes over the network: a game answers a random challenge, new for every connection, with a keyed hash ([protocol.md](protocol.md#join-password)). Compared in constant time and never logged. Bans checked before any resource is sent, `ip:` bans as soon as a connection is made. |
 | Identity | `license:` ids from a per-PC key the game proves without sending, different on every server. `steam:` ids are claimed, so never grant rights to them. |
 | Game messages | Every message is checked against size bounds and role rules (what a non-simulating game may send), enforced by default. A message that breaks them is dropped or ends the connection ([below](#game-messages-the-server-refuses)). |
-| Floods | Token buckets per player for game messages (simulator 1000/s and 2 MiB/s, others 300/s and 256 KiB/s), chat and script events; queued data capped. |
+| Floods | Token buckets per player for game messages (simulator 2000/s and 2 MiB/s, with ten seconds of it saved up, others 300/s and 256 KiB/s), chat and script events; queued data capped. |
 | Reconnects | 64-bit random reconnect tokens bound to the player's role, valid only for 30 s after a drop, never logged. |
 | Resources | Lua sandbox (no io, os, debug or module loading), instruction limit per invocation, memory cap, bounded sends. Clients may only read the game's world; world changes go through the server. |
 | HTML pages | Rendered in a separate process from files the joined server delivered; popups blocked. |
