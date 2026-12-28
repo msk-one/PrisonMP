@@ -1900,6 +1900,21 @@ void Server::HandleCheckpointSaveRpc(ClientState& host, const StockEvent& stock)
     }
 }
 
+// A prison a game saved names the mods that game ran. The prison this server
+// keeps and serves names the server's own, or the next game to load it
+// would go looking for the others.
+void Server::KeepOwnMods(ServerWorld& world, const char* from) {
+    bool changed = false;
+    std::string error;
+    if (!SetWorldMods(world, mods_, changed, error)) {
+        Logf("event=world-mods from=%s result=error error=%s", from, error.c_str());
+    } else if (changed) {
+        Logf("event=world-mods from=%s detail=the prison named other mods than this server runs; it now names the "
+             "server's %zu",
+             from, mods_.mods.size());
+    }
+}
+
 void Server::FinishCheckpoint() {
     const uint64_t transferId = transfer_.transferId;
     const std::vector<uint8_t>& block = coordinator_.CompressedSnapshot();
@@ -1920,6 +1935,7 @@ void Server::FinishCheckpoint() {
              static_cast<unsigned long long>(transferId), mask, world_.contentMask);
     }
     world.path = checkpointPath_;
+    KeepOwnMods(world, "checkpoint");
     world_ = std::move(world);
     if (!SaveCheckpoint(world_, checkpointPath_, error)) {
         Logf("event=checkpoint-write-failed transfer=%llu path=%s error=%s",
@@ -2012,6 +2028,7 @@ void Server::FinishCheckpointUpload(ClientState& client) {
                  world_.contentMask);
         }
         world.path = checkpointPath_;
+        KeepOwnMods(world, "simulator-close");
         world_ = std::move(world);
         if (command_.config.checkpointSeconds != 0) {
             nextCheckpointMs_ = CurrentTimeMs() + command_.config.checkpointSeconds * 1000ull;
