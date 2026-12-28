@@ -9,6 +9,7 @@ Players:
 
 Server owners:
 - You are an admin of your own server without copying an identifier: `host_admin=1` in `server.conf` makes the player on the server's own PC an admin, and `start-server.bat` writes that line into a new `server.conf`. Add it yourself to an older one. The server tells you so when you join, and `/help` lists what you can type.
+- The admin panel has buttons to save the prison and to stop the server, and `start-server.bat` says where the panel is.
 - A prison made with other mods than your server runs no longer throws out the players who have those mods. Their game used to switch to the mods the save named, close the prison and leave them in a paused copy of their own. The prison the server serves now names the server's own mods, whatever the save said.
 - `update_notice=0` in `server.conf` stops the server from telling players on an older release that a newer one is out.
 

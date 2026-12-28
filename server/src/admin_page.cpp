@@ -66,6 +66,10 @@ input:focus { outline: none; border-color: var(--accent); }
   <section><h2>Resources</h2><div id="resources"></div>
     <div class="hint">Restart runs the code loaded at server startup. Restart the server to pick up edits.</div>
   </section>
+  <section class="wide"><h2>Server</h2>
+    <div class="row"><button id="saveNow">Save the prison now</button> <button id="stopServer" class="bad">Stop the server</button></div>
+    <div class="hint">Stop saves the prison and closes the server. Start it again the way you started it, on Windows with start-server.bat.</div>
+  </section>
   <section class="wide"><h2>Server log</h2><div id="log"></div>
     <form class="row" id="commandForm"><input id="commandInput" autocomplete="off" placeholder="Console command, such as players, say hello, restart quiet_shift, add_ace ..."><button>Run</button></form>
     <div class="hint">Anything the server console takes. Commands run as the console.</div>
@@ -202,6 +206,10 @@ input:focus { outline: none; border-color: var(--accent); }
     token = document.getElementById('tokenInput').value.trim();
     sessionStorage.setItem('prisonmpToken', token);
     start();
+  });
+  document.getElementById('saveNow').addEventListener('click', function () { run('checkpoint').then(pullLog); });
+  document.getElementById('stopServer').addEventListener('click', function () {
+    if (window.confirm('Stop the server? Everyone playing is disconnected. The prison is saved first.')) { run('quit'); }
   });
   document.getElementById('commandForm').addEventListener('submit', function (event) {
     event.preventDefault();

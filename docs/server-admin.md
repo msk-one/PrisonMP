@@ -289,8 +289,8 @@ has it: the command says so when it is too old.
 With `admin_web=127.0.0.1:40120` in server.conf (the Windows package sets
 it), the server also serves a small admin panel in the browser: players
 with Kick and Ban, the game speed, resources with Start, Stop and Restart,
-bans with Unban, the live server log, and a command box that takes anything
-the console takes. On Windows, `admin-panel.bat` opens it signed in.
+Save the prison now and Stop the server, bans with Unban, the live server
+log, and a command box that takes anything the console takes. On Windows, `admin-panel.bat` opens it signed in.
 
 - The login token is in `admin.token` (`admin_token_path=`), created on
   the first start. Anyone with the token is an operator; delete the file

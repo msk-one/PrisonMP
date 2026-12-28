@@ -6,6 +6,9 @@ Request-ServerConfig
 $port = Get-ServerConfigValue 'listen_port'
 Write-Host "PrisonMP server on UDP port $port. Forward that port on your router for friends outside your network."
 Write-Host (Get-JoinPasswordText)
+if (Get-ServerConfigValue 'admin_web') {
+    Write-Host 'The admin panel (players, kick, ban, speed, save, stop): admin-panel.bat in this folder, or "My server''s admin panel" in the Start menu.'
+}
 if ((Get-ServerConfigValue 'host_admin') -eq '1') {
     Write-Host 'You are an admin of this server when you play from this PC. /help in the game''s chat lists the commands.'
 } else {
