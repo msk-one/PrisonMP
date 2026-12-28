@@ -160,8 +160,11 @@ struct Session {
         std::string package = PackageKindOf(platform.BundledProxy());
         std::string base = kProjectUrl;
         if (const std::string other = platform.UpdateBase(); IsLoopbackUpdateBase(other)) {
+            // A build that is no package is tried as an installed copy.
             base = other;
-            package = "installer";
+            if (package.empty()) {
+                package = "installer";
+            }
         }
         if (package.empty()) {
             return false;
@@ -169,6 +172,11 @@ struct Session {
         const std::string release = ReleaseFromLatestLocation(platform.RedirectOf(base + "/releases/latest"));
         if (release.empty() || !NewerRelease(release, kVersion)) {
             log("event=update-check newest=%s", release.empty() ? "unknown" : release.c_str());
+            if (!release.empty()) {
+                // The installer of the update that made this version.
+                std::error_code gone;
+                fs::remove_all(platform.DataDir() / "update", gone);
+            }
             return false;
         }
         const fs::path later = platform.DataDir() / "update-later.txt";

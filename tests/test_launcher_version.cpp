@@ -581,9 +581,18 @@ PRISONMP_TEST(launcher_offers_a_newer_release_and_installs_it) {
     platform.bundled = base / "app" / "proxy" / "pops_api.dll";
     const std::string file = "PrisonMP-Setup-v99.0.0.exe";
 
-    // Nothing newer, or no answer: the list opens as always.
+    // Nothing newer, or no answer: the list opens as always. The installer
+    // an earlier update left behind goes once this is the newest release.
+    fs::create_directories(base / "data" / "update");
+    std::ofstream(base / "data" / "update" / "PrisonMP-Setup-v0.0.1.exe") << "old";
+    platform.location.clear();
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(fs::exists(base / "data" / "update" / "PrisonMP-Setup-v0.0.1.exe") && platform.opened.size() == 1);
+    platform.opened.clear();
+    platform.asked.clear();
     platform.location = std::string("https://github.com/msk-one/PrisonMP/releases/tag/v") + prisonmp::kVersion;
     Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(!fs::exists(base / "data" / "update"));
     Check(platform.questions.empty() && platform.opened.size() == 1);
     Check(platform.asked.size() == 1 && platform.asked[0] == "https://github.com/msk-one/PrisonMP/releases/latest");
     platform.location.clear();

@@ -200,6 +200,12 @@ administrator rights. It registers `prisonmp://` links, adds a PrisonMP folder
 to the Start menu and an icon to the desktop, and keeps its data in
 `%LOCALAPPDATA%\PrisonMP`.
 
+**Looking for updates:** each time the launcher starts it asks github.com
+which PrisonMP release is the newest, and nothing else. When there is a newer
+one it offers to install it: it downloads the installer of that release from
+GitHub, compares it with the release's checksums and runs it. Say no and it
+asks again the next day.
+
 **Your mods:** a server can bring its own. One of yours that would clash is set
 aside while you play there and comes back when you leave
 ([more on mods](mods.md#what-players-see)).
