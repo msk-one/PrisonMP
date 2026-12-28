@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # The one place the version lives: logs, the launcher and the admin panel show
 # it, and a release tag has to be "v" plus this version.
-project(PrisonMP VERSION 0.3.0 LANGUAGES C CXX)
+project(PrisonMP VERSION 0.3.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -67,6 +67,7 @@ add_library(prisonmp_shared STATIC
     shared/src/script_value.cpp
     shared/src/access_control.cpp
     shared/src/play_permissions.cpp
+    shared/src/dlc.cpp
     shared/src/address_limits.cpp
     shared/src/crypto.cpp
     shared/src/config.cpp
@@ -242,6 +243,7 @@ if(BUILD_TESTING)
         tests/test_resource_kit.cpp
         tests/test_access_control.cpp
         tests/test_play_permissions.cpp
+        tests/test_dlc.cpp
         tests/test_script_json.cpp
         server/src/resource_manager.cpp
         server/src/resource_starter.cpp

@@ -425,6 +425,23 @@ int __cdecl LuaCancelBuildingOrders(void* lua) {
     return 1;
 }
 
+// PrisonMP.TakeInstalledByBuild(type): 1 when a delivery of that type may be
+// called off for an object FinishBuilding put in place, and counts it.
+int __cdecl LuaTakeInstalledByBuild(void* lua) {
+    const double type = NumberArg(lua, 1, -1);
+    g_pushNumber(lua, type >= 0 && type < 100000 && game_orders::TakeInstalledByBuild(static_cast<int32_t>(type)) ? 1.0 : 0.0);
+    return 1;
+}
+
+// PrisonMP.InstalledByBuild(forget): the objects FinishBuilding put in place
+// whose delivery is not called off yet, as "Bed=3=17,Toilet=3=42" (name,
+// count, type number); with forget 1 the count starts over.
+int __cdecl LuaInstalledByBuild(void* lua) {
+    const std::string list = game_orders::InstalledByBuild(NumberArg(lua, 1, 0) != 0);
+    g_pushString(lua, list.data(), list.size());
+    return 1;
+}
+
 // PrisonMP.CalmRiot(): how many prisoners gave up, -1 when unavailable.
 int __cdecl LuaCalmRiot(void* lua) {
     g_pushNumber(lua, static_cast<double>(game_orders::CalmRiot()));
@@ -508,6 +525,8 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"StartRiot", &LuaStartRiot},
     {"FinishBuilding", &LuaFinishBuilding},
     {"CancelBuildingOrders", &LuaCancelBuildingOrders},
+    {"InstalledByBuild", &LuaInstalledByBuild},
+    {"TakeInstalledByBuild", &LuaTakeInstalledByBuild},
     {"ObjectList", &LuaObjectList},
     {"WorldSize", &LuaWorldSize},
     {"RunClockTo", &LuaRunClockTo},
@@ -691,7 +710,8 @@ if simulator then
       ObjectPosition = g.PrisonMP.ObjectPosition, ObjectIndex = g.PrisonMP.ObjectIndex,
       ResearchItem = g.PrisonMP.ResearchItem, CompleteResearch = g.PrisonMP.CompleteResearch,
       SetLockdown = g.PrisonMP.SetLockdown, CalmRiot = g.PrisonMP.CalmRiot, StartRiot = g.PrisonMP.StartRiot, FinishBuilding = g.PrisonMP.FinishBuilding,
-      CancelBuildingOrders = g.PrisonMP.CancelBuildingOrders,
+      CancelBuildingOrders = g.PrisonMP.CancelBuildingOrders, InstalledByBuild = g.PrisonMP.InstalledByBuild,
+      TakeInstalledByBuild = g.PrisonMP.TakeInstalledByBuild,
       ObjectList = g.PrisonMP.ObjectList, WorldSize = g.PrisonMP.WorldSize,
       RunClockTo = g.PrisonMP.RunClockTo,
       ObjectsNear = g.PrisonMP.ObjectsNear}}

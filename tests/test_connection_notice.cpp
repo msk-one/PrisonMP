@@ -51,6 +51,19 @@ PRISONMP_TEST(connection_notice_rate_limit_says_what_happened) {
     Check(panel.buttons.size() == 2 && panel.buttons[0].id == prisonmp::kRejoinButton);
 }
 
+PRISONMP_TEST(connection_notice_missing_dlc_shows_the_servers_words) {
+    const std::string words = "This server needs DLC your game does not have: Gangs. Add it to your game on Steam, "
+                              "or pick another server.";
+    const UiPanel panel = ConnectionPanel({ConnectionState::Stopped, DisconnectReason::MissingDlc, false}, words);
+    Check(panel.title == "This server needs DLC your game does not have");
+    Check(Says(panel, "Gangs"));
+    Check(Says(panel, "pick another server"));
+    Check(panel.buttons.size() == 1 && panel.buttons[0].id == prisonmp::kQuitButton);
+    Check(prisonmp::JoinFailureMessage(DisconnectReason::MissingDlc, words) == words);
+    Check(prisonmp::JoinFailureMessage(DisconnectReason::MissingDlc, "") ==
+          "This server needs DLC your game does not have.");
+}
+
 PRISONMP_TEST(connection_notice_restart_says_not_to_close_the_game) {
     const UiPanel panel =
         ConnectionPanel({ConnectionState::Reconnecting, DisconnectReason::ServerShutdown, false}, "server shutdown");

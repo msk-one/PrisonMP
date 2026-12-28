@@ -1,19 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 Players:
+- A server can ask for DLC. Your game tells it which DLC it has, and a server whose prison needs one you do not have says which, instead of letting you into a prison your game cannot show. The hub lists what each server needs.
+- Players who joined hear the prison now: deliveries, building, doors, fights, alarms and money. Until now only the player whose game runs the prison did. That player needs this release too.
 - A big `/build` no longer gets the player whose game runs the prison removed from the server. The server took 2,000 changes at once from that game and a plan of 800 jobs is 2,400; it now takes ten times that.
 - Removed by the server for sending too much at once, the game says so: "The server cut your game off".
 - A game that a server refused for its mods waits a minute before it asks again by itself, instead of every second. Rejoin still asks at once.
-
 - After a land purchase on a big prison the other players' games could be refused with "world load failed": the game that bought the land is busy for ten seconds and more, and the server gave it five to answer, three times. It now waits fifteen.
 
 Server owners:
+- `required_dlc=island-bound,gangs` in `server.conf` lets in only games that have those DLC ([hosting.md](docs/hosting.md#dlc)). It is what each game says about itself, not a proof of purchase. Players need 0.3.1 or newer on such a server; an older PrisonMP is told to update. Without the line nothing changes.
 - `chat_lines_per_minute` and `chat_burst` in `server.conf` set how much one player may chat (60 a minute and 5 at once, as before). A player over the limit is now told that the line was not sent.
 - `/build` finishes a big plan in rounds of 100 jobs and goes on until nothing is left, also what the first jobs uncover, such as the lights of a room whose walls just went up. One `/build` does what took several. `/ib` is its short name.
 - `/spawn fire` works: a name typed without its capital is tried with it, and a name the game does not know is answered with how the game writes them (`Bed`, `Fire`, `Prisoner`, `Knife`).
-- `/build` calls off the concrete, bricks and steel that were ordered for what it built: what is on the order, and the stacks still on a truck. The trucks used to keep coming and held up the prisoners' bus. Objects that were ordered, such as beds, still arrive.
+- `/build` calls off what was ordered for what it built: the concrete, bricks and steel on the order and on the trucks, and the boxed object for each object it put in place. The trucks used to keep coming and held up the prisoners' bus, and the prison filled with things to sell.
 - `prisonmp.finishBuilding` finishes at most 100 jobs a call when the game that runs the prison is 0.3.1 or newer. `prisonmp.cancelDeliveries` is new.
 
 ## 0.3.0

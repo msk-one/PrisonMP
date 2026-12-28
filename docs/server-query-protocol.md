@@ -40,8 +40,9 @@ With token 0 a server answers whether or not it is listed. The launcher queries 
 | 32 | n | server name, UTF-8 |
 | 32 + n | 2 | release length, 1 to 23 |
 | 34 + n | r | PrisonMP release, such as `0.2.0`: letters, digits, dots, dashes and plus signs |
+| 34 + n + r | 2 | from 0.3.1: the DLC a player needs (`required_dlc`), one bit each as in a [Hello](protocol.md#growing-without-a-bump), with bit 15 always set |
 
-Later releases may add fields after the release. Askers skip what they do not know.
+Later releases may add fields at the end. Askers skip what they do not know. A Status that ends after the release, from 0.3.0 or older, says nothing about DLC.
 
 Flag 2 means no player's game controls the speed: the server sets it for everyone. Every server sets this flag.
 
@@ -111,6 +112,7 @@ The master serves the list over HTTPS on `hub.prison.mp`. `/api/servers` returns
 | `password`, `server_speed` | flags 1 and 2 from the reply |
 | `protocol`, `build` | from the reply |
 | `release` | the server's PrisonMP release, null when it does not say (0.1.2 and older) |
+| `required_dlc` | the names of the DLC a player needs, as in `server.conf`: an empty array for none, null when the server does not say (0.3.0 and older) |
 | `compatible` | protocol and build are the ones the hub supports |
 | `full` | no free slot |
 | `joinable` | compatible and not full |

@@ -52,6 +52,7 @@
 #include "speed_strip.h"
 #include "prisonmp/stock_rpc_policy.h"
 #include "required_signatures.h"
+#include "prisonmp/dlc.h"
 #include "prisonmp/game_signatures.h"
 #include "prisonmp/log_time.h"
 #include "prisonmp/protocol.h"
@@ -243,6 +244,59 @@ prisonmp::ClientPlatform RunningPlatform() {
     return ntdll != nullptr && GetProcAddress(ntdll, "wine_get_version") != nullptr
                ? prisonmp::ClientPlatform::Wine
                : prisonmp::ClientPlatform::Windows;
+}
+
+// The game's DLC as Steam names them installed, the question the game itself
+// asks Steam at its start. Null when Steam answered, else what was in the
+// way, so the server reads "unknown" and not "none". The Hello goes out
+// before the game has started Steam; the SessionRequest asks again.
+const char* SteamDlc(uint16_t& mask) {
+    using ClientFn = void*(__cdecl*)();
+    using HandleFn = int32_t(__cdecl*)();
+    using AppsFn = void*(__cdecl*)(void*, int32_t, int32_t, const char*);
+    using InstalledFn = bool(__cdecl*)(void*, uint32_t);
+    const HMODULE steam = GetModuleHandleW(L"steam_api64.dll");
+    if (steam == nullptr) {
+        return "no-steam-library";
+    }
+    const auto client = reinterpret_cast<ClientFn>(GetProcAddress(steam, "SteamClient"));
+    const auto user = reinterpret_cast<HandleFn>(GetProcAddress(steam, "SteamAPI_GetHSteamUser"));
+    const auto pipe = reinterpret_cast<HandleFn>(GetProcAddress(steam, "SteamAPI_GetHSteamPipe"));
+    const auto apps = reinterpret_cast<AppsFn>(GetProcAddress(steam, "SteamAPI_ISteamClient_GetISteamApps"));
+    const auto installed =
+        reinterpret_cast<InstalledFn>(GetProcAddress(steam, "SteamAPI_ISteamApps_BIsDlcInstalled"));
+    if (client == nullptr || user == nullptr || pipe == nullptr || apps == nullptr || installed == nullptr) {
+        return "other-steam-library";
+    }
+    void* const steamClient = client();
+    const int32_t steamPipe = pipe();
+    if (steamClient == nullptr || steamPipe == 0) {
+        return "steam-not-started";
+    }
+    void* const steamApps = apps(steamClient, user(), steamPipe, "STEAMAPPS_INTERFACE_VERSION008");
+    if (steamApps == nullptr) {
+        return "no-steam-apps";
+    }
+    uint16_t found = 0;
+    for (const prisonmp::DlcInfo& dlc : prisonmp::KnownDlc()) {
+        if (installed(steamApps, dlc.steamApp)) {
+            found = static_cast<uint16_t>(found | (1u << dlc.bit));
+        }
+    }
+    mask = found;
+    return nullptr;
+}
+
+// Fills what a Hello and a SessionRequest say about the game's DLC.
+void ReportDlc(const char* at, bool& known, uint16_t& dlc) {
+    const char* const why = SteamDlc(dlc);
+    known = why == nullptr;
+    if (known) {
+        Postf("event=dlc-report at=%s known=1 dlc=%s", at, prisonmp::DlcKeys(dlc).c_str());
+    } else {
+        dlc = 0;
+        Postf("event=dlc-report at=%s known=0 why=%s", at, why);
+    }
 }
 
 void SendControl(ENetPeer* peer, const std::vector<uint8_t>& encoded) {
@@ -2405,6 +2459,7 @@ void DriveStandaloneSession(ENetPeer* server) {
                   static_cast<unsigned>(request.role), static_cast<unsigned long>(request.requestNonce));
         } else {
             request.steamId = g_options.steamId;
+            ReportDlc("join", request.dlcKnown, request.dlc);
             if (const prisonmp::IdentityKey* key = IdentityKey()) {
                 request.identityProof = prisonmp::IdentityProof(*key, g_serverId);
             }
@@ -2864,7 +2919,8 @@ void DriveConnectionPanel() {
     }
     prisonmp::ConnectionStatus status = g_adapter->Status();
     if (status.state == prisonmp::ConnectionState::Stopped && g_refused.load() &&
-        g_refusedReason != prisonmp::DisconnectReason::Banned) {
+        g_refusedReason != prisonmp::DisconnectReason::Banned &&
+        g_refusedReason != prisonmp::DisconnectReason::MissingDlc) {
         status.reason = prisonmp::DisconnectReason::ProtocolMismatch;
         status.canRejoin = false;
     }
@@ -3220,6 +3276,9 @@ void HandleStandaloneReceive(const ENetEvent& event) {
                 if (disconnect.reason == prisonmp::DisconnectReason::Banned) {
                     prisonmp::game_mods::StopWaiting("the server banned this address");
                     Postf("event=ban-refused");
+                } else if (disconnect.reason == prisonmp::DisconnectReason::MissingDlc) {
+                    prisonmp::game_mods::StopWaiting("the server needs DLC this game does not have");
+                    Postf("event=dlc-refused");
                 } else {
                     prisonmp::game_mods::StopWaiting("the server runs another version");
                     Postf("event=version-refused reason=%u", static_cast<unsigned>(disconnect.reason));
@@ -3372,6 +3431,7 @@ void RunEnetClient() {
                 hello.package = g_options.package;
                 hello.platform = RunningPlatform();
                 hello.nonce = static_cast<uint32_t>(prisonmp::CurrentTimeMs());
+                ReportDlc("hello", hello.dlcKnown, hello.dlc);
                 const auto encoded = prisonmp::EncodeHello(hello);
                 ENetPacket* packet = enet_packet_create(encoded.data(), encoded.size(), ENET_PACKET_FLAG_RELIABLE);
                 if (packet) {
@@ -3581,6 +3641,28 @@ bool StartStockManagerQueue(uint8_t* manager, const char* site, size_t callOffse
     return true;
 }
 
+// The last block of stock manager Start: registers the game's shared sounds
+// (NetworkSoundSystem, manager +0x930) with the world updates. Without it the
+// simulator collects the sounds of its world in a list nobody sends or
+// empties, and the other games play only sounds of their own. Every game
+// registers it once; +0x28 of the sound system says it is registered.
+void EnsureSharedSounds(uint8_t* manager) {
+    constexpr size_t kSharedSounds = 0x930;
+    constexpr size_t kRegistered = 0x28;
+    if (manager[kSharedSounds + kRegistered] != 0) {
+        return;
+    }
+    const auto site = g_addresses.find("ManagerStartSharedSounds");
+    if (site == g_addresses.end()) {
+        Postf("event=shared-sounds-failed reason=missing-site");
+        return;
+    }
+    using RegisterFn = void(__fastcall*)(void*);
+    reinterpret_cast<RegisterFn>(RelativeCallTarget(reinterpret_cast<uintptr_t>(site->second) + 0x7))(
+        manager + kSharedSounds);
+    Postf("event=shared-sounds-started ok=%d", manager[kSharedSounds + kRegistered] != 0 ? 1 : 0);
+}
+
 // Mirrors the queue blocks of stock manager Start in stock order: the RPC9
 // DirectoryData queue (0x3C3DDD: start +0x1C8, then +0x3D8 = 1) and the save
 // queue (0x3C3DF0: start +0x540, then +0x750 and +0x7C0 = 1).
@@ -3607,6 +3689,7 @@ void EnsureJoinerManagerQueues(prisonmp::StockRole role) {
         manager[0x7C0] = 1;
         Postf("event=save-queue-started tid=%lu", GetCurrentThreadId());
     }
+    EnsureSharedSounds(manager);
 }
 
 void WireSnapshotDependencies() {

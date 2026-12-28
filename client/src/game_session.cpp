@@ -102,7 +102,7 @@ private:
 };
 
 bool IsKnownReason(uint16_t value) {
-    return value <= static_cast<uint16_t>(DisconnectReason::Banned);
+    return value <= static_cast<uint16_t>(DisconnectReason::MissingDlc);
 }
 
 const char* SessionFailureText(DisconnectReason reason) {
@@ -137,6 +137,8 @@ const char* SessionFailureText(DisconnectReason reason) {
         return "session failed: kicked";
     case DisconnectReason::Banned:
         return "session failed: banned";
+    case DisconnectReason::MissingDlc:
+        return "session failed: missing-dlc";
     case DisconnectReason::Malformed:
         return "session failed: malformed-response";
     default:
@@ -573,7 +575,8 @@ bool RefusesVersion(DisconnectReason reason, bool helloAccepted) {
 }
 
 bool RefusesForGood(DisconnectReason reason, bool helloAccepted) {
-    return RefusesVersion(reason, helloAccepted) || (!helloAccepted && reason == DisconnectReason::Banned);
+    return RefusesVersion(reason, helloAccepted) ||
+           (!helloAccepted && (reason == DisconnectReason::Banned || reason == DisconnectReason::MissingDlc));
 }
 
 RefusalStep NextRefusalStep(SessionPhase phase, bool rejoining, bool joinReady) {
@@ -1127,7 +1130,8 @@ ConnectionStatus GameSessionAdapter::Status() const {
     if (stopped_) {
         status.state = ConnectionState::Stopped;
         status.reason = stoppedReason_;
-        status.canRejoin = inRoom_ && stoppedReason_ != DisconnectReason::Banned;
+        status.canRejoin = inRoom_ && stoppedReason_ != DisconnectReason::Banned &&
+                           stoppedReason_ != DisconnectReason::MissingDlc;
     } else if (rejoining_) {
         status.state = ConnectionState::Reconnecting;
         status.reason = rejoinReason_;
@@ -1142,7 +1146,8 @@ ConnectionStatus GameSessionAdapter::Status() const {
 
 bool GameSessionAdapter::RequestRejoin() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!stopped_ || !inRoom_ || phase_ != SessionPhase::Idle || stoppedReason_ == DisconnectReason::Banned) {
+    if (!stopped_ || !inRoom_ || phase_ != SessionPhase::Idle || stoppedReason_ == DisconnectReason::Banned ||
+        stoppedReason_ == DisconnectReason::MissingDlc) {
         return false;
     }
     stopped_ = false;

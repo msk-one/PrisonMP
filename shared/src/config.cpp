@@ -1,4 +1,5 @@
 #include "prisonmp/config.h"
+#include "prisonmp/dlc.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/server_menu.h"
 
@@ -390,6 +391,14 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.contentMask = mask;
+        } else if (key == "required_dlc") {
+            std::string why;
+            uint16_t mask = 0;
+            if (!ParseDlcList(value, mask, why)) {
+                error = LinePrefix(lineNumber) + "required_dlc: " + why;
+                return false;
+            }
+            config.requiredDlc = mask;
         } else if (key == "failure_conditions") {
             if (value != "0" && value != "1") {
                 error = LinePrefix(lineNumber) + "failure_conditions must be 0 or 1";

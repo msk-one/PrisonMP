@@ -132,6 +132,9 @@ private:
         uint32_t chatDropped = 0;
         // The optional protocol parts the game's Hello says it knows.
         uint32_t features = 0;
+        // The DLC the game says it has (dlc.h), once it knew.
+        bool dlcKnown = false;
+        uint16_t dlc = 0;
         // The last SpeedStatus of this session.
         std::optional<SpeedStatus> speedStatus;
         TokenBucket scriptEvents;
@@ -259,6 +262,9 @@ private:
     void OnReceive(ENetPeer* peer, uint8_t channel, const ENetPacket* packet);
     void OnHello(ClientState& client, const ENetPacket* packet);
     // Tells a game of another version what to do, and logs what it runs.
+    bool AdmitsDlc(ClientState& client, const Hello& hello);
+    bool AdmitsDlc(ClientState& client, const SessionRequest& request);
+    bool HasRequiredDlc(ClientState& client);
     void RefuseVersion(ClientState& client, const HelloVersion& version);
     void OnHeartbeat(ClientState& client, const ENetPacket* packet);
     void OnCustomEvent(ClientState& client, const ENetPacket* packet);

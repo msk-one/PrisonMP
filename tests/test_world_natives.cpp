@@ -147,10 +147,40 @@ if not world.old then
     if done == 0 and world.later then world.waiting, world.later = world.later, nil end
     return done
   end
+  -- What /build put in place and has not called a delivery off for, as the
+  -- game counts it: "Bed=3=17" is three beds, type 17.
+  local function allowance()
+    if not world.allow then
+      world.allow = {}
+      for name, count, id in (world.installed or ''):gmatch('([%w_]+)=(%d+)=(%d+)') do
+        world.allow[tonumber(id)] = {name = name, left = tonumber(count)}
+      end
+    end
+    return world.allow
+  end
+  PrisonMP.InstalledByBuild = function(forget)
+    local parts = {}
+    for id, entry in pairs(allowance()) do
+      if entry.left > 0 then parts[#parts + 1] = entry.name .. '=' .. entry.left .. '=' .. id end
+    end
+    if forget == 1 then world.allow, world.installed = {}, '' end
+    return table.concat(parts, ',')
+  end
+  PrisonMP.TakeInstalledByBuild = function(id)
+    local entry = allowance()[id]
+    if not entry or entry.left <= 0 then return 0 end
+    entry.left = entry.left - 1
+    return 1
+  end
+  -- Materials come off the order, and one bed for each bed still on it that
+  -- /build put in place.
   PrisonMP.CancelBuildingOrders = function()
     local ordered = world.ordered or 0
     world.ordered = 0
-    return ordered
+    local beds = allowance()[17]
+    local off = math.min(world.bedsOrdered or 0, beds and beds.left or 0)
+    if off > 0 then beds.left, world.bedsOrdered = beds.left - off, world.bedsOrdered - off end
+    return ordered + off
   end
   PrisonMP.ObjectList = function(what)
     local ids = {}
@@ -805,22 +835,30 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     plan.ExpectSoon(2, "ib", to + "242 building jobs finished");
     const std::vector<ScriptValue> calls = plan.game.Run("return FakeWorld().buildCalls, FakeWorld().waiting");
     Check(calls.size() == 3 && calls[1].integerValue == 10 && calls[2].integerValue == 0);
-    // What was ordered for it is called off: the order, and the bricks and
-    // steel still on a truck. Food on the same truck, bricks a workman
-    // carries and bricks on the ground stay.
+    // What was ordered for it is called off: the order, the bricks and steel
+    // still on a truck, and one delivery for each of the three beds it put in
+    // place: the bed still on the order, the boxed bed on the truck and one
+    // on the ground. Food on the same truck, bricks a workman carries, bricks
+    // on the ground, another boxed bed and a boxed toilet stay.
     AdminTools road(
-        "{size = 7, unique = 100, waiting = 3, ordered = 60, slots = {"
+        "{size = 12, unique = 100, waiting = 3, ordered = 60, bedsOrdered = 1, installed = 'Bed=3=17', slots = {"
         "{u = 11, kind = 'SupplyTruck', x = 1, y = 1}, {u = 12, kind = 'Workman', x = 5, y = 5}, "
         "{u = 13, kind = 'Stack', x = 1, y = 1, Contents = 'Brick', Loaded = true, ['CarrierId.u'] = 11}, "
         "{u = 14, kind = 'Stack', x = 1, y = 1, Contents = 'Steel', Loaded = true, ['CarrierId.u'] = 11}, "
         "{u = 15, kind = 'Stack', x = 1, y = 1, Contents = 'Ingredients', Loaded = true, ['CarrierId.u'] = 11}, "
         "{u = 16, kind = 'Stack', x = 5, y = 5, Contents = 'Brick', Loaded = true, ['CarrierId.u'] = 12}, "
-        "{u = 17, kind = 'Stack', x = 8, y = 8, Contents = 'Brick'}}}");
-    road.ExpectSoon(2, "build", to + "3 building jobs finished. 2 stacks on the trucks sent back");
+        "{u = 17, kind = 'Stack', x = 8, y = 8, Contents = 'Brick'}, "
+        "{u = 18, kind = 'Box', x = 1, y = 1, Contents = 'Bed', Loaded = true, ['CarrierId.u'] = 11}, "
+        "{u = 19, kind = 'Box', x = 8, y = 9, Contents = 'Bed'}, "
+        "{u = 20, kind = 'Box', x = 8, y = 10, Contents = 'Bed'}, "
+        "{u = 21, kind = 'Box', x = 8, y = 11, Contents = 'Toilet'}, "
+        "{u = 22, kind = 'Box', x = 5, y = 5, Contents = 'Bed', Loaded = true, ['CarrierId.u'] = 12}}}");
+    road.ExpectSoon(2, "build", to + "3 building jobs finished. 4 deliveries for them called off");
     const std::vector<ScriptValue> left = road.game.Run(
         "local w, ids = FakeWorld(), {} for i = 1, w.size do if w.slots[i] then ids[#ids + 1] = w.slots[i].u end end "
-        "return table.concat(ids, ' '), w.ordered");
-    Check(left.size() == 3 && left[1].stringValue == "11 12 15 16 17" && left[2].integerValue == 0);
+        "return table.concat(ids, ' '), w.ordered, w.installed, w.bedsOrdered");
+    Check(left.size() == 5 && left[1].stringValue == "11 12 15 16 17 20 21 22" && left[2].integerValue == 0 &&
+          left[3].stringValue.empty() && left[4].integerValue == 0);
     AdminTools locked("{size = 0, unique = 1, slots = {}, free = 0}");
     locked.Expect(2, "riot", to + "Nobody is free to start a riot");
     tools.Expect(2, "time 8", to + "The clock runs ahead to 08:00");
@@ -890,7 +928,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "ObjectList", "WorldSize", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "InstalledByBuild", "TakeInstalledByBuild", "ObjectList", "WorldSize", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);

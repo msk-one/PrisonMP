@@ -99,9 +99,32 @@ PRISONMP_TEST(server_status_roundtrip_layout_and_growth) {
     for (size_t size = 0; size < status.size(); ++size) {
         Check(!prisonmp::DecodeServerStatus(status.data(), size, decoded));
     }
+    // Up to 0.3.0 a Status ends here, which says nothing about DLC.
+    Check(!decoded.dlcKnown && decoded.requiredDlc == 0);
     // A later release adds a field; this one still reads the rest.
     status.push_back(0x77);
     Check(prisonmp::DecodeServerStatus(status.data(), status.size(), decoded) && decoded.release == "0.2.0");
+    Check(!decoded.dlcKnown);
+
+    // From 0.3.1 it ends in the DLC a player needs, also when that is none.
+    info.dlcKnown = true;
+    info.requiredDlc = (1u << 5) | (1u << 10);
+    auto withDlc = prisonmp::EncodeServerStatus(info);
+    Check(withDlc.size() == status.size() + 1);
+    Check(prisonmp::DecodeServerStatus(withDlc.data(), withDlc.size(), decoded));
+    Check(decoded.dlcKnown && decoded.requiredDlc == info.requiredDlc && decoded.release == "0.2.0");
+    withDlc.push_back(0x77);
+    Check(prisonmp::DecodeServerStatus(withDlc.data(), withDlc.size(), decoded) && decoded.dlcKnown &&
+          decoded.requiredDlc == info.requiredDlc);
+    info.requiredDlc = 0;
+    withDlc = prisonmp::EncodeServerStatus(info);
+    Check(prisonmp::DecodeServerStatus(withDlc.data(), withDlc.size(), decoded) && decoded.dlcKnown &&
+          decoded.requiredDlc == 0);
+    info.name = std::string(prisonmp::kMaxServerNameBytes, 'n');
+    info.release = std::string(prisonmp::kMaxReleaseBytes, '9');
+    Check(prisonmp::EncodeServerStatus(info).size() <= prisonmp::kServerQueryDatagramBytes);
+    info.name = "Cell Block";
+    info.dlcKnown = false;
     status.resize(prisonmp::kServerQueryDatagramBytes + 1);
     Check(!prisonmp::DecodeServerStatus(status.data(), status.size(), decoded));
 
