@@ -297,6 +297,8 @@ so a typo stops the server instead of being ignored.
 | `workshop_mirror` | none | read Workshop items from a local folder instead |
 | `identity_path` | `server.identity` | the server's id; players' `license:` ids depend on it |
 | `bans_path` | `bans.txt` | the ban list |
+| `host_admin` | `0` | `1` makes the player on the server's own PC an admin ([server-admin.md](server-admin.md#the-host-is-an-admin)). The Windows setup writes `1` |
+| `host_key_path` | `%LOCALAPPDATA%\PrisonMP\identity.key` | the identity key of the player `host_admin` means |
 | `ops_path` | `ops.txt` next to the ban list | admins made with [`op`](server-admin.md#admins-from-inside-the-game) |
 | `ip_key_path` | `ip.key` | secret for `ip:` identifiers |
 | `admin_web` | off | `HOST:PORT` of the web panel, such as `127.0.0.1:40120` |

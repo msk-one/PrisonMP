@@ -6,6 +6,11 @@ Request-ServerConfig
 $port = Get-ServerConfigValue 'listen_port'
 Write-Host "PrisonMP server on UDP port $port. Forward that port on your router for friends outside your network."
 Write-Host (Get-JoinPasswordText)
+if ((Get-ServerConfigValue 'host_admin') -eq '1') {
+    Write-Host 'You are an admin of this server when you play from this PC. /help in the game''s chat lists the commands.'
+} else {
+    Write-Host 'To be an admin of this server when you play from this PC, add the line host_admin=1 to server.conf and start it again.'
+}
 $addresses = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
     Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
     ForEach-Object { $_.IPAddress }

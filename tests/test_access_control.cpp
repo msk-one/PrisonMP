@@ -105,6 +105,16 @@ PRISONMP_TEST(identity_proofs_are_per_server_and_stable) {
     Check(first == again);
     std::ofstream(dir / "bad.key") << "not hex\n";
     Check(!prisonmp::LoadOrCreateSecret(dir / "bad.key", again, error));
+    // The server works out who the player with a key file is, as that
+    // player's game proves it; a missing file is made, a broken one is not.
+    prisonmp::Sha256Digest server{};
+    server[0] = 7;
+    Check(prisonmp::LicenseOfKeyFile(dir / "identity.key", server, error) ==
+          prisonmp::LicenseIdentifier(prisonmp::IdentityProof(first, server)));
+    const std::string made = prisonmp::LicenseOfKeyFile(dir / "new.key", server, error);
+    Check(prisonmp::ValidLicense(made) && fs::exists(dir / "new.key"));
+    Check(prisonmp::LicenseOfKeyFile(dir / "new.key", server, error) == made);
+    Check(prisonmp::LicenseOfKeyFile(dir / "bad.key", server, error).empty());
     std::error_code ec;
     fs::remove_all(dir, ec);
 }

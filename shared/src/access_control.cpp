@@ -166,6 +166,14 @@ bool ValidIdentifier(std::string_view identifier) {
     return false;
 }
 
+std::string LicenseOfKeyFile(const std::filesystem::path& keyPath, const Sha256Digest& serverId, std::string& error) {
+    IdentityKey key{};
+    if (!LoadOrCreateSecret(keyPath, key, error)) {
+        return {};
+    }
+    return LicenseIdentifier(IdentityProof(key, serverId));
+}
+
 bool LoadOrCreateSecret(const std::filesystem::path& path, std::array<uint8_t, 32>& secret, std::string& error) {
     std::string text;
     if (!ReadSecretText(path, text)) {

@@ -118,6 +118,12 @@ resources=
 # identifiers from the console's players list, never to steam: ones.
 # add_ace group.admin command allow
 # add_principal identifier.license:PASTE_HERE group.admin
+# Or let the server work it out: 1 makes the player on this server's own PC
+# an admin. It knows them by that PC's identity key, which the game keeps in
+# %LOCALAPPDATA%\PrisonMP\identity.key of the user who runs the server;
+# host_key_path= names another copy of that file.
+# host_admin=1
+# host_key_path=identity.key
 # The server's id (players' license identifiers depend on it), its bans and
 # the secret key that turns players' addresses into ip: identifiers.
 # identity_path=server.identity

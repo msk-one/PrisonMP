@@ -1165,6 +1165,44 @@ void ScenarioOpSurvivesARestart() {
     StopServer(server);
 }
 
+// Scenario: host_admin=1 makes the player whose PC keeps the named identity
+// key an admin, with no rule written by hand, and tells them. Another player
+// stays without rights, and the host cannot be deopped.
+void ScenarioHostIsAdmin() {
+    ServerGuard server;
+    PrepareServerDir(server, "host-admin", 8, {});
+    const std::string hostKey = (server.dir / "host.key").string();
+    {
+        std::ofstream config(server.configPath, std::ios::app);
+        config << "bans_path=" << (server.dir / "bans.txt").string() << "\nhost_admin=1\nhost_key_path=" << hostKey
+               << "\n";
+    }
+    LaunchServer(server, {});
+    ExpectServerLog(server, "event=server-listen", 8000);
+    ExpectServerLog(server, "event=host-admin state=on identifier=license:", 1000);
+    Check(prisonmp::test::ReadTextFile(server.logPath).find("admin-rule=added") != std::string::npos);
+    std::vector<std::string> args = BaseConnectorArgs(40);
+    args.insert(args.end(), {"--name", "Warden", "--standalone-host", "--expect-actor", "1", "--resource-set-hash",
+                             EmptyResourceSetHashHex(), "--identity-key", hostKey});
+    std::filesystem::path hostOut;
+    prisonmp::test::ChildProcess host = StartLongConnector(server.dir, "host", args, hostOut);
+    ExpectServerLog(server, "event=session-ready session=1 actor=1", 15000);
+    ExpectServerLog(server, "event=host-admin-joined actor=1", 5000);
+    ExpectOutput(hostOut, "key=prisonmp:menu.admin value=yes", 5000, "host");
+    ExpectOutput(hostOut, "text=This server runs on your PC, so you are an admin here.", 5000, "host");
+    ExpectServerLog(server, "event=speed-status-sent actor=1 speed=1 may-change=1", 5000);
+    std::vector<std::string> other = BaseConnectorArgs(3);
+    other.insert(other.end(), {"--name", "Second Player", "--standalone-connect", "--identity-key",
+                               (server.dir / "second.key").string(), "--chat", "/kick 1"});
+    const std::string denied = ExpectConnectorOk(server.dir, "second", other).output;
+    Check(denied.find("text=You are not allowed to use /kick.") != std::string::npos);
+    Check(denied.find("This server runs on your PC") == std::string::npos);
+    SendLine(server, "deop 1");
+    ExpectServerLog(server, "is this server's host. host_admin=0 in server.conf ends that.", 5000);
+    host.Terminate();
+    StopServer(server);
+}
+
 // Abusive clients connect from this address, players from kListenHost, so on
 // one PC they are two addresses to the server.
 constexpr const char* kAbuserAddress = "127.0.0.2";
@@ -1465,6 +1503,7 @@ const NamedScenario kSessionScenarios[] = {
     {"required-dlc", ScenarioRequiredDlc},
     {"query-flood-keeps-the-listing", ScenarioQueryFloodKeepsTheListing},
     {"op-survives-a-restart", ScenarioOpSurvivesARestart},
+    {"host-is-admin", ScenarioHostIsAdmin},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so

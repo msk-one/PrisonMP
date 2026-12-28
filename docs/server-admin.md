@@ -32,6 +32,31 @@ player list.
 
 ## Admins
 
+### The host is an admin
+
+```
+host_admin=1
+```
+
+With this line in server.conf the player on the PC that runs the server is
+an admin, with nothing to copy: the server reads that PC's identity key
+(`%LOCALAPPDATA%\PrisonMP\identity.key` of the Windows user who runs it)
+and knows the player by it. `start-server.bat` writes the line into a new
+server.conf; add it yourself to one from before 0.3.2. The host is told so in
+the chat on joining, sees the Admin stamp in the Server Menu, and makes
+others admins with `/op`.
+
+- If `group.admin` has no rule yet, the server gives it `command`, as the
+  first line of the next section does. Rules you wrote stay as they are.
+- A server on another machine than you play on, such as a rented Linux
+  server, has no such file. Copy your `identity.key` next to its
+  server.conf and name it with `host_key_path=identity.key`, or use the
+  lines below. Treat the file like a password: whoever has it is you.
+- The log says what came of it: `event=host-admin state=on` or `state=off`
+  with the reason.
+
+### By hand
+
 In server.conf, one rule per line:
 
 ```

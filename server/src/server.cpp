@@ -28,6 +28,7 @@
 #include <utility>
 #ifdef _WIN32
 #include <process.h>
+#include <stdlib.h>
 #else
 #include <unistd.h>
 #endif
@@ -4335,6 +4336,13 @@ void Server::OnSessionBecameReady(uint16_t transportId, uint16_t actorId) {
         Logf("event=update-notice actor=%u release=%s", actorId, it->second.release.c_str());
         SendChatTo(actorId, OlderReleaseNotice(it->second.release, kVersion, kDownloadShort));
     }
+    if (!hostLicense_.empty() && !it->second.toldHost &&
+        std::find(it->second.identifiers.begin(), it->second.identifiers.end(), hostLicense_) !=
+            it->second.identifiers.end()) {
+        it->second.toldHost = true;
+        Logf("event=host-admin-joined actor=%u", actorId);
+        SendChatTo(actorId, "This server runs on your PC, so you are an admin here. /help lists what you can type.");
+    }
     ElectSimulator(it->second);
     const SessionRecord* readyRecord = SessionFor(it->second);
     if (readyRecord && readyRecord->role == StockRole::Host) {
@@ -5019,8 +5027,10 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
             return false;
         }
         if (!entry) {
-            error = configured ? name + " is an admin through add_principal. Take that line out of server.conf."
-                               : name + " is not an admin.";
+            error = license == hostLicense_ && !hostLicense_.empty()
+                        ? name + " is this server's host. host_admin=0 in server.conf ends that."
+                    : configured ? name + " is an admin through add_principal. Take that line out of server.conf."
+                                 : name + " is not an admin.";
             return false;
         }
         if (matches == 0) {
@@ -5327,6 +5337,27 @@ bool Server::BanIdentifier(const std::string& identifier, const std::string& rea
     return true;
 }
 
+namespace {
+
+// Where the game keeps the identity key of the Windows user who runs this
+// server; empty on a system without that place.
+std::filesystem::path OwnPlayerKeyPath() {
+#ifdef _WIN32
+    wchar_t* value = nullptr;
+    size_t length = 0;
+    std::filesystem::path path;
+    if (_wdupenv_s(&value, &length, L"LOCALAPPDATA") == 0 && value != nullptr && length > 1) {
+        path = std::filesystem::path(value) / L"PrisonMP" / L"identity.key";
+    }
+    free(value);
+    return path;
+#else
+    return {};
+#endif
+}
+
+} // namespace
+
 bool Server::LoadAccess() {
     std::array<uint8_t, 32> secret{};
     std::string error;
@@ -5358,6 +5389,29 @@ bool Server::LoadAccess() {
     }
     for (const auto& [license, entry] : ops_.Entries()) {
         access_.Grant(license);
+    }
+    if (command_.config.hostAdmin) {
+        const std::filesystem::path keyPath = command_.config.hostKeyPath.empty()
+                                                  ? OwnPlayerKeyPath()
+                                                  : std::filesystem::path(command_.config.hostKeyPath);
+        std::string problem = "this system has no player key; name one with host_key_path=";
+        const std::string license = keyPath.empty() ? std::string() : LicenseOfKeyFile(keyPath, serverId_, problem);
+        if (license.empty()) {
+            // The server runs all the same; its owner has the console.
+            Logf("event=host-admin state=off reason=%s", problem.c_str());
+        } else {
+            // An admin group that may do nothing yet gets every command, as
+            // the line the docs name would give it.
+            const bool rule = !access_.GroupAllowsAnything(kAdminGroup);
+            AceCommand link{AceCommand::Kind::AddPrincipal, "identifier." + license, kAdminGroup, true};
+            AceCommand allow{AceCommand::Kind::AddAce, kAdminGroup, "command", true};
+            if (!access_.Apply(link, error) || (rule && !access_.Apply(allow, error))) {
+                Logf("error=permissions detail=%s", error.c_str());
+                return false;
+            }
+            hostLicense_ = license;
+            Logf("event=host-admin state=on identifier=%s admin-rule=%s", license.c_str(), rule ? "added" : "kept");
+        }
     }
     Logf("event=access identity=%s rules=%zu bans=%zu bans-path=%s ops=%zu ops-path=%s",
          command_.config.identityPath.c_str(), access_.Describe().size(), bans_.Entries().size(),
