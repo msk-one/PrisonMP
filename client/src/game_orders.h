@@ -39,9 +39,12 @@ int32_t FinishBuilding();
 // Takes the concrete, bricks and steel the prison has on order off the order:
 // how many, -1 when unavailable. Game thread.
 int32_t CancelBuildingOrders();
-// The objects FinishBuilding put in place since this was last asked with
-// forget, as "Bed=3,Toilet=3" in the game's own names. Game thread.
+// The objects FinishBuilding put in place whose own delivery is not called
+// off yet, as "Bed=3=17,Toilet=3=42": the game's name, how many, the type
+// number. With forget the count starts over. Game thread.
 std::string InstalledByBuild(bool forget);
+// One delivery of that type is being called off: false when none is left to.
+bool TakeInstalledByBuild(int32_t type);
 // The ids of the world's prisoners, or of every object that is neither a
 // prisoner nor staff, as "ID,ID,...". Empty without a world.
 std::string ObjectList(bool prisoners);

@@ -223,8 +223,10 @@ int32_t StartRiot(int32_t count) {
 
 namespace {
 
-// The objects /build put in place since the orders were last called off, by
-// type: each one was ordered when it was planned and now arrives for nothing.
+// The objects /build put in place and whose own delivery is not called off
+// yet, by type: each one was ordered when it was planned and now arrives for
+// nothing. One of them stands for one object on the order or one box, never
+// both.
 std::map<int32_t, int32_t> g_installedByBuild;
 
 }
@@ -289,9 +291,9 @@ int32_t FinishBuilding() {
         for (const int32_t id : batch) {
             if (left.count(id) == 0) {
                 ++finished;
-            if (const auto install = installs.find(id); install != installs.end() && install->second > 0) {
-                ++g_installedByBuild[install->second];
-            }
+                if (const auto install = installs.find(id); install != installs.end() && install->second > 0) {
+                    ++g_installedByBuild[install->second];
+                }
             } else {
                 stuck.insert(id);
             }
@@ -328,15 +330,26 @@ int32_t CancelBuildingOrders() {
             begin[type] = 0;
         }
     }
-    // One of each object /build put in place, as far as it is still on order.
-    for (const auto& [type, count] : g_installedByBuild) {
-        if (static_cast<size_t>(type) < types && begin[type] > 0) {
+    // One for each object /build put in place, as far as it is still on
+    // order. What comes off the order no longer has a box to look for.
+    for (auto& [type, count] : g_installedByBuild) {
+        if (static_cast<size_t>(type) < types && begin[type] > 0 && count > 0) {
             const int32_t off = (std::min)(begin[type], count);
             begin[type] -= off;
+            count -= off;
             cancelled += off;
         }
     }
     return cancelled;
+}
+
+bool TakeInstalledByBuild(int32_t type) {
+    const auto found = g_installedByBuild.find(type);
+    if (found == g_installedByBuild.end() || found->second <= 0) {
+        return false;
+    }
+    --found->second;
+    return true;
 }
 
 std::string InstalledByBuild(bool forget) {
@@ -349,7 +362,7 @@ std::string InstalledByBuild(bool forget) {
         const auto* end = Field<const int32_t*>(world, kWorldSupplyOrders + sizeof(void*));
         const size_t types = begin != nullptr && end > begin ? static_cast<size_t>(end - begin) : 0;
         for (const auto& [type, count] : g_installedByBuild) {
-            if (static_cast<size_t>(type) >= types) {
+            if (static_cast<size_t>(type) >= types || count <= 0) {
                 continue;
             }
             // An MSVC std::string: its text in place below 16 bytes of room.
@@ -360,7 +373,8 @@ std::string InstalledByBuild(bool forget) {
             if (text == nullptr || size == 0 || size > 64) {
                 continue;
             }
-            list += (list.empty() ? "" : ",") + std::string(text, static_cast<size_t>(size)) + "=" + std::to_string(count);
+            list += (list.empty() ? "" : ",") + std::string(text, static_cast<size_t>(size)) + "=" +
+                    std::to_string(count) + "=" + std::to_string(type);
         }
     }
     if (forget) {

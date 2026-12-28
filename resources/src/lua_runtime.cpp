@@ -1215,26 +1215,29 @@ int ApiRemovePrisoners(lua_State* lua) {
 // much came off the order.
 int ApiCancelDeliveries(lua_State* lua) {
     State* state = StateOf(lua);
+    // The game keeps count of what may still be called off for each type, so
+    // an object on the order and a box are never both taken for one object,
+    // and a second call goes on where the first stopped.
     if (!FormatNative(*state,
                       "local list = PrisonMP.ObjectList "
                       "if not list then error('the simulating game needs a newer PrisonMP', 0) end "
-                      "local cancel, built = PrisonMP.CancelBuildingOrders, PrisonMP.InstalledByBuild "
-                      "local ordered = cancel and cancel() or 0 local want = {} "
-                      "for name, count in (built and built(0) or ''):gmatch('([%%w_]+)=(%%d+)') do "
-                      "want[name] = tonumber(count) end "
+                      "local cancel, built, take = PrisonMP.CancelBuildingOrders, PrisonMP.InstalledByBuild, "
+                      "PrisonMP.TakeInstalledByBuild "
+                      "local ordered = math.max(cancel and cancel() or 0, 0) local types = {} "
+                      "for name, id in (built and take and built(0) or ''):gmatch('([%%w_]+)=%%d+=(%%d+)') do "
+                      "types[name] = tonumber(id) end "
                       "local building = {Concrete = true, Brick = true, Steel = true} local n = 0 "
                       "local function onTruck(o) local carrier = tonumber(Object.GetProperty(o, 'CarrierId.u')) "
                       "local truck = carrier and carrier > 0 and find(carrier) "
                       "return truck and tostring(Object.GetProperty(truck, 'Type')):find('Truck', 1, true) end "
-                      "for id in list(2):gmatch('%%d+') do local o = find(tonumber(id)) "
-                      "local kind = o and Object.GetProperty(o, 'Type') local go = false "
-                      "if kind == 'Stack' or kind == 'Box' then "
+                      "for id in list(2):gmatch('%%d+') do if n >= %d then return n, true, ordered end "
+                      "local o = find(tonumber(id)) local kind = o and Object.GetProperty(o, 'Type') "
+                      "if kind == 'Stack' or kind == 'Box' then local go "
                       "local what, loaded = tostring(Object.GetProperty(o, 'Contents')), Object.GetProperty(o, 'Loaded') "
                       "if kind == 'Stack' then go = building[what] and loaded and onTruck(o) "
-                      "elseif (want[what] or 0) > 0 and (not loaded or onTruck(o)) then go = true end "
-                      "if go then if n >= %d then return n, true, math.max(ordered, 0) end "
-                      "if kind == 'Box' then want[what] = want[what] - 1 end Object.Delete(o) n = n + 1 end "
-                      "end end if built then built(1) end return n, false, math.max(ordered, 0)",
+                      "else go = types[what] and (not loaded or onTruck(o)) and take(types[what]) == 1 end "
+                      "if go then Object.Delete(o) n = n + 1 end "
+                      "end end if built then built(1) end return n, false, ordered",
                       kMaxNativeDeletes)) {
         return luaL_error(lua, "cancelDeliveries: out of memory");
     }
