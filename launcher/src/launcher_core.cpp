@@ -272,6 +272,75 @@ bool NewerRelease(std::string_view a, std::string_view b) {
     return prisonmp::NewerRelease(a, b);
 }
 
+std::string ReleaseFromLatestLocation(std::string_view location) {
+    constexpr std::string_view kTag = "/releases/tag/v";
+    const size_t at = location.rfind(kTag);
+    if (at == std::string_view::npos) {
+        return {};
+    }
+    std::string_view release = location.substr(at + kTag.size());
+    release = release.substr(0, release.find_first_of("?#/ \r\n"));
+    // Numbers and dots only: it goes into a file name and an address.
+    if (release.empty() || release.size() > 20 || release.find_first_not_of("0123456789.") != std::string_view::npos ||
+        !NewerRelease(release, "0.0.0")) {
+        return {};
+    }
+    return std::string(release);
+}
+
+std::string ReleaseFileUrl(std::string_view base, std::string_view release, std::string_view file) {
+    return std::string(base) + "/releases/download/v" + std::string(release) + "/" + std::string(file);
+}
+
+std::string InstallerFileName(std::string_view release) {
+    return "PrisonMP-Setup-v" + std::string(release) + ".exe";
+}
+
+std::string ChecksumFor(std::string_view sums, std::string_view file) {
+    while (!sums.empty()) {
+        const size_t end = sums.find('\n');
+        std::string_view line = sums.substr(0, end);
+        sums = end == std::string_view::npos ? std::string_view() : sums.substr(end + 1);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+            line.remove_suffix(1);
+        }
+        // "HASH  NAME", or "HASH *NAME" for a file read as binary.
+        if (line.size() < 66 || line.substr(0, 64).find_first_not_of("0123456789abcdefABCDEF") != std::string_view::npos ||
+            line[64] != ' ') {
+            continue;
+        }
+        std::string_view name = line.substr(65);
+        if (!name.empty() && (name.front() == ' ' || name.front() == '*')) {
+            name.remove_prefix(1);
+        }
+        if (name == file) {
+            std::string hash(line.substr(0, 64));
+            std::transform(hash.begin(), hash.end(), hash.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return hash;
+        }
+    }
+    return {};
+}
+
+std::string WriteUpdateLater(std::string_view release, uint64_t day) {
+    return std::string(release) + " " + std::to_string(day) + "\n";
+}
+
+bool UpdatePutOffToday(std::string_view remembered, std::string_view release, uint64_t day) {
+    return remembered == std::string(release) + " " + std::to_string(day) + "\n";
+}
+
+bool IsLoopbackUpdateBase(std::string_view base) {
+    constexpr std::string_view kLoopback = "http://127.0.0.1:";
+    if (base.substr(0, kLoopback.size()) != kLoopback) {
+        return false;
+    }
+    const std::string_view rest = base.substr(kLoopback.size());
+    const size_t slash = rest.find('/');
+    const std::string_view port = rest.substr(0, slash);
+    return IsDigits(port) && port.size() <= 5 && rest.find_first_of(" \r\n\"<>") == std::string_view::npos;
+}
+
 SteamAccount ParseSteamAccount(std::string_view vdf) {
     // Tokens are quoted strings (with backslash escapes) and braces; the
     // users block holds one block per account of key/value pairs.

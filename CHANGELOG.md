@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- The launcher tells you when a newer PrisonMP is out and can install it for you: it downloads the installer of that release, checks it against the release's checksums and runs it. Say no and it asks again the next day. With the zip it opens the download page instead.
+- On a server that runs a newer release than yours, the server tells you once in the chat where to get it. This reaches the launchers that cannot look for themselves, 0.3.1 and older.
+- After a land purchase the player whose game runs the prison could not join that server again without restarting the game: "Your mods do not match the server's", on a server without mods too. The game switched to its own mods while it made the prison bigger.
+
+Server owners:
+- A prison made with other mods than your server runs no longer throws out the players who have those mods. Their game used to switch to the mods the save named, close the prison and leave them in a paused copy of their own. The prison the server serves now names the server's own mods, whatever the save said.
+- `update_notice=0` in `server.conf` stops the server from telling players on an older release that a newer one is out.
+
 ## 0.3.1
 
 Players:

@@ -492,3 +492,156 @@ PRISONMP_TEST(launcher_changes_the_name_without_a_link) {
     Check(change({}) == 0 && run.SavedName() == "Bravo");
     Check(change({" "}) == 0 && run.SavedName().empty());
 }
+
+namespace {
+
+// A launcher that finds a release behind the project's "latest" address.
+class UpdatingPlatform : public RecordingPlatform {
+public:
+    using RecordingPlatform::RecordingPlatform;
+    std::string RedirectOf(const std::string& url) override {
+        asked.push_back(url);
+        return location;
+    }
+    bool FetchText(const std::string& url, uint64_t, std::string& text) override {
+        asked.push_back(url);
+        text = sums;
+        return !sums.empty();
+    }
+    bool Download(const std::string&, const std::string& url, const fs::path& path, uint64_t, std::string& sha256,
+                  std::string& error) override {
+        asked.push_back(url);
+        if (cancelled) {
+            error.clear();
+            return false;
+        }
+        std::ofstream(path, std::ios::binary) << "installer";
+        sha256 = downloadedHash;
+        return true;
+    }
+    bool StartInstaller(const fs::path& path) override {
+        started.push_back(path);
+        return true;
+    }
+    uint64_t Today() override { return day; }
+
+    std::string location;
+    std::string sums;
+    std::string downloadedHash = std::string(64, 'a');
+    bool cancelled = false;
+    uint64_t day = 20000;
+    std::vector<std::string> asked;
+    std::vector<fs::path> started;
+};
+
+// An installed copy: the uninstaller next to the launcher says so.
+fs::path InstalledCopy(const char* name) {
+    const fs::path base = fs::temp_directory_path() / name;
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base / "app" / "proxy");
+    std::ofstream(base / "app" / "version.txt") << prisonmp::kVersion;
+    std::ofstream(base / "app" / "proxy" / "pops_api.dll") << "proxy";
+    std::ofstream(base / "app" / "unins000.exe") << "x";
+    return base;
+}
+
+} // namespace
+
+PRISONMP_TEST(launcher_reads_a_release_and_its_checksum) {
+    using namespace prisonmp::launcher;
+    Check(ReleaseFromLatestLocation("https://github.com/msk-one/PrisonMP/releases/tag/v0.3.2") == "0.3.2");
+    Check(ReleaseFromLatestLocation("https://github.com/msk-one/PrisonMP/releases/tag/v1.10.0?x=1") == "1.10.0");
+    for (const char* bad : {"", "https://github.com/msk-one/PrisonMP/releases", "https://x/releases/tag/v",
+                            "https://x/releases/tag/v0.3.2-rc1", "https://x/releases/tag/v../../evil",
+                            "https://x/releases/tag/latest"}) {
+        Check(ReleaseFromLatestLocation(bad).empty());
+    }
+    Check(ReleaseFileUrl(kProjectUrl, "0.3.2", InstallerFileName("0.3.2")) ==
+          "https://github.com/msk-one/PrisonMP/releases/download/v0.3.2/PrisonMP-Setup-v0.3.2.exe");
+    const std::string sums = std::string(64, 'A') + "  PrisonMP-Setup-v0.3.2.exe\n" + std::string(64, 'b') +
+                             " *PrisonMP-v0.3.2-windows-x64.zip\r\nshort  other\n";
+    Check(ChecksumFor(sums, "PrisonMP-Setup-v0.3.2.exe") == std::string(64, 'a'));
+    Check(ChecksumFor(sums, "PrisonMP-v0.3.2-windows-x64.zip") == std::string(64, 'b'));
+    Check(ChecksumFor(sums, "other").empty() && ChecksumFor(sums, "Setup-v0.3.2.exe").empty());
+    Check(UpdatePutOffToday(WriteUpdateLater("0.3.2", 7), "0.3.2", 7));
+    Check(!UpdatePutOffToday(WriteUpdateLater("0.3.2", 7), "0.3.2", 8));
+    Check(!UpdatePutOffToday(WriteUpdateLater("0.3.2", 7), "0.3.3", 7) && !UpdatePutOffToday("", "0.3.2", 7));
+    Check(IsLoopbackUpdateBase("http://127.0.0.1:8123/p") && IsLoopbackUpdateBase("http://127.0.0.1:80"));
+    for (const char* bad : {"http://example.com:80", "https://127.0.0.1:80", "http://127.0.0.1", "http://127.0.0.1:x",
+                            "http://127.0.0.1.evil.com:80"}) {
+        Check(!IsLoopbackUpdateBase(bad));
+    }
+}
+
+// The entry on the desktop: a newer release is offered before the list opens.
+PRISONMP_TEST(launcher_offers_a_newer_release_and_installs_it) {
+    const fs::path base = InstalledCopy("prisonmp-launcher-update");
+    UpdatingPlatform platform(base / "data");
+    platform.bundled = base / "app" / "proxy" / "pops_api.dll";
+    const std::string file = "PrisonMP-Setup-v99.0.0.exe";
+
+    // Nothing newer, or no answer: the list opens as always.
+    platform.location = std::string("https://github.com/msk-one/PrisonMP/releases/tag/v") + prisonmp::kVersion;
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.questions.empty() && platform.opened.size() == 1);
+    Check(platform.asked.size() == 1 && platform.asked[0] == "https://github.com/msk-one/PrisonMP/releases/latest");
+    platform.location.clear();
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.questions.empty() && platform.opened.size() == 2);
+
+    // A newer one, and the player says later: asked once that day.
+    platform.location = "https://github.com/msk-one/PrisonMP/releases/tag/v99.0.0";
+    platform.answer = false;
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.questions.size() == 1 && platform.opened.size() == 3 && platform.started.empty());
+    Check(platform.questions[0].find("PrisonMP 99.0.0 is out. You have " + std::string(prisonmp::kVersion)) == 0);
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.questions.size() == 1 && platform.opened.size() == 4);
+    platform.day += 1;
+
+    // Yes, but what arrives is not what the release names: nothing is started.
+    platform.answer = true;
+    platform.sums = std::string(64, 'b') + "  " + file + "\n";
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.questions.size() == 2 && platform.started.empty() && platform.offers.size() == 1);
+    Check(platform.offers[0].find("does not match the release's checksum") != std::string::npos);
+    Check(platform.opened.size() == 5 && !fs::exists(base / "data" / "update" / file));
+
+    // Cancelled while it downloads: no word, the list opens.
+    platform.cancelled = true;
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.started.empty() && platform.offers.size() == 1 && platform.opened.size() == 6);
+    platform.cancelled = false;
+
+    // Yes, and it matches: the installer starts and the launcher ends there.
+    platform.sums = std::string(64, 'a') + "  " + file + "\n";
+    platform.asked.clear();
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.started.size() == 1 && platform.started[0] == base / "data" / "update" / file);
+    Check(platform.opened.size() == 6 && platform.offers.size() == 1);
+    Check(platform.asked.size() == 3 &&
+          platform.asked[1] == "https://github.com/msk-one/PrisonMP/releases/download/v99.0.0/SHA256SUMS" &&
+          platform.asked[2] == "https://github.com/msk-one/PrisonMP/releases/download/v99.0.0/" + file);
+
+    // No checksum list: nothing is downloaded.
+    platform.sums.clear();
+    platform.started.clear();
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.started.empty() && platform.offers.size() == 2);
+    Check(platform.offers[1].find("the release's checksums could not be read") != std::string::npos);
+    std::error_code ec;
+    fs::remove_all(base, ec);
+}
+
+// Quiet runs and dry runs, as the installer and the tests make them, do not look.
+PRISONMP_TEST(launcher_does_not_look_for_releases_when_quiet) {
+    const fs::path base = InstalledCopy("prisonmp-launcher-update-quiet");
+    UpdatingPlatform platform(base / "data");
+    platform.bundled = base / "app" / "proxy" / "pops_api.dll";
+    platform.location = "https://github.com/msk-one/PrisonMP/releases/tag/v99.0.0";
+    Check(prisonmp::launcher::RunLauncher(platform, {"--register", "--quiet"}) == 0);
+    Check(platform.asked.empty() && platform.questions.empty());
+    std::error_code ec;
+    fs::remove_all(base, ec);
+}

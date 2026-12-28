@@ -49,6 +49,27 @@ public:
     // one and its file still exists.
     virtual OtherLauncher LinkOwner() { return {}; }
     virtual void OpenUrl(const std::string&) {}
+    // Looking for a newer release and installing it. Where an address
+    // leads: its Location answer, read without following it; empty when it
+    // gives none within a few seconds.
+    virtual std::string RedirectOf(const std::string&) { return {}; }
+    // A small text file by its address.
+    virtual bool FetchText(const std::string&, uint64_t, std::string&) { return false; }
+    // Downloads a file with a window that shows how far it is and can be
+    // cancelled. sha256 gets the lowercase hash of what arrived. An empty
+    // error with false means the player cancelled.
+    virtual bool Download(const std::string&, const std::string&, const std::filesystem::path&, uint64_t,
+                          std::string&, std::string& error) {
+        error = "this launcher cannot download";
+        return false;
+    }
+    // Starts the installer and returns; the launcher then ends so that its
+    // own files can be replaced.
+    virtual bool StartInstaller(const std::filesystem::path&) { return false; }
+    // Days since 1970 by the player's clock.
+    virtual uint64_t Today();
+    // Another place than the project's to look for releases (tests).
+    virtual std::string UpdateBase() { return {}; }
     // Settings and logs live here.
     virtual std::filesystem::path DataDir() = 0;
     virtual std::filesystem::path BundledProxy() = 0;

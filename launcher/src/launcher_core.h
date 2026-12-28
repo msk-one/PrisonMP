@@ -69,6 +69,24 @@ std::string DetectPackage(const std::filesystem::path& dir);
 // than any.
 bool NewerRelease(std::string_view a, std::string_view b);
 
+// Looking for a newer release. The project's "releases/latest" address
+// answers with the address of the newest release, which ends in its tag.
+constexpr const char* kProjectUrl = "https://github.com/msk-one/PrisonMP";
+// "0.3.2" out of ".../releases/tag/v0.3.2"; empty for any other address.
+std::string ReleaseFromLatestLocation(std::string_view location);
+// The address of one file of a release: BASE/releases/download/vX/FILE.
+std::string ReleaseFileUrl(std::string_view base, std::string_view release, std::string_view file);
+std::string InstallerFileName(std::string_view release);
+// The SHA-256 a release's SHA256SUMS names for file, lowercase; empty when
+// the file is not in it.
+std::string ChecksumFor(std::string_view sums, std::string_view file);
+// What the launcher remembers about an update the player put off: the
+// release and the day. True when that release was put off on that day.
+std::string WriteUpdateLater(std::string_view release, uint64_t day);
+bool UpdatePutOffToday(std::string_view remembered, std::string_view release, uint64_t day);
+// Another place than kProjectUrl to ask, for tests: only this PC is taken.
+bool IsLoopbackUpdateBase(std::string_view base);
+
 struct SteamAccount {
     std::string name;
     // SteamID64 digits, empty when the account's key is not one.
