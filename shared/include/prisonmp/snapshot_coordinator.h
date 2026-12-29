@@ -22,9 +22,10 @@ constexpr uint64_t kSnapshotTotalTimeoutMs = 120000;
 // A game reads a big prison for a long time after the last chunk arrived: 20
 // to 42 s were seen for one of 1.8 MB compressed (17 MB as text). A server
 // that gave up after 30 s sent that prison again, and the game then loaded
-// it twice. So the time to load grows with the size, 40 s for each megabyte.
-constexpr uint64_t kSnapshotLoadPerCompressedKibMs = 40;
-constexpr uint64_t kSnapshotLoadMaxMs = 240000;
+// it twice. So the time to load grows with the size, 100 s for each megabyte:
+// the same prison took a second game on one PC 71 s.
+constexpr uint64_t kSnapshotLoadPerCompressedKibMs = 100;
+constexpr uint64_t kSnapshotLoadMaxMs = 300000;
 constexpr uint64_t SnapshotLoadTimeoutMs(uint64_t compressedBytes) {
     const uint64_t wanted = kSnapshotLoadResumeTimeoutMs + compressedBytes / 1024 * kSnapshotLoadPerCompressedKibMs;
     return wanted < kSnapshotLoadMaxMs ? wanted : kSnapshotLoadMaxMs;

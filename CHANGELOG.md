@@ -11,6 +11,7 @@ Players:
 - With `admin_tools`, players who may use `/build` get a "Build now" button in the game.
 
 Server owners:
+- A very big prison gets still more time to load, 100 seconds for each megabyte it has compressed: a second player on one PC needed 71 seconds for a prison of 17 MB.
 - `restart` on the console and a Restart button in the admin panel: the server saves the prison, stops, and `start-server.bat`, `start-server.sh` or your service starts it again. Players rejoin on their own.
 
 ## 0.3.2

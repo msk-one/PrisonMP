@@ -517,13 +517,13 @@ PRISONMP_TEST(coordinator_delivered_chunks_restart_the_load_time) {
     Check(other.Progress()->state == SnapshotState::Aborted);
 }
 
-// A big prison gets longer to load: 40 s for each megabyte it has compressed,
-// on top of the 30 s every prison has, and never more than four minutes.
+// A big prison gets longer to load: 100 s for each megabyte it has compressed,
+// on top of the 30 s every prison has, and never more than five minutes.
 PRISONMP_TEST(coordinator_big_prisons_get_longer_to_load) {
     Check(prisonmp::SnapshotLoadTimeoutMs(0) == 30000 && prisonmp::SnapshotLoadTimeoutMs(1023) == 30000);
-    Check(prisonmp::SnapshotLoadTimeoutMs(1024 * 1024) == 30000 + 40960);
-    Check(prisonmp::SnapshotLoadTimeoutMs(1891402) == 30000 + 1847 * 40);
-    Check(prisonmp::SnapshotLoadTimeoutMs(64ull * 1024 * 1024) == 240000);
+    Check(prisonmp::SnapshotLoadTimeoutMs(1024 * 1024) == 30000 + 102400);
+    Check(prisonmp::SnapshotLoadTimeoutMs(1891402) == 30000 + 1847 * 100);
+    Check(prisonmp::SnapshotLoadTimeoutMs(64ull * 1024 * 1024) == 300000);
 
     SnapshotCoordinator coordinator;
     const uint64_t id = BeginFor(coordinator, 2);
@@ -534,7 +534,7 @@ PRISONMP_TEST(coordinator_big_prisons_get_longer_to_load) {
     }
     Check(coordinator.Progress()->state == SnapshotState::LoadingOnClient);
     const uint64_t allowed = prisonmp::SnapshotLoadTimeoutMs(20 * 30000);
-    Check(allowed == 30000 + 585 * 40);
+    Check(allowed == 30000 + 585 * 100);
     coordinator.Tick(kT0 + 1000 + allowed);
     Check(coordinator.Progress()->state == SnapshotState::LoadingOnClient);
     coordinator.Tick(kT0 + 1000 + allowed + 1);
