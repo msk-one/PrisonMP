@@ -517,6 +517,31 @@ PRISONMP_TEST(coordinator_delivered_chunks_restart_the_load_time) {
     Check(other.Progress()->state == SnapshotState::Aborted);
 }
 
+// A big prison gets longer to load: 40 s for each megabyte it has compressed,
+// on top of the 30 s every prison has, and never more than four minutes.
+PRISONMP_TEST(coordinator_big_prisons_get_longer_to_load) {
+    Check(prisonmp::SnapshotLoadTimeoutMs(0) == 30000 && prisonmp::SnapshotLoadTimeoutMs(1023) == 30000);
+    Check(prisonmp::SnapshotLoadTimeoutMs(1024 * 1024) == 30000 + 40960);
+    Check(prisonmp::SnapshotLoadTimeoutMs(1891402) == 30000 + 1847 * 40);
+    Check(prisonmp::SnapshotLoadTimeoutMs(64ull * 1024 * 1024) == 240000);
+
+    SnapshotCoordinator coordinator;
+    const uint64_t id = BeginFor(coordinator, 2);
+    DriveToSerializing(coordinator, id, 20, 3);
+    const std::vector<uint8_t> block(30000, 'x');
+    for (int i = 0; i < 20; ++i) {
+        Check(coordinator.PushChunk(id, StockChunkPayload(block), kT0 + 1000));
+    }
+    Check(coordinator.Progress()->state == SnapshotState::LoadingOnClient);
+    const uint64_t allowed = prisonmp::SnapshotLoadTimeoutMs(20 * 30000);
+    Check(allowed == 30000 + 585 * 40);
+    coordinator.Tick(kT0 + 1000 + allowed);
+    Check(coordinator.Progress()->state == SnapshotState::LoadingOnClient);
+    coordinator.Tick(kT0 + 1000 + allowed + 1);
+    Check(coordinator.Progress()->state == SnapshotState::Aborted);
+    Check(coordinator.Progress()->abortReason == DisconnectReason::Timeout);
+}
+
 PRISONMP_TEST(coordinator_total_timeout_boundary) {
     SnapshotCoordinator coordinator;
     const uint64_t id = BeginFor(coordinator, 2);

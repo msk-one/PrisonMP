@@ -163,8 +163,10 @@ void SnapshotCoordinator::Tick(uint64_t nowMs) {
     if (!Active()) {
         return;
     }
+    // What a big prison may take longer to load, the whole transfer may too.
+    const uint64_t loadMs = SnapshotLoadTimeoutMs(buffer_.size());
     const int64_t totalMs = static_cast<int64_t>(nowMs) - static_cast<int64_t>(beganMs_);
-    if (totalMs > static_cast<int64_t>(kSnapshotTotalTimeoutMs)) {
+    if (totalMs > static_cast<int64_t>(kSnapshotTotalTimeoutMs + (loadMs - kSnapshotLoadResumeTimeoutMs))) {
         AbortInternal(DisconnectReason::Timeout);
         return;
     }
@@ -187,6 +189,10 @@ void SnapshotCoordinator::Tick(uint64_t nowMs) {
         }
         break;
     case SnapshotState::LoadingOnClient:
+        if (inStateMs > static_cast<int64_t>(loadMs)) {
+            AbortInternal(DisconnectReason::Timeout);
+        }
+        break;
     case SnapshotState::ResumingHost:
         if (inStateMs > static_cast<int64_t>(kSnapshotLoadResumeTimeoutMs)) {
             AbortInternal(DisconnectReason::Timeout);
