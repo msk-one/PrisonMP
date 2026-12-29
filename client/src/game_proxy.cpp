@@ -2734,6 +2734,12 @@ prisonmp::game_menu::Actions ServerMenuActions() {
         std::lock_guard<std::mutex> guard(g_menuLock);
         return g_menu.View(players, g_runtime.Identity().actorId, connected, prisonmp::CurrentTimeMs());
     };
+    actions.openServerList = [] {
+        // The launcher behind a Join there offers to close this game first.
+        const bool opened = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"https://hub.prison.mp/", nullptr,
+                                                                    nullptr, SW_SHOWNORMAL)) > 32;
+        Postf("event=server-list-opened ok=%d", opened ? 1 : 0);
+    };
     actions.requestCheckpoint = [] {
         bool ask = false;
         {

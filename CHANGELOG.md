@@ -5,6 +5,7 @@
 Players:
 - Escape opens the Server Menu whenever you are in a session. It used to depend on how the prison on screen had been loaded, and after a land purchase the game's own main menu came up instead.
 
+- The Server Menu has "Other servers...": it opens the server list in your browser. Press Join there and the launcher offers to close the game and start it into the other server.
 - With `admin_tools`, players who may use `/build` get a "Build now" button in the game.
 
 Server owners:

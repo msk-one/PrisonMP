@@ -214,6 +214,9 @@ not pause the prison.
 - Players allowed `command.checkpoint` also get **Save checkpoint**, which
   does what `/checkpoint` does. Rights are in
   [server-admin.md](server-admin.md#admins).
+- **Other servers** opens [hub.prison.mp](https://hub.prison.mp) in the
+  player's browser. Join there, and the launcher offers to close the game
+  and start it into the other server.
 - **Disconnect** leads to loading or creating a prison of the player's own,
   or to closing the game. Saving your prison to a file on the player's PC is
   not on the menu.

@@ -198,6 +198,8 @@ PRISONMP_TEST(menu_entries_by_page_and_right) {
     std::vector<MenuAction> actions = Actions(MenuPage::Main, view);
     Check(actions.front() == MenuAction::Back && actions.back() == MenuAction::Exit);
     Check(Has(actions, MenuAction::Options) && Has(actions, MenuAction::Disconnect));
+    // The way to another server is on both pages.
+    Check(Has(actions, MenuAction::Servers) && Has(Actions(MenuPage::Disconnect, view), MenuAction::Servers));
     Check(!Has(actions, MenuAction::Checkpoint) && !Has(actions, MenuAction::Heading));
     // Loading or creating a prison leaves the server, so only the Disconnect page has them.
     Check(!Has(actions, MenuAction::Load) && !Has(actions, MenuAction::New));

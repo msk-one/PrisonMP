@@ -151,6 +151,9 @@ std::vector<MenuEntry> MenuEntries(MenuPage page, const MenuView& view) {
         }
         entries.push_back({MenuAction::Text, "You do not take a copy with you.", ""});
         entries.push_back({});
+        entries.push_back({MenuAction::Heading, "Switch to another server", ""});
+        entries.push_back({MenuAction::Servers, "Server list...", "browser"});
+        entries.push_back({});
         entries.push_back({MenuAction::Heading, "Switch to single player", ""});
         entries.push_back({MenuAction::Load, "Load a prison...", ""});
         entries.push_back({MenuAction::New, "Create a prison...", ""});
@@ -170,6 +173,7 @@ std::vector<MenuEntry> MenuEntries(MenuPage page, const MenuView& view) {
         entries.push_back({MenuAction::Checkpoint, "Save checkpoint", view.saveNote});
     }
     entries.push_back({});
+    entries.push_back({MenuAction::Servers, "Other servers...", "browser"});
     entries.push_back({MenuAction::Disconnect, "Disconnect...", ""});
     entries.push_back({MenuAction::Exit, "Exit Game", ""});
     return entries;

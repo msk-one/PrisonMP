@@ -255,6 +255,8 @@ const char* EntryName(MenuAction action) {
         return "MpCheckpoint";
     case MenuAction::Disconnect:
         return "MpDisconnect";
+    case MenuAction::Servers:
+        return "MpServers";
     default:
         return "";
     }
@@ -361,6 +363,9 @@ void __fastcall ClickHook(void* window, const Event* event) {
         break;
     case MenuAction::Checkpoint:
         g_actions.requestCheckpoint();
+        break;
+    case MenuAction::Servers:
+        g_actions.openServerList();
         break;
     default:
         break;
