@@ -1,5 +1,6 @@
 <p align="center"><img src="docs/assets/logo.png" alt="PrisonMP" width="520"></p>
 <p align="center"><b>Multiplayer Framework for Prison Architect</b></p>
+<p align="center"><a href="https://prison.mp">prison.mp</a> &middot; <a href="https://hub.prison.mp">Servers</a> &middot; <a href="https://discord.gg/e93jUHJXWt">Discord</a></p>
 
 # PrisonMP
 
@@ -80,7 +81,8 @@ first-time players and hosts run into.
 
 PrisonMP is young, and what you run into decides what we work on next. Tell
 us what broke, what confused you and what you miss:
-[open a report or a suggestion](https://github.com/msk-one/PrisonMP/issues/new/choose).
+[open a report or a suggestion](https://github.com/msk-one/PrisonMP/issues/new/choose),
+or come and talk to us on [Discord](https://discord.gg/e93jUHJXWt).
 
 For a problem, open **Collect logs for a report** in the Start menu first
 (`collect-logs.bat` in the zip). It puts one zip with the logs of your last sessions on your Desktop, without
