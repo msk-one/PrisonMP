@@ -752,8 +752,9 @@ int Server::Run() {
     Shutdown();
     g_interceptServer = nullptr;
     enet_deinitialize();
-    Logf("event=server-stopped queries-answered=%llu", static_cast<unsigned long long>(queryRepliesSent_));
-    return 0;
+    Logf("event=server-stopped queries-answered=%llu%s", static_cast<unsigned long long>(queryRepliesSent_),
+         restartRequested_ ? " restart=1" : "");
+    return restartRequested_ ? kServerRestartExitCode : 0;
 }
 
 void Server::HandleEvent(ENetEvent& event) {
@@ -4096,6 +4097,11 @@ void Server::RunConsoleLine(const std::string& rawLine) {
         Logf("event=console-quit");
         quitRequested_ = true;
         return;
+    case OperatorCommandKind::RestartServer:
+        Logf("event=console-restart");
+        quitRequested_ = true;
+        restartRequested_ = true;
+        return;
     case OperatorCommandKind::Start:
         verb = "start";
         ok = resources_.Start(command.resource, error);
@@ -5233,6 +5239,10 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
         case OperatorCommandKind::Restart:
             ok = resources_.Restart(command.resource, error);
             done = "Restarted " + command.resource + ". " + kRestartNote;
+            break;
+        case OperatorCommandKind::RestartServer:
+            ok = false;
+            error = "/restart needs the name of a resource. Only the console and the admin panel restart the server.";
             break;
         default:
             ok = false;

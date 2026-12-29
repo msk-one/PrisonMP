@@ -38,4 +38,10 @@ if [ -n "$password" ]; then
 elif grep -q '^open_server=1' "$conf"; then
     echo "No join password: anyone can join."
 fi
-exec "$root/bin/prisonmp_server" --config "$conf"
+# "restart" on the console or in the admin panel ends the server with code 75: start it again.
+while :; do
+    code=0
+    "$root/bin/prisonmp_server" --config "$conf" || code=$?
+    [ "$code" -eq 75 ] || exit "$code"
+    echo "Restarting the server..."
+done

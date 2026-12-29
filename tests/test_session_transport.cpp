@@ -1203,6 +1203,36 @@ void ScenarioHostIsAdmin() {
     StopServer(server);
 }
 
+// Scenario: "restart" on the console saves and stops like quit, and leaves
+// with the exit code that asks the server's starter for another start. A
+// player with the right to restart resources cannot restart the server.
+void ScenarioRestartAsksTheStarter() {
+    ServerGuard server;
+    PrepareServerDir(server, "restart-server", 8, {});
+    {
+        std::ofstream config(server.configPath, std::ios::app);
+        config << "bans_path=" << (server.dir / "bans.txt").string()
+               << "\nadd_ace builtin.everyone command.restart allow\n";
+    }
+    LaunchServer(server, {});
+    ExpectServerLog(server, "event=server-listen", 8000);
+    std::vector<std::string> args = BaseConnectorArgs(4);
+    args.insert(args.end(), {"--name", "Warden", "--standalone-host", "--expect-actor", "1", "--resource-set-hash",
+                             EmptyResourceSetHashHex(), "--chat", "/restart"});
+    const std::string refused = ExpectConnectorOk(server.dir, "player", args).output;
+    Check(refused.find("Only the console and the admin panel restart the server.") != std::string::npos);
+    SendLine(server, "restart");
+    uint32_t exitCode = 0;
+    if (!server.process.WaitExit(15000, exitCode)) {
+        Fail("the server did not stop for a restart");
+    }
+    Check(exitCode == 75);
+    const std::string log = prisonmp::test::ReadTextFile(server.logPath);
+    Check(log.find("event=console-restart") != std::string::npos &&
+          log.find("event=console-restart") < log.find("event=server-stopped") &&
+          log.find(" restart=1") != std::string::npos);
+}
+
 // Abusive clients connect from this address, players from kListenHost, so on
 // one PC they are two addresses to the server.
 constexpr const char* kAbuserAddress = "127.0.0.2";
@@ -1504,6 +1534,7 @@ const NamedScenario kSessionScenarios[] = {
     {"query-flood-keeps-the-listing", ScenarioQueryFloodKeepsTheListing},
     {"op-survives-a-restart", ScenarioOpSurvivesARestart},
     {"host-is-admin", ScenarioHostIsAdmin},
+    {"restart-asks-the-starter", ScenarioRestartAsksTheStarter},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so

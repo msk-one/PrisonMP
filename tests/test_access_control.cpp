@@ -331,6 +331,12 @@ PRISONMP_TEST(op_grants_the_rights_of_the_admin_group) {
 PRISONMP_TEST(console_parses_op_and_deop) {
     OperatorCommand command;
     std::string error;
+    // "restart" alone is the server's own; with a name it is a resource's.
+    Check(prisonmp::ParseOperatorCommand("restart", command, error) &&
+          command.kind == prisonmp::OperatorCommandKind::RestartServer);
+    Check(prisonmp::ParseOperatorCommand("restart quiet_shift", command, error) &&
+          command.kind == prisonmp::OperatorCommandKind::Restart && command.resource == "quiet_shift");
+    Check(prisonmp::kServerRestartExitCode == 75);
     Check(prisonmp::ParseOperatorCommand("op 2", command, error));
     Check(command.kind == OperatorCommandKind::Op && command.text == "2");
     Check(prisonmp::ParseOperatorCommand("deop Warden Alpha (2)", command, error));

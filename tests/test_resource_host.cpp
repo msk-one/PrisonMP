@@ -337,7 +337,7 @@ PRISONMP_TEST(operator_command_parsing_is_exact) {
           command.kind == OperatorCommandKind::Stop && command.resource == "world_rules");
     Check(prisonmp::ParseOperatorCommand("restart world_rules", command, error) &&
           command.kind == OperatorCommandKind::Restart);
-    for (const char* bad : {"", "   ", "start", "stop", "restart", "status now", "quit now", "Status",
+    for (const char* bad : {"", "   ", "start", "stop", "restart now x", "status now", "quit now", "Status",
                             "start a b", "stop  world_rules", "reload world_rules", "start world_rules\tx"}) {
         Check(!prisonmp::ParseOperatorCommand(bad, command, error));
         Check(!error.empty());

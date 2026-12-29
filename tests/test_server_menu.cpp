@@ -303,5 +303,5 @@ PRISONMP_TEST(server_menu_wiring) {
     Check(actions != std::string::npos && connected != std::string::npos &&
           proxy.substr(connected, 200).find("g_adapter->Phase() == prisonmp::SessionPhase::Joined;") != std::string::npos);
     Check(proxy.find("UiOverlay::SetHidden(folderOpen)") != std::string::npos);
-    Check(proxy.find("g_runtime.StandaloneSessionEnabled() && g_serverWorldLoaded.load()") != std::string::npos);
+    Check(proxy.find("g_runtime.StandaloneSessionEnabled() && ServerPrisonLoaded()") != std::string::npos);
 }

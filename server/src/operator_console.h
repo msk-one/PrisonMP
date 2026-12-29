@@ -12,12 +12,20 @@ namespace prisonmp {
 
 constexpr size_t kMaxOperatorLineBytes = 1024;
 
+// What start-server.bat, start-server.sh and a service unit take as "start me
+// again". 75 is the temporary-failure code of sysexits.h.
+constexpr int kServerRestartExitCode = 75;
+
 enum class OperatorCommandKind {
     Status,
     Start,
     Stop,
     Restart,
     Quit,
+    // "restart" without a resource name: stop as quit does and leave with
+    // kServerRestartExitCode, which asks whoever started the server to start
+    // it again.
+    RestartServer,
     Players,
     Say,
     World,

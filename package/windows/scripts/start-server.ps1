@@ -7,7 +7,7 @@ $port = Get-ServerConfigValue 'listen_port'
 Write-Host "PrisonMP server on UDP port $port. Forward that port on your router for friends outside your network."
 Write-Host (Get-JoinPasswordText)
 if (Get-ServerConfigValue 'admin_web') {
-    Write-Host 'The admin panel (players, kick, ban, speed, save, stop): admin-panel.bat in this folder, or "My server''s admin panel" in the Start menu.'
+    Write-Host 'The admin panel (players, kick, ban, speed, save, restart, stop): admin-panel.bat in this folder, or "My server''s admin panel" in the Start menu.'
 }
 if ((Get-ServerConfigValue 'host_admin') -eq '1') {
     Write-Host 'You are an admin of this server when you play from this PC. /help in the game''s chat lists the commands.'
@@ -20,4 +20,9 @@ $addresses = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue 
 if ($addresses) { Write-Host "This PC's local addresses: $($addresses -join ', ')" }
 # Paths in server.conf, and ip.key next to it, are relative to this folder.
 Set-Location -LiteralPath $PackageRoot
-& '.\bin\prisonmp_server.exe' --config server.conf
+# "restart" on the console or in the admin panel ends the server with code 75: start it again.
+do {
+    & '.\bin\prisonmp_server.exe' --config server.conf
+    $again = $LASTEXITCODE -eq 75
+    if ($again) { Write-Host 'Restarting the server...' }
+} while ($again)

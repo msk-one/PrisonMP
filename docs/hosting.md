@@ -254,6 +254,7 @@ Players on 0.2.1 or older keep the game's own menu.
 | `add_ace`, `remove_ace`, `add_principal`, `remove_principal` | permissions until restart |
 | `aces` | every permission line and every admin made with `op` |
 | `quit` | final checkpoint and stop |
+| `restart` | as `quit`, and `start-server.bat`, `start-server.sh` or a service unit starts the server again (it leaves with exit code 75). Players rejoin on their own. Started any other way, the server only stops |
 
 Any other line runs a server resource command of that name.
 
