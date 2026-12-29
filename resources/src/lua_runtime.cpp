@@ -1207,16 +1207,20 @@ int ApiRemovePrisoners(lua_State* lua) {
 }
 
 // Everyone leaves the world through the game's own Object.Delete: prisoners,
-// staff, and the visitors and other people who are neither. Answers how many
+// staff, and those the game counts as neither: the warden and the other
+// administrators, visitors, teachers, dogs. The crews of vehicles and of
+// emergency calls stay, they leave with what brought them. Answers how many
 // went and whether there are more.
 int ApiRemovePeople(lua_State* lua) {
     State* state = StateOf(lua);
     if (!FormatNative(*state,
                       "local list, of = PrisonMP.ObjectList, PrisonMP.ObjectsOf "
                       "if not list or not of then error('the simulating game needs a newer PrisonMP', 0) end "
-                      "local people = {Visitor = true, Teacher = true, Dog = true, ParoleOfficer = true, "
-                      "ParoleLawyer = true, SpiritualLeader = true, AppealsLawyer = true, AppealsMagistrate = true, "
-                      "ExecutionWitness = true} "
+                      "local people = {} for name in ('Visitor Teacher Dog ParoleOfficer ParoleLawyer SpiritualLeader "
+                      "AppealsLawyer AppealsMagistrate ExecutionWitness Warden Chief Foreman Psychologist Psychiatrist "
+                      "Accountant Lawyer Sniper Farmer TherapyAnimal AnimalTherapist RestaurantCustomer "
+                      "RehabilitatedPrisoner CivilianChild GymInstructor PestControlTeacher FireSafetyTeacher "
+                      "Zombie ZombieChum BountyHunter'):gmatch('%%a+') do people[name] = true end "
                       "local n = 0 for _, ids in ipairs({list(1), of(3), list(2)}) do "
                       "local others = ids ~= nil and _ == 3 "
                       "for id in ids:gmatch('%%d+') do local o = find(tonumber(id)) "
