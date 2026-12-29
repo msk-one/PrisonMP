@@ -464,21 +464,23 @@ local utilities = {
 local function autoUtility(source, kind)
   local total, sources, wanted, unreached = 0, 0, 0, 0
   for round = 1, AUTO_ROUNDS do
-    local ok, placed, left, s, w, u = kind.lay()
+    local ok, placed, left, s, w, u, off = kind.lay()
     if not ok then return refused(source, 'Laying ' .. kind.cells, placed) end
+    if off and off > 0 then
+      return tell(source, off .. ' of ' .. s .. ' power stations are off or overloaded. Switch them on, or add capacitors, and try again')
+    end
     total, sources, wanted, unreached = total + placed, s, w, u
     if left == 0 then break end
     if round == 1 then tell(source, 'Laying ' .. kind.cells .. '. A big prison takes a while') end
     prisonmp.wait(AUTO_PAUSE_MS)
   end
   if sources == 0 then return tell(source, 'Build a ' .. kind.source .. ' first') end
-  if wanted == 0 then return tell(source, 'Nothing here ' .. kind.uses .. ' yet') end
   local missed = unreached > 0 and ('. ' .. unreached .. ' could not be reached') or ''
   if total == 0 then
-    return tell(source, 'Everything that ' .. kind.uses .. ' is connected already' .. missed)
+    return tell(source, 'Everything that ' .. kind.uses .. ' has it already' .. missed)
   end
   announce(source, 'laid ' .. kind.cells .. ' to everything that ' .. kind.uses)
-  tell(source, total .. ' cells of ' .. kind.cells .. ' laid for ' .. wanted .. ' objects' .. missed)
+  tell(source, total .. ' cells of ' .. kind.cells .. ' laid' .. missed)
 end
 
 prisonmp.registerCommand('auto', function(source, args)

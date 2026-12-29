@@ -413,6 +413,11 @@ double NumberArg(void* lua, int index, double fallback) {
     return std::isfinite(value) ? value : fallback;
 }
 
+std::string StringArg(void* lua, int index) {
+    return GetTop(lua) >= index && Arg(lua, index)->type == kTypeString ? std::string(StringOf(*Arg(lua, index)))
+                                                                         : std::string();
+}
+
 // PrisonMP.SetLockdown(0 or 1): 1 when the prison is in that state now.
 int __cdecl LuaSetLockdown(void* lua) {
     g_pushNumber(lua, game_orders::SetLockdown(NumberArg(lua, 1, 0) != 0) ? 1.0 : 0.0);
@@ -487,10 +492,26 @@ int PushUtilities(void* lua, const game_utilities::Result& result) {
     return 5;
 }
 
+// PrisonMP.AutoWire(max, "ID,ID,..."): the ids are the objects without
+// power, read when a plan is made.
 int __cdecl LuaAutoWire(void* lua) {
     const double max = NumberArg(lua, 1, 0);
-    return PushUtilities(lua, max >= 1 && max <= 1000 ? game_utilities::AutoWire(static_cast<int32_t>(max))
-                                                       : game_utilities::Result{});
+    return PushUtilities(lua, max >= 1 && max <= 1000
+                                  ? game_utilities::AutoWire(static_cast<int32_t>(max), StringArg(lua, 2))
+                                  : game_utilities::Result{});
+}
+
+// PrisonMP.PowerStations() and PrisonMP.PowerUsers(): "ID,ID,...".
+int __cdecl LuaPowerStations(void* lua) {
+    const std::string ids = game_utilities::PowerStations();
+    g_pushString(lua, ids.data(), ids.size());
+    return 1;
+}
+
+int __cdecl LuaPowerUsers(void* lua) {
+    const std::string ids = game_utilities::PowerUsers();
+    g_pushString(lua, ids.data(), ids.size());
+    return 1;
 }
 
 int __cdecl LuaAutoWater(void* lua) {
@@ -566,6 +587,8 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"ObjectList", &LuaObjectList},
     {"ObjectsOf", &LuaObjectsOf},
     {"AutoWire", &LuaAutoWire},
+    {"PowerStations", &LuaPowerStations},
+    {"PowerUsers", &LuaPowerUsers},
     {"AutoWater", &LuaAutoWater},
     {"WorldSize", &LuaWorldSize},
     {"RunClockTo", &LuaRunClockTo},
@@ -753,6 +776,7 @@ if simulator then
       TakeInstalledByBuild = g.PrisonMP.TakeInstalledByBuild,
       ObjectList = g.PrisonMP.ObjectList, ObjectsOf = g.PrisonMP.ObjectsOf, WorldSize = g.PrisonMP.WorldSize,
       AutoWire = g.PrisonMP.AutoWire, AutoWater = g.PrisonMP.AutoWater,
+      PowerStations = g.PrisonMP.PowerStations, PowerUsers = g.PrisonMP.PowerUsers,
       RunClockTo = g.PrisonMP.RunClockTo,
       ObjectsNear = g.PrisonMP.ObjectsNear}}
 else

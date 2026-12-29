@@ -34,6 +34,9 @@ constexpr uint8_t kAddRcx[] = {0x48, 0x81, 0xC1};
 constexpr size_t kElectricityCells = 0x78;
 constexpr size_t kElectricityCellBytes = 40;
 constexpr size_t kCellCable = 3;
+// Power reaches well beyond the cable itself, and how far is the game's own
+// business: whether an object has power is asked of the object (its Powered,
+// by the caller), not worked out from the cables here.
 // Water starts with its grid: the cells, 0x58 bytes each, at +0, the width
 // at +0x18 and the height at +0x1C (0x3C17D0). A cell has its pipe at +0
 // (PipeType in a save: 1 small, 2 large) and its valve at +4.
@@ -157,8 +160,10 @@ Shape WorldShape(const uint8_t* world) {
     return Shape{Field<int32_t>(world, kWorldCellsX), Field<int32_t>(world, kWorldCellsY)};
 }
 
-// The cells of the objects of these types, one for each object.
-std::vector<int32_t> CellsOf(const uint8_t* world, const Shape& shape, const std::unordered_set<int32_t>& types) {
+// The cells of the objects of these types, one for each object: all of
+// them, or those whose unique id is in only. ids gets their unique ids.
+std::vector<int32_t> CellsOf(const uint8_t* world, const Shape& shape, const std::unordered_set<int32_t>& types,
+                             const std::unordered_set<int32_t>* only = nullptr, std::vector<int32_t>* ids = nullptr) {
     std::vector<int32_t> cells;
     const uint8_t* objects = world + world_events::kWorldObjects;
     const int32_t size = Field<int32_t>(objects, world_events::kSlotSize);
@@ -172,6 +177,10 @@ std::vector<int32_t> CellsOf(const uint8_t* world, const Shape& shape, const std
         if (object == nullptr || types.count(Field<int32_t>(object, kObjectType)) == 0) {
             continue;
         }
+        const int32_t unique = Field<int32_t>(object, world_events::kObjectUnique);
+        if (only != nullptr && only->count(unique) == 0) {
+            continue;
+        }
         const float x = Field<float>(object, world_events::kObjectPosX);
         const float y = Field<float>(object, world_events::kObjectPosY);
         if (!std::isfinite(x) || !std::isfinite(y)) {
@@ -181,6 +190,9 @@ std::vector<int32_t> CellsOf(const uint8_t* world, const Shape& shape, const std
         const auto cy = static_cast<int32_t>(std::floor(y));
         if (cx >= 0 && cy >= 0 && cx < shape.width && cy < shape.height) {
             cells.push_back(cy * shape.width + cx);
+            if (ids != nullptr) {
+                ids->push_back(unique);
+            }
         }
     }
     return cells;
@@ -240,7 +252,14 @@ void Spread(const Shape& shape, const std::vector<uint8_t>& laid, const std::vec
             if (owner[static_cast<size_t>(next)] == kNone) {
                 owner[static_cast<size_t>(next)] = owner[static_cast<size_t>(cell)];
                 before[static_cast<size_t>(next)] = cell;
-                open.push_back(next);
+                // A stretch that lies there and hangs on no source yet goes
+                // to whoever reaches it first, whole: it comes at no cost,
+                // and two sources must not meet in it.
+                if (laid[static_cast<size_t>(next)] != 0) {
+                    open.push_front(next);
+                } else {
+                    open.push_back(next);
+                }
             }
         }
     }
@@ -259,7 +278,6 @@ void Make(Plan& plan, const uint8_t* world, const Shape& shape, const std::vecto
     plan.wanted = static_cast<int32_t>(users.size());
     plan.made = true;
     if (sources.empty() || users.empty()) {
-        plan.unreached = sources.empty() ? plan.wanted : 0;
         return;
     }
     std::vector<uint8_t> laid(static_cast<size_t>(shape.Cells()), 0);
@@ -304,9 +322,14 @@ void Make(Plan& plan, const uint8_t* world, const Shape& shape, const std::vecto
                     continue;
                 }
                 const int32_t next = ny * shape.width + nx;
-                const bool carries = laid[static_cast<size_t>(next)] != 0 || want[static_cast<size_t>(next)] != 0;
-                if (carries && owner[static_cast<size_t>(next)] != owner[static_cast<size_t>(cell)] &&
-                    owner[static_cast<size_t>(next)] > owner[static_cast<size_t>(cell)]) {
+                if (owner[static_cast<size_t>(next)] == owner[static_cast<size_t>(cell)]) {
+                    continue;
+                }
+                // Next to a cable that lies there, this one never goes. Of
+                // two that are planned, the one of the earlier station goes.
+                if (laid[static_cast<size_t>(next)] != 0 ||
+                    (want[static_cast<size_t>(next)] != 0 &&
+                     owner[static_cast<size_t>(next)] > owner[static_cast<size_t>(cell)])) {
                     want[static_cast<size_t>(cell)] = 0;
                     break;
                 }
@@ -383,7 +406,38 @@ bool Install(uint8_t* powerHandler, uint8_t* waterHandler, LogFn log) {
     return ok;
 }
 
-Result AutoWire(int32_t max) {
+namespace {
+
+template <size_t N>
+std::string IdsOf(const char* const (&names)[N]) {
+    std::string list;
+    const uint8_t* world = game_view::WorldObject();
+    if (world == nullptr) {
+        return list;
+    }
+    const Shape shape = WorldShape(world);
+    if (!shape.Good()) {
+        return list;
+    }
+    std::vector<int32_t> ids;
+    CellsOf(world, shape, TypesOf(world, names), nullptr, &ids);
+    for (const int32_t id : ids) {
+        list += (list.empty() ? "" : ",") + std::to_string(id);
+    }
+    return list;
+}
+
+} // namespace
+
+std::string PowerStations() {
+    return IdsOf(kPowerSources);
+}
+
+std::string PowerUsers() {
+    return IdsOf(kPowerUsers);
+}
+
+Result AutoWire(int32_t max, const std::string& without) {
     uint8_t* world = game_view::WorldObject();
     if (g_setWire == nullptr || world == nullptr || max <= 0) {
         return Result{};
@@ -395,8 +449,17 @@ Result AutoWire(int32_t max) {
         return Result{};
     }
     if (!g_wires.made || g_wires.world != world || g_wires.width != shape.width || g_wires.next >= g_wires.cells.size()) {
+        std::unordered_set<int32_t> only;
+        for (size_t at = 0; at < without.size();) {
+            size_t end = without.find(',', at);
+            end = end == std::string::npos ? without.size() : end;
+            if (end > at && end - at <= 10) {
+                only.insert(std::atoi(without.substr(at, end - at).c_str()));
+            }
+            at = end + 1;
+        }
         Make(g_wires, world, shape, CellsOf(world, shape, TypesOf(world, kPowerSources)),
-             CellsOf(world, shape, TypesOf(world, kPowerUsers)), true, [cells](int32_t cell) {
+             CellsOf(world, shape, TypesOf(world, kPowerUsers), &only), true, [cells](int32_t cell) {
                  return cells[static_cast<size_t>(cell) * kElectricityCellBytes + kCellCable] != 0 ? 1 : 0;
              });
     }

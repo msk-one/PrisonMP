@@ -1266,8 +1266,28 @@ int AutoUtility(lua_State* lua, const char* function, const char* name) {
     return SendNative(lua, *state, 1, kDecodeNone, name);
 }
 
+// Cables go to what has no power, and the game itself says what that is: an
+// object's Powered. A power station that is off, switched off or tripped by
+// too much load, leaves everything on it without power, and more cable would
+// not help: then nothing is laid, and the answer ends with how many are off.
 int ApiAutoWire(lua_State* lua) {
-    return AutoUtility(lua, "AutoWire", "autoWire");
+    State* state = StateOf(lua);
+    if (!FormatNative(*state,
+                      "local auto, stations, users = PrisonMP.AutoWire, PrisonMP.PowerStations, PrisonMP.PowerUsers "
+                      "if not auto or not stations or not users then "
+                      "error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local sources, off = 0, 0 for id in stations():gmatch('%%d+') do sources = sources + 1 "
+                      "local o = find(tonumber(id)) if o and Object.GetProperty(o, 'On') ~= true then off = off + 1 end end "
+                      "if off > 0 then return 0, 0, sources, 0, 0, off end "
+                      "local without = {} for id in users():gmatch('%%d+') do local o = find(tonumber(id)) "
+                      "if o and Object.GetProperty(o, 'Powered') == false then without[#without + 1] = id end end "
+                      "local placed, left, found, wanted, unreached = auto(%d, table.concat(without, ',')) "
+                      "if placed < 0 then error('the simulating game cannot do that', 0) end "
+                      "return placed, left, found, wanted, unreached, 0",
+                      kMaxNativeDeletes)) {
+        return luaL_error(lua, "autoWire: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "autoWire");
 }
 
 int ApiAutoWater(lua_State* lua) {

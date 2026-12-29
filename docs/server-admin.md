@@ -282,9 +282,10 @@ The sample resource `admin_tools` adds more. Turn it on with
 /time HH, /time HH:MM run the clock ahead to that time
 ```
 
-`/auto wire` gives each power station an area of its own, because two
-stations on one cable network trip each other, and leaves the cables that
-are there. `/auto water` lays large pipe as the trunk and small pipe for the
+`/auto wire` lays cables to what has no power yet. It gives each power
+station an area of its own, because two stations on one cable network trip
+each other, and leaves the cables that are there. It does not make a power
+station stronger: one that is overloaded stays off. `/auto water` lays large pipe as the trunk and small pipe for the
 last cells to each toilet, shower and sink. Both are free and know the
 objects of the game itself, not those of mods.
 

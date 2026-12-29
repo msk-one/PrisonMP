@@ -205,7 +205,9 @@ if not world.old then
     plan.left = plan.left - placed
     return placed, plan.left, plan.sources, plan.wanted, plan.unreached
   end
-  PrisonMP.AutoWire = function(max) return lay(world.wires, max) end
+  PrisonMP.AutoWire = function(max, without) world.without = without return lay(world.wires, max) end
+  PrisonMP.PowerStations = function() return world.stations or '' end
+  PrisonMP.PowerUsers = function() return world.users or '' end
   PrisonMP.AutoWater = function(max) return lay(world.pipes, max) end
   PrisonMP.WorldSize = function() return world.width or 0, world.height or 0 end
   PrisonMP.StartRiot = function(count)
@@ -965,15 +967,29 @@ PRISONMP_TEST(admin_tools_auto_wire_and_water) {
     const std::string to = "2 admin_tools:notice ";
     tools.Expect(2, "auto", to + "Use /auto wire or /auto water");
     tools.Expect(2, "auto servo", to + "Use /auto wire or /auto water");
-    tools.ExpectSoon(2, "auto wire", to + "700 cells of cables laid for 40 objects. 3 could not be reached");
+    tools.ExpectSoon(2, "auto wire", to + "700 cells of cables laid. 3 could not be reached");
     // Three rounds of 300 at most, and the others heard of it once.
     Check(std::count(tools.sent.begin(), tools.sent.end(),
                      std::string("1 admin_tools:notice Bo laid cables to everything that uses power")) <= 1);
-    tools.Expect(2, "auto wire", to + "Everything that uses power is connected already. 3 could not be reached");
+    tools.Expect(2, "auto wire", to + "Everything that uses power has it already. 3 could not be reached");
     tools.Expect(2, "auto water", to + "Build a water pump station first");
 
     AdminTools none("{size = 0, unique = 1, slots = {}, pipes = {left = 0, sources = 1, wanted = 0, unreached = 0}}");
-    none.Expect(2, "auto water", to + "Nothing here uses water yet");
+    none.Expect(2, "auto water", to + "Everything that uses water has it already");
+
+    // The game is asked which objects have no power: the lamp does, the cooker does not. A station that is off
+    // stops everything before a cable is laid.
+    AdminTools asked("{size = 3, unique = 100, slots = {{u = 11, kind = 'PowerStation', On = true}, "
+                     "{u = 12, kind = 'Light', Powered = true}, {u = 13, kind = 'Cooker', Powered = false}}, "
+                     "stations = '11', users = '12,13', wires = {left = 5, sources = 1, wanted = 1, unreached = 0}}");
+    asked.Expect(2, "auto wire", to + "5 cells of cables laid");
+    const std::vector<ScriptValue> without = asked.game.Run("return FakeWorld().without");
+    Check(without.size() == 2 && without[1].stringValue == "13");
+    AdminTools off("{size = 2, unique = 100, slots = {{u = 11, kind = 'PowerStation', On = false}, "
+                   "{u = 12, kind = 'PowerStation', On = true}}, stations = '11,12', users = '', "
+                   "wires = {left = 5, sources = 2, wanted = 0, unreached = 0}}");
+    off.Expect(2, "auto wire",
+               to + "1 of 2 power stations are off or overloaded. Switch them on, or add capacitors, and try again");
 
     AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
     old.Expect(2, "auto wire", to + "Laying cables failed: the player whose game runs the prison has to update PrisonMP");
@@ -987,7 +1003,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "InstalledByBuild", "TakeInstalledByBuild", "ObjectList", "ObjectsOf", "AutoWire", "AutoWater", "WorldSize", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "InstalledByBuild", "TakeInstalledByBuild", "ObjectList", "ObjectsOf", "AutoWire", "AutoWater", "PowerStations", "PowerUsers", "WorldSize", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);
