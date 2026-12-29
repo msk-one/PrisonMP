@@ -281,6 +281,7 @@ so a typo stops the server instead of being ignored.
 | `content_mask` | `0` | DLC content a joiner must enable, a 15-bit mask |
 | `required_dlc` | none | the DLC a player's game must have to join, by name and separated by commas ([DLC](#dlc)). Players need 0.3.1 or later for it |
 | `failure_conditions` | `0` | `1` keeps the world's own failure conditions; `0` switches them off and brings a failed prison back |
+| `update_notice` | `1` | the server tells a player whose PrisonMP is older than its own, once in the chat, that a newer release is out; `0` says nothing |
 | `staff_budget_limit` | `1` | `0` lets players hire staff the daily cashflow does not cover yet; the game itself asks for an accountant first. Players need 0.2.2 or later for it |
 | `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather`, `unlimited_funds`, `cheats` | the prison's own | `0` or `1`: what the game asks before it creates a prison ([prison options](#prison-options)) |
 | `checkpoint_seconds` | `300` | 0-86400, 0 keeps only console and shutdown checkpoints |
@@ -296,6 +297,8 @@ so a typo stops the server instead of being ignored.
 | `workshop_mirror` | none | read Workshop items from a local folder instead |
 | `identity_path` | `server.identity` | the server's id; players' `license:` ids depend on it |
 | `bans_path` | `bans.txt` | the ban list |
+| `host_admin` | `0` | `1` makes the player on the server's own PC an admin ([server-admin.md](server-admin.md#the-host-is-an-admin)). The Windows setup writes `1` |
+| `host_key_path` | `%LOCALAPPDATA%\PrisonMP\identity.key` | the identity key of the player `host_admin` means |
 | `ops_path` | `ops.txt` next to the ban list | admins made with [`op`](server-admin.md#admins-from-inside-the-game) |
 | `ip_key_path` | `ip.key` | secret for `ip:` identifiers |
 | `admin_web` | off | `HOST:PORT` of the web panel, such as `127.0.0.1:40120` |

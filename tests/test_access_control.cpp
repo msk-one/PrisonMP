@@ -105,6 +105,16 @@ PRISONMP_TEST(identity_proofs_are_per_server_and_stable) {
     Check(first == again);
     std::ofstream(dir / "bad.key") << "not hex\n";
     Check(!prisonmp::LoadOrCreateSecret(dir / "bad.key", again, error));
+    // The server works out who the player with a key file is, as that
+    // player's game proves it; a missing file is made, a broken one is not.
+    prisonmp::Sha256Digest server{};
+    server[0] = 7;
+    Check(prisonmp::LicenseOfKeyFile(dir / "identity.key", server, error) ==
+          prisonmp::LicenseIdentifier(prisonmp::IdentityProof(first, server)));
+    const std::string made = prisonmp::LicenseOfKeyFile(dir / "new.key", server, error);
+    Check(prisonmp::ValidLicense(made) && fs::exists(dir / "new.key"));
+    Check(prisonmp::LicenseOfKeyFile(dir / "new.key", server, error) == made);
+    Check(prisonmp::LicenseOfKeyFile(dir / "bad.key", server, error).empty());
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
@@ -295,9 +305,12 @@ PRISONMP_TEST(op_list_makes_admins_and_persists) {
 
 PRISONMP_TEST(op_grants_the_rights_of_the_admin_group) {
     AccessControl access;
-    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup));
+    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup) && !access.GroupHasRules(prisonmp::kAdminGroup));
+    Check(Apply(access, "add_ace group.other command allow"));
+    Check(!access.GroupHasRules(prisonmp::kAdminGroup));
+    // A deny alone allows nothing, and is a rule its owner wrote.
     Check(Apply(access, "add_ace group.admin command.quit deny"));
-    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup));
+    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup) && access.GroupHasRules(prisonmp::kAdminGroup));
     Check(Apply(access, "add_principal group.admin group.mod"));
     Check(Apply(access, "add_ace group.mod command allow"));
     Check(access.GroupAllowsAnything(prisonmp::kAdminGroup));

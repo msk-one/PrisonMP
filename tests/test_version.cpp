@@ -43,6 +43,17 @@ PRISONMP_TEST(version_mismatch_text_says_who_updates_and_where) {
 }
 
 // The installer sends players to this heading of the troubleshooting page.
+// A player on an older release of the same protocol gets in, and is told once
+// that a newer one is out.
+PRISONMP_TEST(version_older_release_notice) {
+    using prisonmp::NewerRelease;
+    Check(NewerRelease("0.3.2", "0.3.1") && NewerRelease("0.10.0", "0.9.9") && !NewerRelease("0.3.1", "0.3.1"));
+    Check(!NewerRelease("0.3.0", "0.3.1") && !NewerRelease("", "0.3.1") && !NewerRelease("nonsense", "0.3.1"));
+    Check(prisonmp::OlderReleaseNotice("0.3.0", "0.3.2", prisonmp::kDownloadShort) ==
+          "PrisonMP 0.3.2 is out and has fixes your 0.3.0 lacks. Get it at hub.prison.mp/download when you are done "
+          "here.");
+}
+
 PRISONMP_TEST(installer_links_to_a_heading_of_the_troubleshooting_page) {
     const std::string script = ReadSource("package/installer/PrisonMP.iss");
     Check(script.find("/docs/troubleshooting.md") != std::string::npos);

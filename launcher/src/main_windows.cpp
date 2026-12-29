@@ -15,14 +15,19 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <tlhelp32.h>
+#include <commctrl.h>
+#include <winhttp.h>
 
+#include <atomic>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "launcher_app.h"
 #include "launcher_core.h"
+#include "prisonmp/crypto.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/version.h"
 
@@ -216,8 +221,259 @@ BOOL CALLBACK CloseGameWindow(HWND window, LPARAM) {
     return TRUE;
 }
 
+// One GET over WinHTTP, for the update check. Only https, and plain http to
+// this PC itself, which the tests use.
+struct HttpGet {
+    HINTERNET session = nullptr;
+    HINTERNET connection = nullptr;
+    HINTERNET request = nullptr;
+
+    ~HttpGet() {
+        for (HINTERNET handle : {request, connection, session}) {
+            if (handle != nullptr) {
+                WinHttpCloseHandle(handle);
+            }
+        }
+    }
+
+    // With follow false a redirect is answered as it is.
+    bool Open(const std::string& url, bool follow, int timeoutMs) {
+        const std::wstring wide = Widen(url);
+        wchar_t host[256] = {};
+        wchar_t path[2048] = {};
+        URL_COMPONENTS parts{};
+        parts.dwStructSize = sizeof(parts);
+        parts.lpszHostName = host;
+        parts.dwHostNameLength = 255;
+        parts.lpszUrlPath = path;
+        parts.dwUrlPathLength = 2047;
+        if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts)) {
+            return false;
+        }
+        const bool secure = parts.nScheme == INTERNET_SCHEME_HTTPS;
+        if (!secure && wcscmp(host, L"127.0.0.1") != 0) {
+            return false;
+        }
+        session = WinHttpOpen(L"PrisonMP Launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                              WINHTTP_NO_PROXY_BYPASS, 0);
+        if (session == nullptr) {
+            return false;
+        }
+        WinHttpSetTimeouts(session, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+        connection = WinHttpConnect(session, host, parts.nPort, 0);
+        request = connection == nullptr ? nullptr
+                                        : WinHttpOpenRequest(connection, L"GET", path, nullptr, WINHTTP_NO_REFERER,
+                                                             WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                             secure ? WINHTTP_FLAG_SECURE : 0);
+        if (request == nullptr) {
+            return false;
+        }
+        if (!follow) {
+            DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+            WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+        }
+        return WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+               WinHttpReceiveResponse(request, nullptr);
+    }
+
+    DWORD Number(DWORD what) const {
+        DWORD value = 0;
+        DWORD size = sizeof(value);
+        return WinHttpQueryHeaders(request, what | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &value, &size,
+                                   WINHTTP_NO_HEADER_INDEX)
+                   ? value
+                   : 0;
+    }
+};
+
+// What the download window shows and the download thread fills in.
+struct DownloadState {
+    std::atomic<uint64_t> done{0};
+    std::atomic<uint64_t> total{0};
+    std::atomic<bool> cancel{false};
+    std::atomic<bool> finished{false};
+    std::string error;
+    std::string sha256;
+};
+
+void DownloadTo(const std::string& url, const fs::path& path, uint64_t maxBytes, DownloadState& state) {
+    HttpGet http;
+    std::ofstream out;
+    if (!http.Open(url, true, 30000) || http.Number(WINHTTP_QUERY_STATUS_CODE) != 200) {
+        state.error = "the download did not start";
+    } else if (out.open(path, std::ios::binary | std::ios::trunc); !out.good()) {
+        state.error = "the file could not be written";
+    } else {
+        state.total = http.Number(WINHTTP_QUERY_CONTENT_LENGTH);
+        prisonmp::Sha256Stream hash;
+        std::vector<uint8_t> buffer(64 * 1024);
+        while (state.error.empty() && !state.cancel.load()) {
+            DWORD read = 0;
+            if (!WinHttpReadData(http.request, buffer.data(), static_cast<DWORD>(buffer.size()), &read)) {
+                state.error = "the download broke off";
+            } else if (read == 0) {
+                break;
+            } else if (state.done.load() + read > maxBytes) {
+                state.error = "the file is larger than a PrisonMP installer";
+            } else {
+                hash.Update(buffer.data(), read);
+                out.write(reinterpret_cast<const char*>(buffer.data()), read);
+                state.done += read;
+            }
+        }
+        out.close();
+        if (state.error.empty() && !state.cancel.load()) {
+            if (!out.good() || (state.total.load() != 0 && state.done.load() != state.total.load())) {
+                state.error = "the download is not complete";
+            } else {
+                state.sha256 = prisonmp::DigestHex(hash.Final());
+            }
+        }
+    }
+    state.finished = true;
+}
+
+constexpr UINT_PTR kDownloadTimer = 1;
+constexpr int kDownloadCancel = 100;
+
+LRESULT CALLBACK DownloadWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    auto* state = reinterpret_cast<DownloadState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    switch (message) {
+    case WM_TIMER:
+        if (state != nullptr) {
+            const uint64_t done = state->done.load();
+            const uint64_t total = state->total.load();
+            SendDlgItemMessageW(window, 2, PBM_SETPOS, total == 0 ? 0 : static_cast<WPARAM>(done * 1000 / total), 0);
+            const std::wstring text = total == 0 ? std::to_wstring(done / (1024 * 1024)) + L" MB"
+                                                 : std::to_wstring(done / (1024 * 1024)) + L" of " +
+                                                       std::to_wstring(total / (1024 * 1024)) + L" MB";
+            SetDlgItemTextW(window, 1, text.c_str());
+            if (state->finished.load()) {
+                DestroyWindow(window);
+            }
+        }
+        return 0;
+    case WM_COMMAND:
+        if (LOWORD(wParam) == kDownloadCancel && state != nullptr) {
+            state->cancel = true;
+        }
+        return 0;
+    case WM_CLOSE:
+        if (state != nullptr) {
+            state->cancel = true;
+        }
+        return 0;
+    case WM_DESTROY:
+        KillTimer(window, kDownloadTimer);
+        PostQuitMessage(0);
+        return 0;
+    default:
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+}
+
 class WindowsPlatform : public Platform {
 public:
+    std::string RedirectOf(const std::string& url) override {
+        HttpGet http;
+        if (!http.Open(url, false, 4000)) {
+            return {};
+        }
+        wchar_t location[2048] = {};
+        DWORD size = sizeof(location) - sizeof(wchar_t);
+        return WinHttpQueryHeaders(http.request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, location, &size,
+                                   WINHTTP_NO_HEADER_INDEX)
+                   ? Narrow(location)
+                   : std::string();
+    }
+
+    bool FetchText(const std::string& url, uint64_t maxBytes, std::string& text) override {
+        HttpGet http;
+        if (!http.Open(url, true, 8000) || http.Number(WINHTTP_QUERY_STATUS_CODE) != 200) {
+            return false;
+        }
+        text.clear();
+        char buffer[4096];
+        DWORD read = 0;
+        while (WinHttpReadData(http.request, buffer, sizeof(buffer), &read) && read != 0) {
+            if (text.size() + read > maxBytes) {
+                return false;
+            }
+            text.append(buffer, read);
+        }
+        return !text.empty();
+    }
+
+    bool Download(const std::string& title, const std::string& url, const fs::path& path, uint64_t maxBytes,
+                  std::string& sha256, std::string& error) override {
+        INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_PROGRESS_CLASS};
+        InitCommonControlsEx(&controls);
+        const HINSTANCE instance = GetModuleHandleW(nullptr);
+        WNDCLASSW type{};
+        type.lpfnWndProc = DownloadWindowProc;
+        type.hInstance = instance;
+        type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        type.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        type.lpszClassName = L"PrisonMPDownload";
+        RegisterClassW(&type);
+        const int width = 440;
+        const int height = 150;
+        const HWND window = CreateWindowExW(WS_EX_TOPMOST, type.lpszClassName, Widen(title).c_str(),
+                                            WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                                            (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
+                                            (GetSystemMetrics(SM_CYSCREEN) - height) / 2, width, height, nullptr,
+                                            nullptr, instance, nullptr);
+        if (window == nullptr) {
+            error = "the download window could not be opened";
+            return false;
+        }
+        const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+        const auto child = [&](const wchar_t* kind, const wchar_t* text, DWORD style, int x, int y, int w, int h, int id) {
+            const HWND control = CreateWindowExW(0, kind, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, window,
+                                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, nullptr);
+            SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+            return control;
+        };
+        child(L"STATIC", L"Starting...", 0, 16, 14, 400, 20, 1);
+        const HWND bar = child(PROGRESS_CLASSW, L"", 0, 16, 40, 392, 20, 2);
+        SendMessageW(bar, PBM_SETRANGE32, 0, 1000);
+        child(L"BUTTON", L"Cancel", BS_PUSHBUTTON, 320, 72, 88, 26, kDownloadCancel);
+        DownloadState state;
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&state));
+        std::thread worker(DownloadTo, url, path, maxBytes, std::ref(state));
+        SetTimer(window, kDownloadTimer, 100, nullptr);
+        SetForegroundWindow(window);
+        MSG message;
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            if (!IsDialogMessageW(window, &message)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+        worker.join();
+        UnregisterClassW(type.lpszClassName, instance);
+        if (state.cancel.load()) {
+            error.clear();
+            return false;
+        }
+        error = state.error;
+        sha256 = state.sha256;
+        return error.empty() && !sha256.empty();
+    }
+
+    bool StartInstaller(const fs::path& installer) override {
+        // Inno Setup: its own progress window, no questions, and the choices
+        // of the installation it replaces.
+        return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", installer.c_str(), L"/SILENT", nullptr,
+                                                       SW_SHOWNORMAL)) > 32;
+    }
+
+    std::string UpdateBase() override {
+        wchar_t buffer[256];
+        const DWORD size = GetEnvironmentVariableW(L"PRISONMP_UPDATE_BASE", buffer, 256);
+        return size > 0 && size < 256 ? Narrow(buffer) : std::string();
+    }
+
     void ShowError(const std::string& message) override {
         MessageBoxW(nullptr, Widen(message).c_str(), kTitle, MB_OK | MB_ICONERROR);
     }

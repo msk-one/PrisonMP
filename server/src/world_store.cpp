@@ -250,6 +250,68 @@ bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& 
     return true;
 }
 
+bool SetWorldMods(ServerWorld& world, const ModManifest& mods, bool& changed, std::string& error) {
+    changed = false;
+    if (!world.Loaded()) {
+        return true;
+    }
+    // As the game writes it: BEGIN Mods, one "Mod" each with its Name and,
+    // for a Workshop item, FileID F<id>.
+    Directory wanted;
+    wanted.name = "Mods";
+    for (const ModEntry& mod : mods.mods) {
+        Directory entry;
+        entry.name = "Mod";
+        DirectoryData name;
+        name.name = "Name";
+        name.type = DirectoryType::String;
+        name.stringValue = mod.gameName.empty() ? mod.name : mod.gameName;
+        entry.data.push_back(std::move(name));
+        const bool workshop = !mod.name.empty() && mod.name.find_first_not_of("0123456789") == std::string::npos;
+        if (workshop) {
+            DirectoryData file;
+            file.name = "FileID";
+            file.type = DirectoryType::String;
+            file.stringValue = "F" + mod.name;
+            entry.data.push_back(std::move(file));
+        }
+        wanted.subdirs.push_back(std::move(entry));
+    }
+    const auto same = [](const Directory& a, const Directory& b) {
+        if (a.subdirs.size() != b.subdirs.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < a.subdirs.size(); ++i) {
+            const Directory& x = a.subdirs[i];
+            const Directory& y = b.subdirs[i];
+            if (x.name != y.name || x.data.size() != y.data.size()) {
+                return false;
+            }
+            for (size_t k = 0; k < x.data.size(); ++k) {
+                if (x.data[k].name != y.data[k].name || x.data[k].stringValue != y.data[k].stringValue) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    auto& subdirs = world.root.subdirs;
+    const auto found = std::find_if(subdirs.begin(), subdirs.end(), [](const Directory& d) { return d.name == "Mods"; });
+    if (found == subdirs.end() ? wanted.subdirs.empty() : same(*found, wanted)) {
+        return true;
+    }
+    if (found != subdirs.end() && wanted.subdirs.empty()) {
+        subdirs.erase(found);
+    } else if (found != subdirs.end()) {
+        *found = std::move(wanted);
+    } else {
+        subdirs.push_back(std::move(wanted));
+    }
+    changed = true;
+    world.stats = CountDirectory(world.root);
+    return BuildWorldSnapshot(world.root, world.snapshot, error);
+}
+
 std::string DescribeWorldOptions(const Directory& root) {
     const std::pair<const char*, const char*> options[] = {
         {"gangs", "GangsMode"},          {"staff-needs", "StaffNeeds"},

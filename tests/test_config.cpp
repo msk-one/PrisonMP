@@ -385,6 +385,24 @@ PRISONMP_TEST(config_staff_budget_limit_default_on) {
     Check(FailsWith("config_version=1\nstaff_budget_limit=off\n", "staff_budget_limit must be 0 or 1"));
 }
 
+PRISONMP_TEST(config_host_admin_is_asked_for) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error) && !config.hostAdmin && config.hostKeyPath.empty());
+    Check(ParseServerConfig("config_version=1\nhost_admin=1\nhost_key_path=keys/me.key\n", config, error) &&
+          config.hostAdmin && config.hostKeyPath == "keys/me.key");
+    Check(FailsWith("config_version=1\nhost_admin=yes\n", "host_admin must be 0 or 1"));
+    Check(FailsWith("config_version=1\nhost_key_path=\n", "host_key_path must be a path of 1-1024 bytes"));
+}
+
+PRISONMP_TEST(config_update_notice_default_on) {
+    ServerConfig config;
+    std::string error;
+    Check(ParseServerConfig("config_version=1\n", config, error) && config.updateNotice);
+    Check(ParseServerConfig("config_version=1\nupdate_notice=0\n", config, error) && !config.updateNotice);
+    Check(FailsWith("config_version=1\nupdate_notice=no\n", "update_notice must be 0 or 1"));
+}
+
 PRISONMP_TEST(config_chat_limit_keys) {
     ServerConfig config;
     std::string error;

@@ -32,6 +32,33 @@ player list.
 
 ## Admins
 
+### The host is an admin
+
+```
+host_admin=1
+```
+
+With this line in server.conf the player on the PC that runs the server is
+an admin, with nothing to copy: the server reads that PC's identity key
+(`%LOCALAPPDATA%\PrisonMP\identity.key` of the Windows user who runs it)
+and knows the player by it. `start-server.bat` writes the line into a new
+server.conf; add it yourself to one from before 0.3.2. The host is told so in
+the chat on joining, sees the Admin stamp in the Server Menu, and makes
+others admins with `/op`.
+
+- If nobody wrote a rule for `group.admin`, the server gives it `command`,
+  as the first line of the next section does. With rules of your own for
+  that group, a deny alone too, nothing is added: the host then has what
+  your rules give the group.
+- A server on another machine than you play on, such as a rented Linux
+  server, has no such file. Copy your `identity.key` next to its
+  server.conf and name it with `host_key_path=identity.key`, or use the
+  lines below. Treat the file like a password: whoever has it is you.
+- The log says what came of it: `event=host-admin state=on` or `state=off`
+  with the reason.
+
+### By hand
+
 In server.conf, one rule per line:
 
 ```
@@ -264,8 +291,8 @@ has it: the command says so when it is too old.
 With `admin_web=127.0.0.1:40120` in server.conf (the Windows package sets
 it), the server also serves a small admin panel in the browser: players
 with Kick and Ban, the game speed, resources with Start, Stop and Restart,
-bans with Unban, the live server log, and a command box that takes anything
-the console takes. On Windows, `admin-panel.bat` opens it signed in.
+Save the prison now and Stop the server, bans with Unban, the live server
+log, and a command box that takes anything the console takes. On Windows, `admin-panel.bat` opens it signed in.
 
 - The login token is in `admin.token` (`admin_token_path=`), created on
   the first start. Anyone with the token is an operator; delete the file

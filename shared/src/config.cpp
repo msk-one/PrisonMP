@@ -405,6 +405,12 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.failureConditions = value == "1";
+        } else if (key == "update_notice") {
+            if (value != "0" && value != "1") {
+                error = LinePrefix(lineNumber) + "update_notice must be 0 or 1";
+                return false;
+            }
+            config.updateNotice = value == "1";
         } else if (key == "staff_budget_limit") {
             if (value != "0" && value != "1") {
                 error = LinePrefix(lineNumber) + "staff_budget_limit must be 0 or 1";
@@ -446,7 +452,14 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
                 return false;
             }
             config.adminTokenPath = std::string(value);
-        } else if (key == "identity_path" || key == "bans_path" || key == "ops_path" || key == "ip_key_path") {
+        } else if (key == "host_admin") {
+            if (value != "0" && value != "1") {
+                error = LinePrefix(lineNumber) + "host_admin must be 0 or 1";
+                return false;
+            }
+            config.hostAdmin = value == "1";
+        } else if (key == "identity_path" || key == "bans_path" || key == "ops_path" || key == "ip_key_path" ||
+                   key == "host_key_path") {
             if (value.empty() || value.size() > 1024) {
                 error = LinePrefix(lineNumber) + std::string(key) + " must be a path of 1-1024 bytes";
                 return false;
@@ -454,6 +467,7 @@ bool ParseServerConfig(std::string_view text, ServerConfig& out, std::string& er
             (key == "identity_path" ? config.identityPath
              : key == "bans_path"   ? config.bansPath
              : key == "ops_path"    ? config.opsPath
+             : key == "host_key_path" ? config.hostKeyPath
                                     : config.ipKeyPath) = std::string(value);
         } else if (key == "workshop_fetch") {
             if (value != "0" && value != "1") {

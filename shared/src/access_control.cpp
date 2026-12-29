@@ -166,6 +166,14 @@ bool ValidIdentifier(std::string_view identifier) {
     return false;
 }
 
+std::string LicenseOfKeyFile(const std::filesystem::path& keyPath, const Sha256Digest& serverId, std::string& error) {
+    IdentityKey key{};
+    if (!LoadOrCreateSecret(keyPath, key, error)) {
+        return {};
+    }
+    return LicenseIdentifier(IdentityProof(key, serverId));
+}
+
 bool LoadOrCreateSecret(const std::filesystem::path& path, std::array<uint8_t, 32>& secret, std::string& error) {
     std::string text;
     if (!ReadSecretText(path, text)) {
@@ -380,6 +388,14 @@ bool AccessControl::GroupAllowsAnything(const std::string& group) const {
     FollowLinks(reached);
     return std::any_of(rules_.begin(), rules_.end(), [&](const auto& rule) {
         return rule.second && std::find(reached.begin(), reached.end(), rule.first.first) != reached.end();
+    });
+}
+
+bool AccessControl::GroupHasRules(const std::string& group) const {
+    std::vector<std::string> reached = {group};
+    FollowLinks(reached);
+    return std::any_of(rules_.begin(), rules_.end(), [&](const auto& rule) {
+        return std::find(reached.begin(), reached.end(), rule.first.first) != reached.end();
     });
 }
 

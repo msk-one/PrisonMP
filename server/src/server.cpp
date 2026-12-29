@@ -28,6 +28,7 @@
 #include <utility>
 #ifdef _WIN32
 #include <process.h>
+#include <stdlib.h>
 #else
 #include <unistd.h>
 #endif
@@ -451,6 +452,15 @@ bool ValidateServerBootstrap(const ServerCommandLine& command, std::vector<Resou
     }
     if (!LoadServerWorld(command.config, world, error)) {
         return false;
+    }
+    bool modsRewritten = false;
+    if (!SetWorldMods(world, mods, modsRewritten, error)) {
+        error = "world: " + error;
+        return false;
+    }
+    if (modsRewritten) {
+        notes.push_back("event=world-mods detail=the prison named other mods than this server runs; it now names the "
+                        "server's " + std::to_string(mods.mods.size()));
     }
     if (!command.config.logPath.empty()) {
         std::ofstream probe(command.config.logPath, std::ios::app);
@@ -988,6 +998,7 @@ void Server::OnHello(ClientState& client, const ENetPacket* packet) {
     client.ready = true;
     client.name = hello.clientName.empty() ? "client" : hello.clientName;
     client.requestedName = hello.clientName;
+    client.release = hello.release;
     client.features = hello.features;
     Logf("event=hello-accepted transport=%u name=%s nonce=%u", id, client.name.c_str(),
          hello.nonce);
@@ -1889,6 +1900,21 @@ void Server::HandleCheckpointSaveRpc(ClientState& host, const StockEvent& stock)
     }
 }
 
+// A prison a game saved names the mods that game ran. The prison this server
+// keeps and serves names the server's own, or the next game to load it
+// would go looking for the others.
+void Server::KeepOwnMods(ServerWorld& world, const char* from) {
+    bool changed = false;
+    std::string error;
+    if (!SetWorldMods(world, mods_, changed, error)) {
+        Logf("event=world-mods from=%s result=error error=%s", from, error.c_str());
+    } else if (changed) {
+        Logf("event=world-mods from=%s detail=the prison named other mods than this server runs; it now names the "
+             "server's %zu",
+             from, mods_.mods.size());
+    }
+}
+
 void Server::FinishCheckpoint() {
     const uint64_t transferId = transfer_.transferId;
     const std::vector<uint8_t>& block = coordinator_.CompressedSnapshot();
@@ -1909,6 +1935,7 @@ void Server::FinishCheckpoint() {
              static_cast<unsigned long long>(transferId), mask, world_.contentMask);
     }
     world.path = checkpointPath_;
+    KeepOwnMods(world, "checkpoint");
     world_ = std::move(world);
     if (!SaveCheckpoint(world_, checkpointPath_, error)) {
         Logf("event=checkpoint-write-failed transfer=%llu path=%s error=%s",
@@ -2001,6 +2028,7 @@ void Server::FinishCheckpointUpload(ClientState& client) {
                  world_.contentMask);
         }
         world.path = checkpointPath_;
+        KeepOwnMods(world, "simulator-close");
         world_ = std::move(world);
         if (command_.config.checkpointSeconds != 0) {
             nextCheckpointMs_ = CurrentTimeMs() + command_.config.checkpointSeconds * 1000ull;
@@ -4251,7 +4279,9 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
         config.worldPath = worldResetFile_.string();
     }
     ServerWorld fresh;
-    if (!LoadServerWorld(config, fresh, error) || !fresh.Loaded()) {
+    bool modsRewritten = false;
+    if (!LoadServerWorld(config, fresh, error) || !fresh.Loaded() ||
+        !SetWorldMods(fresh, mods_, modsRewritten, error)) {
         if (error.empty()) {
             error = "the world file did not load";
         }
@@ -4275,6 +4305,10 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
             Logf("event=world-reset result=error by=%s error=%s", by.c_str(), error.c_str());
             return false;
         }
+    }
+    if (modsRewritten) {
+        Logf("event=world-mods detail=the prison named other mods than this server runs; it now names the server's %zu",
+             mods_.mods.size());
     }
     world_ = std::move(fresh);
     checkpointWanted_ = false;
@@ -4312,6 +4346,20 @@ void Server::OnSessionBecameReady(uint16_t transportId, uint16_t actorId) {
         return;
     }
     it->second.loadFailures = 0;
+    // Older releases of this protocol play here, but nothing tells their
+    // players that a newer one is out: the launchers up to 0.3.1 do not look.
+    if (command_.config.updateNotice && !it->second.release.empty() && it->second.release[0] >= '0' &&
+        it->second.release[0] <= '9' && NewerRelease(kVersion, it->second.release)) {
+        Logf("event=update-notice actor=%u release=%s", actorId, it->second.release.c_str());
+        SendChatTo(actorId, OlderReleaseNotice(it->second.release, kVersion, kDownloadShort));
+    }
+    if (!hostLicense_.empty() && !it->second.toldHost &&
+        std::find(it->second.identifiers.begin(), it->second.identifiers.end(), hostLicense_) !=
+            it->second.identifiers.end()) {
+        it->second.toldHost = true;
+        Logf("event=host-admin-joined actor=%u", actorId);
+        SendChatTo(actorId, "This server runs on your PC, so you are an admin here. /help lists what you can type.");
+    }
     ElectSimulator(it->second);
     const SessionRecord* readyRecord = SessionFor(it->second);
     if (readyRecord && readyRecord->role == StockRole::Host) {
@@ -4996,8 +5044,10 @@ bool Server::SetOp(const std::string& target, bool grant, uint16_t byActor, cons
             return false;
         }
         if (!entry) {
-            error = configured ? name + " is an admin through add_principal. Take that line out of server.conf."
-                               : name + " is not an admin.";
+            error = license == hostLicense_ && !hostLicense_.empty()
+                        ? name + " is this server's host. host_admin=0 in server.conf ends that."
+                    : configured ? name + " is an admin through add_principal. Take that line out of server.conf."
+                                 : name + " is not an admin.";
             return false;
         }
         if (matches == 0) {
@@ -5304,6 +5354,27 @@ bool Server::BanIdentifier(const std::string& identifier, const std::string& rea
     return true;
 }
 
+namespace {
+
+// Where the game keeps the identity key of the Windows user who runs this
+// server; empty on a system without that place.
+std::filesystem::path OwnPlayerKeyPath() {
+#ifdef _WIN32
+    wchar_t* value = nullptr;
+    size_t length = 0;
+    std::filesystem::path path;
+    if (_wdupenv_s(&value, &length, L"LOCALAPPDATA") == 0 && value != nullptr && length > 1) {
+        path = std::filesystem::path(value) / L"PrisonMP" / L"identity.key";
+    }
+    free(value);
+    return path;
+#else
+    return {};
+#endif
+}
+
+} // namespace
+
 bool Server::LoadAccess() {
     std::array<uint8_t, 32> secret{};
     std::string error;
@@ -5335,6 +5406,31 @@ bool Server::LoadAccess() {
     }
     for (const auto& [license, entry] : ops_.Entries()) {
         access_.Grant(license);
+    }
+    if (command_.config.hostAdmin) {
+        const std::filesystem::path keyPath = command_.config.hostKeyPath.empty()
+                                                  ? OwnPlayerKeyPath()
+                                                  : std::filesystem::path(command_.config.hostKeyPath);
+        std::string problem = "this system has no player key; name one with host_key_path=";
+        const std::string license = keyPath.empty() ? std::string() : LicenseOfKeyFile(keyPath, serverId_, problem);
+        if (license.empty()) {
+            // The server runs all the same; its owner has the console.
+            Logf("event=host-admin state=off reason=%s", problem.c_str());
+        } else {
+            // An admin group nobody wrote a rule for gets every command, as
+            // the line the docs name would give it. A group with rules of
+            // its own, a deny alone too, is left as its owner made it.
+            const bool rule = !access_.GroupHasRules(kAdminGroup);
+            AceCommand link{AceCommand::Kind::AddPrincipal, "identifier." + license, kAdminGroup, true};
+            AceCommand allow{AceCommand::Kind::AddAce, kAdminGroup, "command", true};
+            if (!access_.Apply(link, error) || (rule && !access_.Apply(allow, error))) {
+                Logf("error=permissions detail=%s", error.c_str());
+                return false;
+            }
+            hostLicense_ = license;
+            Logf("event=host-admin state=on identifier=%s admin-rule=%s%s", license.c_str(), rule ? "added" : "kept",
+                 access_.GroupAllowsAnything(kAdminGroup) ? "" : " note=group.admin-allows-nothing");
+        }
     }
     Logf("event=access identity=%s rules=%zu bans=%zu bans-path=%s ops=%zu ops-path=%s",
          command_.config.identityPath.c_str(), access_.Describe().size(), bans_.Entries().size(),

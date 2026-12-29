@@ -132,6 +132,10 @@ private:
         uint32_t chatDropped = 0;
         // The optional protocol parts the game's Hello says it knows.
         uint32_t features = 0;
+        // The PrisonMP release the game's Hello named.
+        std::string release;
+        // Told that this is their own server (host_admin).
+        bool toldHost = false;
         // The DLC the game says it has (dlc.h), once it knew.
         bool dlcKnown = false;
         uint16_t dlc = 0;
@@ -300,6 +304,7 @@ private:
     void FinishCheckpoint();
     // The simulator's own save, uploaded as it closes its world.
     void OnCheckpointUpload(ClientState& client, const ENetPacket* packet);
+    void KeepOwnMods(ServerWorld& world, const char* from);
     void FinishCheckpointUpload(ClientState& client);
     // Runs the loop until no transfer is active or the deadline passes.
     void DrainForShutdownCheckpoint();
@@ -521,6 +526,8 @@ private:
     BanList bans_;
     OpList ops_;
     Sha256Digest serverId_{};
+    // host_admin: the license of the player on this server's own PC.
+    std::string hostLicense_;
     std::array<uint8_t, 32> ipKey_{};
     std::ofstream logFile_;
     ServerWorld world_;

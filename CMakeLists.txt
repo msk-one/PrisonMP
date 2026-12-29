@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # The one place the version lives: logs, the launcher and the admin panel show
 # it, and a release tag has to be "v" plus this version.
-project(PrisonMP VERSION 0.3.1 LANGUAGES C CXX)
+project(PrisonMP VERSION 0.3.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -155,7 +155,7 @@ target_link_libraries(prisonmp_launcher_app PUBLIC prisonmp_launcher_core prison
 if(WIN32)
     add_executable(prisonmp_launcher WIN32 launcher/src/main_windows.cpp launcher/src/launcher.rc)
     target_compile_definitions(prisonmp_launcher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-    target_link_libraries(prisonmp_launcher PRIVATE prisonmp_launcher_app advapi32 shell32 ole32 user32 gdi32)
+    target_link_libraries(prisonmp_launcher PRIVATE prisonmp_launcher_app advapi32 shell32 ole32 user32 gdi32 comctl32 winhttp)
 else()
     add_executable(prisonmp_launcher launcher/src/main_linux.cpp)
     target_link_libraries(prisonmp_launcher PRIVATE prisonmp_launcher_app)

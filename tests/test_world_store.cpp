@@ -314,6 +314,55 @@ PRISONMP_TEST(world_store_switches_failure_conditions_off_by_default) {
     std::filesystem::remove(path);
 }
 
+// A save names the mods it was made with. A game that has them would switch
+// to them and drop out of the session, so the served world names the
+// server's own set.
+PRISONMP_TEST(world_store_names_the_servers_mods_in_the_world) {
+    const std::string save = std::string(kTinySave) +
+                             "BEGIN Mods       \n"
+                             "    BEGIN Mod        Name \"Somebody's Mod\"  FileID F111  END\n"
+                             "    BEGIN Mod        Name Other  FileID F222  END\n"
+                             "END\n";
+    const std::filesystem::path path = TempWorld("prisonmp_test_modded_world.prison", save.c_str());
+    prisonmp::ServerConfig config;
+    config.worldPath = path.string();
+    std::filesystem::remove(prisonmp::CheckpointPathFor(config));
+    prisonmp::ServerWorld world;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, world, error));
+    Check(SnapshotRoot(world).FindSubdir("Mods") != nullptr);
+
+    // A server without mods serves it without the section.
+    bool changed = false;
+    Check(prisonmp::SetWorldMods(world, prisonmp::ModManifest{}, changed, error) && changed);
+    Check(world.root.FindSubdir("Mods") == nullptr && SnapshotRoot(world).FindSubdir("Mods") == nullptr);
+    const std::string without = world.snapshot.sha256;
+    Check(prisonmp::SetWorldMods(world, prisonmp::ModManifest{}, changed, error) && !changed);
+    Check(world.snapshot.sha256 == without);
+
+    // A server with mods names its own: a Workshop item by its id, a folder
+    // of the owner's by its name only.
+    prisonmp::ModManifest mods;
+    prisonmp::ModEntry workshop;
+    workshop.name = "437608858";
+    workshop.gameName = "CCTV Camera Arrows";
+    prisonmp::ModEntry local;
+    local.name = "my-mod";
+    local.gameName = "My Mod";
+    mods.mods = {workshop, local};
+    Check(prisonmp::SetWorldMods(world, mods, changed, error) && changed);
+    const prisonmp::Directory served = SnapshotRoot(world);
+    const prisonmp::Directory* section = served.FindSubdir("Mods");
+    Check(section != nullptr && section->subdirs.size() == 2);
+    Check(section->subdirs[0].name == "Mod" && section->subdirs[0].FindData("Name")->stringValue == "CCTV Camera Arrows");
+    Check(section->subdirs[0].FindData("FileID")->stringValue == "F437608858");
+    Check(section->subdirs[1].FindData("Name")->stringValue == "My Mod" && section->subdirs[1].FindData("FileID") == nullptr);
+    Check(prisonmp::SetWorldMods(world, mods, changed, error) && !changed);
+    // The rest of the prison is as it was.
+    Check(served.FindSubdir("Cells") != nullptr && served.FindSubdir("Objects") != nullptr);
+    std::filesystem::remove(path);
+}
+
 PRISONMP_TEST(world_store_keeps_the_worlds_failure_conditions_when_asked) {
     const std::filesystem::path path = TempWorld("prisonmp_test_failed_world_kept.prison", kFailedSave);
     prisonmp::ServerConfig config;

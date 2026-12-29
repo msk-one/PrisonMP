@@ -45,6 +45,9 @@ master_server=hub.prison.mp:27160
 # address_connects_per_minute=120
 # address_joins_per_minute=8
 # session_deadline_seconds=120
+# A player whose PrisonMP is older than this server's is told once in the chat
+# that a newer release is out. 0 says nothing.
+# update_notice=1
 # Chat lines one player may send: so many a minute, and so many at once after
 # a quiet while. A line over it is not sent, and the player is told.
 # chat_lines_per_minute=60
@@ -115,6 +118,12 @@ resources=
 # identifiers from the console's players list, never to steam: ones.
 # add_ace group.admin command allow
 # add_principal identifier.license:PASTE_HERE group.admin
+# Or let the server work it out: 1 makes the player on this server's own PC
+# an admin. It knows them by that PC's identity key, which the game keeps in
+# %LOCALAPPDATA%\PrisonMP\identity.key of the user who runs the server;
+# host_key_path= names another copy of that file.
+# host_admin=1
+# host_key_path=identity.key
 # The server's id (players' license identifiers depend on it), its bans and
 # the secret key that turns players' addresses into ip: identifiers.
 # identity_path=server.identity

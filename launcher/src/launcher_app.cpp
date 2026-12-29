@@ -9,6 +9,7 @@
 #include "prisonmp/version_notice.h"
 #include "server_query_client.h"
 
+#include <chrono>
 #include <enet/enet.h>
 
 #include <cstdarg>
@@ -148,6 +149,100 @@ struct Session {
 
     fs::path SettingsPath() { return platform.DataDir() / "launcher.ini"; }
 
+    // Looks for a newer release and offers it. True when its installer was
+    // started: the launcher ends then, so its files can be replaced, and the
+    // player joins again with the new one. Whatever goes wrong on the way,
+    // the player carries on with the version they have.
+    bool OfferUpdate() {
+        if (dryRun || quiet) {
+            return false;
+        }
+        std::string package = PackageKindOf(platform.BundledProxy());
+        std::string base = kProjectUrl;
+        if (const std::string other = platform.UpdateBase(); IsLoopbackUpdateBase(other)) {
+            // A build that is no package is tried as an installed copy.
+            base = other;
+            if (package.empty()) {
+                package = "installer";
+            }
+        }
+        if (package.empty()) {
+            return false;
+        }
+        const std::string release = ReleaseFromLatestLocation(platform.RedirectOf(base + "/releases/latest"));
+        if (release.empty() || !NewerRelease(release, kVersion)) {
+            log("event=update-check newest=%s", release.empty() ? "unknown" : release.c_str());
+            if (!release.empty()) {
+                // The installer of the update that made this version.
+                std::error_code gone;
+                fs::remove_all(platform.DataDir() / "update", gone);
+            }
+            return false;
+        }
+        const fs::path later = platform.DataDir() / "update-later.txt";
+        std::string remembered;
+        {
+            std::ifstream in(later, std::ios::binary);
+            remembered.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        if (UpdatePutOffToday(remembered, release, platform.Today())) {
+            log("event=update-check newest=%s asked=today", release.c_str());
+            return false;
+        }
+        const auto putOff = [&] {
+            std::ofstream out(later, std::ios::binary | std::ios::trunc);
+            out << WriteUpdateLater(release, platform.Today());
+        };
+        const std::string head = "PrisonMP " + release + " is out. You have " + kVersion + ".\n\n";
+        const std::string page = base + "/releases/latest";
+        if (package != "installer") {
+            log("event=update-offered newest=%s how=page", release.c_str());
+            platform.OfferDownload(head + "Get the new zip from the download page and unpack it over this folder.", page);
+            putOff();
+            return false;
+        }
+        if (!platform.AskYesNo(head + "Update now? The launcher downloads the new version and installs it over this "
+                                      "one. Press Join again when it is done.\n\nNo carries on with the version you "
+                                      "have and asks again tomorrow.")) {
+            log("event=update-offered newest=%s answer=later", release.c_str());
+            putOff();
+            return false;
+        }
+        const std::string file = InstallerFileName(release);
+        const fs::path target = platform.DataDir() / "update" / file;
+        std::error_code ignored;
+        fs::create_directories(target.parent_path(), ignored);
+        std::string sums;
+        std::string hash;
+        std::string error;
+        std::string wanted;
+        if (!platform.FetchText(ReleaseFileUrl(base, release, "SHA256SUMS"), 64 * 1024, sums) ||
+            (wanted = ChecksumFor(sums, file)).empty()) {
+            error = "the release's checksums could not be read";
+        } else if (!platform.Download("Downloading PrisonMP " + release, ReleaseFileUrl(base, release, file), target,
+                                      1024ull * 1024 * 1024, hash, error)) {
+            if (error.empty()) {
+                log("event=update-cancelled newest=%s", release.c_str());
+                fs::remove(target, ignored);
+                return false;
+            }
+        } else if (hash != wanted) {
+            error = "the download does not match the release's checksum";
+        } else if (!platform.StartInstaller(target)) {
+            error = "the installer did not start";
+        }
+        if (!error.empty()) {
+            log("event=update-failed newest=%s error=%s", release.c_str(), error.c_str());
+            fs::remove(target, ignored);
+            platform.OfferDownload("The update could not be installed: " + error + ". You can get PrisonMP " + release +
+                                       " from the download page, or carry on with the version you have.",
+                                   page);
+            return false;
+        }
+        log("event=update-started newest=%s file=%s", release.c_str(), target.u8string().c_str());
+        return true;
+    }
+
     // Links that another copy opens are not this one's to remove.
     void UnregisterLinks() {
         if (const OtherLauncher other = platform.LinkOwner(); !other.path.empty()) {
@@ -256,6 +351,9 @@ struct Session {
 
     int Join(const JoinTarget& target, fs::path gameDir) {
         log("event=join-start server=%s:%u dry-run=%d", target.host.c_str(), target.port, dryRun ? 1 : 0);
+        if (OfferUpdate()) {
+            return 0;
+        }
         const std::string address = target.host + ":" + std::to_string(target.port);
         ServerInfo info;
         uint32_t rtt = 0;
@@ -349,6 +447,11 @@ struct Session {
     }
 };
 
+}
+
+uint64_t Platform::Today() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::hours>(std::chrono::system_clock::now().time_since_epoch()).count() / 24);
 }
 
 bool Platform::SupportedGame(const fs::path& exe) {
@@ -559,6 +662,9 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
             bundled.empty() ? "absent" : EnsureNui(BundledNui(bundled), platform.DataDir() / "nui", nuiError);
         session.log("event=nui state=%s error=%s", nui.c_str(), nuiError.empty() ? "none" : nuiError.c_str());
         const bool nuiOn = nui == "installed" || nui == "up-to-date" || nui == "earlier";
+        if (openList && session.OfferUpdate()) {
+            return 0;
+        }
         if (openList) {
             session.log("event=server-list-opened");
             platform.OpenUrl(kServerListUrl);

@@ -52,11 +52,12 @@ Host (runs the server and the world)
    docs\resource-guide.md; docs\resource-api.md lists every function.
    Resources keep their saved data next to the world, in a .data folder.
 7. Admins, kicks and bans: the server console takes players, kick N,
-   ban N, unban and bans. To make someone an admin, copy their license:
-   identifier from players into server.conf as shown in
-   docs\server-admin.md. That admin can then type /op and a player's number
-   in the game's chat to make others admins. Keep server.identity,
-   bans.txt and ops.txt with your backups.
+   ban N, unban and bans. You are an admin of your own server when you
+   play from this PC (host_admin=1 in server.conf; add that line to a
+   server.conf from before 0.3.2). Type /help in the game's chat for the
+   commands, and /op with a player's number to make others admins; op N
+   on the console does the same. docs\server-admin.md has the rest. Keep
+   server.identity, bans.txt and ops.txt with your backups.
 8. The admin panel: while the server runs, double-click admin-panel.bat.
    It opens players, kicks, bans, resources, the server log and a console
    in your browser. It only listens on this PC (127.0.0.1:40120).

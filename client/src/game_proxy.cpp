@@ -1076,7 +1076,9 @@ void __fastcall ClockButtonEventHook(void* window, ClockButtonInput* input) {
 // saves\autosave.prison and points continue_game.json at it. A server's
 // world is not the player's: from the moment one finished loading until the
 // next map close (the player loading or creating a prison of their own) the
-// timer is told no, and it starts over as it does after a save.
+// timer is told no, and it starts over as it does after a save. A map close
+// that keeps the network, the game making the prison bigger after a land
+// purchase, is not such a close.
 using CanAutosaveFn = bool(__fastcall*)(void*);
 CanAutosaveFn g_canAutosave = nullptr;
 
@@ -1617,10 +1619,28 @@ std::atomic<bool> g_worldLoadObserving{false};
 // decompression-success path, null on the failure branch. Arms the
 // correlation token for the world-load gate and records the earlier-stage
 // decompression evidence (which alone must NEVER release Loaded).
+//
+// A save nobody waits for is not loaded. The game unpacks every save it was
+// sent, also the one of a transfer the server gave up on and sent again, and
+// would load the second copy into the running session minutes later: the
+// game died of that right after loading a big prison. Only the receiver is
+// put back, as the original does first (0x3E5540).
+using SaveReceiverResetFn = void(__fastcall*)(void*);
+SaveReceiverResetFn g_saveReceiverReset = nullptr;
+
 void __fastcall SaveDecompressContinuationHook(void* context, void* block) {
     const bool success = block != nullptr;
     Postf("event=save-decompress-continuation success=%d tid=%lu", success ? 1 : 0,
           GetCurrentThreadId());
+    if (success && g_snapshotDriver && g_runtime.StandaloneSessionEnabled() &&
+        g_snapshotDriver->State() != prisonmp::SnapshotClientState::Loading) {
+        Postf("event=save-dropped reason=not-awaited state=%d reset=%d", static_cast<int>(g_snapshotDriver->State()),
+              g_saveReceiverReset ? 1 : 0);
+        if (g_saveReceiverReset) {
+            g_saveReceiverReset(context);
+        }
+        return;
+    }
     if (success) {
         g_correlatedLoadBlock.store(block);
         if (g_snapshotDriver) {
@@ -1926,14 +1946,23 @@ void UploadFinalCheckpoint(void* app) {
 }
 
 void __fastcall CloseMapHook(void* app, bool leaveNetwork) {
-    HoldAutosave(false);
+    // The close of a land purchase keeps the server's prison: the bigger one
+    // the game loads next is still not the player's to autosave.
+    if (leaveNetwork) {
+        HoldAutosave(false);
+    }
     if (g_finalSaveResolved && g_runtime.StandaloneSessionEnabled() &&
         g_options.mode == prisonmp::StandaloneMode::Connect && g_localAuthority.load() &&
         g_standaloneForwardingReady.load() && g_enetAccepted.load() && g_serverPeer.load()) {
         UploadFinalCheckpoint(app);
     }
     if (g_closeMapShutdownReturn != 0 && reinterpret_cast<uintptr_t>(_ReturnAddress()) != g_closeMapShutdownReturn) {
-        prisonmp::game_mods::BeforeMapClose(g_adapter && g_adapter->Phase() == prisonmp::SessionPhase::Joined &&
+        // Only a close that leaves the network leaves the server's world. The
+        // game also closes the map to make it bigger after a land purchase,
+        // and stays in the session: switching to the player's own mods there
+        // left the game unable to join again without a restart.
+        prisonmp::game_mods::BeforeMapClose(leaveNetwork && g_adapter &&
+                                            g_adapter->Phase() == prisonmp::SessionPhase::Joined &&
                                             !g_adapter->KeepsSessionOnMapClose());
     }
     g_closeMap(app, leaveNetwork);
@@ -2098,6 +2127,16 @@ bool InstallHooks() {
     ok &= CreateNamedHook("SaveChunkCount", &SaveChunkCountHook, &g_saveChunkCount);
     ok &= CreateNamedHook("SaveReceive", &SaveReceiveHook, &g_saveReceive);
     ok &= CreateNamedHook("SaveDecompressContinuation", &SaveDecompressContinuationHook, &g_saveDecompressContinuation);
+    // The continuation's first call, at +0x27 (E8 rel32, part of its
+    // signature), is the receiver's reset.
+    if (const auto found = g_addresses.find("SaveDecompressContinuation"); found != g_addresses.end()) {
+        const uint8_t* call = static_cast<const uint8_t*>(found->second) + 0x27;
+        if (*call == 0xE8) {
+            int32_t offset = 0;
+            std::memcpy(&offset, call + 1, sizeof(offset));
+            g_saveReceiverReset = reinterpret_cast<SaveReceiverResetFn>(const_cast<uint8_t*>(call) + 5 + offset);
+        }
+    }
     ok &= CreateNamedHook("SaveWorldLoad", &SaveWorldLoadHook, &g_saveWorldLoad);
     ok &= CreateNamedHook("GameSpeedCallback", &GameSpeedCallbackHook, &g_gameSpeedCallback);
     ok &= CreateNamedHook("SaveAck", &SaveAckHook, &g_saveAck);

@@ -65,6 +65,9 @@ struct ServerConfig {
     uint32_t sessionDeadlineSeconds = 120;
     // Chat lines one player may send: so many a minute, and so many at once
     // after a quiet while. 0 a minute turns the limit off.
+    // Tell a player whose PrisonMP is older than the server's, once in the
+    // chat, that a newer release is out.
+    bool updateNotice = true;
     uint32_t chatLinesPerMinute = 60;
     uint32_t chatBurst = 5;
     std::string logPath;
@@ -106,6 +109,11 @@ struct ServerConfig {
     std::string bansPath = "bans.txt";
     // Admins made with the op command. Empty: ops.txt next to the ban list.
     std::string opsPath;
+    // host_admin=1: the player on the PC that runs this server is an admin.
+    // The server knows them by that PC's identity key, host_key_path= or
+    // %LOCALAPPDATA%\PrisonMP\identity.key of the user who runs the server.
+    bool hostAdmin = false;
+    std::string hostKeyPath;
     // Key for ip: identifiers (ip_key_path=), created on first start.
     std::string ipKeyPath = "ip.key";
     // The admin web panel: HOST:PORT to listen on (empty keeps it off) and
