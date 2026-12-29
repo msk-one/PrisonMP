@@ -259,6 +259,8 @@ game folder and let Steam verify the game files.
 2. [Open a report](https://github.com/msk-one/PrisonMP/issues/new/choose),
    say what happened, and drag the zip in.
 
+For a quick question, ask on [Discord](https://discord.gg/e93jUHJXWt).
+
 The zip holds the logs of your last five game sessions and a short text file:
 your PrisonMP version, whether the game build and DLL are the right ones, your
 Windows version, and a few server settings if you host. Passwords, keys, IP
