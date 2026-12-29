@@ -1,6 +1,7 @@
 #include "game_lua.h"
 
 #include "game_orders.h"
+#include "game_utilities.h"
 #include "game_research.h"
 #include "game_view.h"
 
@@ -475,6 +476,29 @@ int __cdecl LuaObjectsOf(void* lua) {
     return 1;
 }
 
+// PrisonMP.AutoWire(max) and PrisonMP.AutoWater(max): lay up to max cells of
+// cable or pipe towards everything that wants them. Cells laid (-1 when
+// unavailable), cells still to lay, power stations or pumps, the objects
+// that want it and how many of those the plan does not reach.
+int PushUtilities(void* lua, const game_utilities::Result& result) {
+    for (const int32_t value : {result.placed, result.left, result.sources, result.wanted, result.unreached}) {
+        g_pushNumber(lua, static_cast<double>(value));
+    }
+    return 5;
+}
+
+int __cdecl LuaAutoWire(void* lua) {
+    const double max = NumberArg(lua, 1, 0);
+    return PushUtilities(lua, max >= 1 && max <= 1000 ? game_utilities::AutoWire(static_cast<int32_t>(max))
+                                                       : game_utilities::Result{});
+}
+
+int __cdecl LuaAutoWater(void* lua) {
+    const double max = NumberArg(lua, 1, 0);
+    return PushUtilities(lua, max >= 1 && max <= 1000 ? game_utilities::AutoWater(static_cast<int32_t>(max))
+                                                       : game_utilities::Result{});
+}
+
 // PrisonMP.WorldSize(): the world's width and height in cells, 0 and 0
 // without one.
 int __cdecl LuaWorldSize(void* lua) {
@@ -541,6 +565,8 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"TakeInstalledByBuild", &LuaTakeInstalledByBuild},
     {"ObjectList", &LuaObjectList},
     {"ObjectsOf", &LuaObjectsOf},
+    {"AutoWire", &LuaAutoWire},
+    {"AutoWater", &LuaAutoWater},
     {"WorldSize", &LuaWorldSize},
     {"RunClockTo", &LuaRunClockTo},
     {"ObjectsNear", &LuaObjectsNear},
@@ -726,6 +752,7 @@ if simulator then
       CancelBuildingOrders = g.PrisonMP.CancelBuildingOrders, InstalledByBuild = g.PrisonMP.InstalledByBuild,
       TakeInstalledByBuild = g.PrisonMP.TakeInstalledByBuild,
       ObjectList = g.PrisonMP.ObjectList, ObjectsOf = g.PrisonMP.ObjectsOf, WorldSize = g.PrisonMP.WorldSize,
+      AutoWire = g.PrisonMP.AutoWire, AutoWater = g.PrisonMP.AutoWater,
       RunClockTo = g.PrisonMP.RunClockTo,
       ObjectsNear = g.PrisonMP.ObjectsNear}}
 else

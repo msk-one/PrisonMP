@@ -1248,6 +1248,32 @@ int ApiRemoveUnknownObjects(lua_State* lua) {
     return SendNative(lua, *state, 1, kDecodeNone, "removeUnknownObjects");
 }
 
+// One round of cables or pipes, as many cells as the server takes from the
+// simulating game in one go. Answers the cells laid, the cells still to
+// lay, the power stations or pumps, the objects that want it and how many of
+// those cannot be reached.
+int AutoUtility(lua_State* lua, const char* function, const char* name) {
+    State* state = StateOf(lua);
+    if (!FormatNative(*state,
+                      "local auto = PrisonMP.%s "
+                      "if not auto then error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local placed, left, sources, wanted, unreached = auto(%d) "
+                      "if placed < 0 then error('the simulating game cannot do that', 0) end "
+                      "return placed, left, sources, wanted, unreached",
+                      function, kMaxNativeDeletes)) {
+        return luaL_error(lua, "%s: out of memory", name);
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, name);
+}
+
+int ApiAutoWire(lua_State* lua) {
+    return AutoUtility(lua, "AutoWire", "autoWire");
+}
+
+int ApiAutoWater(lua_State* lua) {
+    return AutoUtility(lua, "AutoWater", "autoWater");
+}
+
 // What was ordered for building and has not arrived is called off: the
 // concrete, bricks and steel on the prison's order and the stacks of them
 // still on a truck, and for every object finishBuilding put in place the one
@@ -2620,6 +2646,8 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.removeObjects", ApiRemoveObjects},
     {"prisonmp.removePeople", ApiRemovePeople},
     {"prisonmp.removeUnknownObjects", ApiRemoveUnknownObjects},
+    {"prisonmp.autoWire", ApiAutoWire},
+    {"prisonmp.autoWater", ApiAutoWater},
     {"prisonmp.cancelDeliveries", ApiCancelDeliveries},
     {"prisonmp.clearGround", ApiClearGround},
     {"prisonmp.getWorldSize", ApiGetWorldSize},

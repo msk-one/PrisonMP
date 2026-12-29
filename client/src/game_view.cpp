@@ -143,6 +143,10 @@ uint8_t* WorldObject() {
     return World();
 }
 
+uint8_t* AppObject() {
+    return g_app != nullptr ? *g_app : nullptr;
+}
+
 namespace {
 
 template <typename T>

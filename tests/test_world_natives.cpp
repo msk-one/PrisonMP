@@ -199,6 +199,14 @@ if not world.old then
     end
     return table.concat(ids, ',')
   end
+  local function lay(plan, max)
+    plan = plan or {left = 0, sources = 0, wanted = 0, unreached = 0}
+    local placed = math.min(max, plan.left)
+    plan.left = plan.left - placed
+    return placed, plan.left, plan.sources, plan.wanted, plan.unreached
+  end
+  PrisonMP.AutoWire = function(max) return lay(world.wires, max) end
+  PrisonMP.AutoWater = function(max) return lay(world.pipes, max) end
   PrisonMP.WorldSize = function() return world.width or 0, world.height or 0 end
   PrisonMP.StartRiot = function(count)
     local free = world.free or 40
@@ -733,7 +741,7 @@ PRISONMP_TEST(admin_tools_money_answers_the_admin_only) {
 
     // Both commands tell /help what they do, and that they are for admins.
     const std::vector<prisonmp::CommandInfo> commands = tools.manager->Commands();
-    Check(commands.size() == 12 && commands[0].name == "money" && commands[1].name == "research");
+    Check(commands.size() == 13 && commands[0].name == "money" && commands[1].name == "research");
     for (const prisonmp::CommandInfo& command : commands) {
         Check(command.restricted && !command.description.empty());
     }
@@ -949,6 +957,28 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     old.Expect(2, "cleanup unknown", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
 }
 
+// /auto wire and /auto water ask the simulating game round after round and
+// say what came of it.
+PRISONMP_TEST(admin_tools_auto_wire_and_water) {
+    AdminTools tools("{size = 0, unique = 1, slots = {}, wires = {left = 700, sources = 2, wanted = 40, unreached = 3}, "
+                     "pipes = {left = 0, sources = 0, wanted = 5, unreached = 5}}");
+    const std::string to = "2 admin_tools:notice ";
+    tools.Expect(2, "auto", to + "Use /auto wire or /auto water");
+    tools.Expect(2, "auto servo", to + "Use /auto wire or /auto water");
+    tools.ExpectSoon(2, "auto wire", to + "700 cells of cables laid for 40 objects. 3 could not be reached");
+    // Three rounds of 300 at most, and the others heard of it once.
+    Check(std::count(tools.sent.begin(), tools.sent.end(),
+                     std::string("1 admin_tools:notice Bo laid cables to everything that uses power")) <= 1);
+    tools.Expect(2, "auto wire", to + "Everything that uses power is connected already. 3 could not be reached");
+    tools.Expect(2, "auto water", to + "Build a water pump station first");
+
+    AdminTools none("{size = 0, unique = 1, slots = {}, pipes = {left = 0, sources = 1, wanted = 0, unreached = 0}}");
+    none.Expect(2, "auto water", to + "Nothing here uses water yet");
+
+    AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
+    old.Expect(2, "auto wire", to + "Laying cables failed: the player whose game runs the prison has to update PrisonMP");
+}
+
 // The bridge offers research and orders to the simulator's chunks only.
 PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     std::ifstream in(std::string(PRISONMP_SOURCE_ROOT) + "/client/src/game_lua.cpp", std::ios::binary);
@@ -957,7 +987,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "InstalledByBuild", "TakeInstalledByBuild", "ObjectList", "ObjectsOf", "WorldSize", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "InstalledByBuild", "TakeInstalledByBuild", "ObjectList", "ObjectsOf", "AutoWire", "AutoWater", "WorldSize", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);
