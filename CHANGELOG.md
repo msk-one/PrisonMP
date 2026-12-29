@@ -3,6 +3,8 @@
 ## Unreleased
 
 Players:
+- When an update leaves the launcher without its proxy file, because it did not finish or an antivirus took the file away, the launcher now says so and offers the installer. It used to say it was ready and then fail on Join with "Reinstall PrisonMP".
+- The installer that the launcher runs for an update writes a log, `installer.log`, next to the launcher's own. **Collect logs for a report** takes it along.
 - Release notes are short enough to be read in one go, and Discord shows them in full. How to install, join, host and uninstall, and the known limits, moved to [docs/install.md](docs/install.md).
 
 ## 0.3.3

@@ -334,6 +334,25 @@ PRISONMP_TEST(launcher_from_the_installer_opens_the_server_list) {
     fs::remove_all(base, ec);
 }
 
+// An update that did not finish, or an antivirus, can leave the launcher
+// without its proxy. It says so and offers the installer, and says nothing
+// about being ready.
+PRISONMP_TEST(launcher_without_its_proxy_offers_the_installer) {
+    const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-no-proxy";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    RecordingPlatform platform(base);
+
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 1);
+    Check(platform.infos.empty() && platform.errors.empty() && platform.offers.size() == 1);
+    Check(platform.offers[0].find("proxy\\pops_api.dll") != std::string::npos);
+    Check(platform.offeredUrl.find("/releases/latest") != std::string::npos);
+    // The installer's quiet call still sets up the links and asks nothing.
+    Check(prisonmp::launcher::RunLauncher(platform, {"--register", "--quiet"}) == 0);
+    Check(platform.offers.size() == 1);
+    fs::remove_all(base, ec);
+}
+
 PRISONMP_TEST(launcher_tells_installer_and_zip_apart) {
     const fs::path base = fs::temp_directory_path() / "prisonmp-launcher-package";
     std::error_code ec;
