@@ -67,8 +67,8 @@ input:focus { outline: none; border-color: var(--accent); }
     <div class="hint">Restart runs the code loaded at server startup. Restart the server to pick up edits.</div>
   </section>
   <section class="wide"><h2>Server</h2>
-    <div class="row"><button id="saveNow">Save the prison now</button> <button id="stopServer" class="bad">Stop the server</button></div>
-    <div class="hint">Stop saves the prison and closes the server. Start it again the way you started it, on Windows with start-server.bat.</div>
+    <div class="row"><button id="saveNow">Save the prison now</button> <button id="restartServer">Restart the server</button> <button id="stopServer" class="bad">Stop the server</button></div>
+    <div class="hint">Both save the prison first. Restart needs the server to be started by start-server.bat, start-server.sh or a service: they start it again. Started any other way, it only stops.</div>
   </section>
   <section class="wide"><h2>Server log</h2><div id="log"></div>
     <form class="row" id="commandForm"><input id="commandInput" autocomplete="off" placeholder="Console command, such as players, say hello, restart quiet_shift, add_ace ..."><button>Run</button></form>
@@ -208,6 +208,9 @@ input:focus { outline: none; border-color: var(--accent); }
     start();
   });
   document.getElementById('saveNow').addEventListener('click', function () { run('checkpoint').then(pullLog); });
+  document.getElementById('restartServer').addEventListener('click', function () {
+    if (window.confirm('Restart the server? Everyone playing is disconnected for a moment and can rejoin. The prison is saved first.')) { run('restart'); }
+  });
   document.getElementById('stopServer').addEventListener('click', function () {
     if (window.confirm('Stop the server? Everyone playing is disconnected. The prison is saved first.')) { run('quit'); }
   });

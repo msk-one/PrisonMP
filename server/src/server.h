@@ -578,6 +578,7 @@ private:
     uint64_t candidateIdleSinceMs_ = 0;
     OperatorConsole console_;
     bool quitRequested_ = false;
+    bool restartRequested_ = false;
     // The admin web panel and the recent log lines it shows.
     AdminWeb adminWeb_;
     std::deque<std::pair<uint64_t, std::string>> logRing_;

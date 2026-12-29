@@ -77,6 +77,9 @@ enum class MenuAction : uint8_t {
     Options,
     Checkpoint,
     Disconnect,
+    // The list of public servers, in the browser. Join there closes this
+    // game and starts it into the other server.
+    Servers,
     Load,
     New,
     Exit,

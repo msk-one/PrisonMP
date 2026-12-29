@@ -38,4 +38,20 @@ if [ -n "$password" ]; then
 elif grep -q '^open_server=1' "$conf"; then
     echo "No join password: anyone can join."
 fi
-exec "$root/bin/prisonmp_server" --config "$conf"
+# "restart" on the console or in the admin panel ends the server with code 75: start it again.
+# A signal to this script goes on to the server, which saves the prison and stops.
+child=
+trap 'if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || true; fi' TERM INT HUP
+while :; do
+    "$root/bin/prisonmp_server" --config "$conf" <&0 &
+    child=$!
+    code=0
+    wait "$child" || code=$?
+    # A signal ends the wait early: wait for the server itself.
+    while kill -0 "$child" 2>/dev/null; do
+        code=0
+        wait "$child" || code=$?
+    done
+    [ "$code" -eq 75 ] || exit "$code"
+    echo "Restarting the server..."
+done

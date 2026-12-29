@@ -10,8 +10,12 @@
 --   /lockdown on|off    lock every door, or end it
 --   /calm               every rioting prisoner gives up
 --   /riot or /riot N    every prisoner starts a riot, or N of them
---   /build, /ib         finish everything that waits to be built
+--   /build, /ib         finish everything that waits to be built; players
+--                       who may use it also get a "Build now" button
 --   /cleanup prisoners  every prisoner leaves the prison
+--   /cleanup people     everyone leaves: prisoners, staff, visitors, dogs
+--   /cleanup unknown    objects of mods this server does not run go
+--   /cleanup map        both of these: an imported prison down to its map
 --   /cleanup buildings  everything built goes: objects, walls and floors
 --   /time HH or HH:MM   run the clock ahead to that time
 -- Every command is restricted: a player needs command.money for /money and so
@@ -314,6 +318,21 @@ end
 prisonmp.registerCommand('build', build, true, 'finish everything that waits to be built, installed or dismantled')
 prisonmp.registerCommand('ib', build, true, 'instant build, the short name of /build')
 
+-- A "Build now" button for the players who may use /build. It does what the
+-- command does, and the server asks for the right again when it is pressed.
+prisonmp.on('player_ready', function(actor)
+  if prisonmp.isAllowed(actor, 'command.build') then
+    prisonmp.triggerClient('admin_tools:build_button', actor)
+  end
+end)
+
+prisonmp.on('admin_tools:build_now', function(actor)
+  if not prisonmp.isAllowed(actor, 'command.build') then
+    return tell(actor, 'You are not allowed to use /build.')
+  end
+  build(actor)
+end)
+
 -- The ground is cleared in boxes: one chunk on the simulating game may only
 -- do so much at once. Objects and prisoners go 300 at a time with a pause,
 -- because the game reports each one to the server.
@@ -375,6 +394,39 @@ local function cleanupPrisoners(source)
   if failed then refused(source, 'The rest of the cleanup', failed) end
 end
 
+local function cleanupPeople(source)
+  local removed, failed = removeAll(source, prisonmp.removePeople)
+  if removed == 0 then
+    if failed then return refused(source, 'The cleanup', failed) end
+    return tell(source, 'There is nobody in the prison')
+  end
+  announce(source, 'removed everyone from the prison')
+  tell(source, removed .. (removed == 1 and ' person' or ' people') .. ' removed')
+  if failed then refused(source, 'The rest of the cleanup', failed) end
+end
+
+-- What a prison's mods would have been, on a server that does not run them.
+local function cleanupUnknown(source)
+  local removed, failed = removeAll(source, prisonmp.removeUnknownObjects)
+  if removed == 0 then
+    if failed then return refused(source, 'The cleanup', failed) end
+    return tell(source, 'Every object in the prison is one the game knows')
+  end
+  announce(source, 'removed the objects of mods this server does not run')
+  tell(source, removed .. (removed == 1 and ' unknown object' or ' unknown objects') .. ' removed')
+  if failed then refused(source, 'The rest of the cleanup', failed) end
+end
+
+-- A prison brought in from somewhere else, down to what was built: nobody in
+-- it, and nothing the game has no type for.
+local function cleanupMap(source)
+  cleanupUnknown(source)
+  cleanupPeople(source)
+end
+
+local cleanups = {prisoners = cleanupPrisoners, buildings = cleanupBuildings, people = cleanupPeople,
+                  unknown = cleanupUnknown, map = cleanupMap}
+
 -- One cleanup at a time: two of them together would send the server more
 -- than it takes from the game that runs the prison.
 local cleaning = false
@@ -382,17 +434,17 @@ local cleaning = false
 prisonmp.registerCommand('cleanup', function(source, args)
   local what = args[1]
   if what == 'all' then return tell(source, 'Use /world reset to start the prison over') end
-  if what ~= 'prisoners' and what ~= 'buildings' then
-    return tell(source, 'Use /cleanup prisoners or /cleanup buildings')
+  if not cleanups[what] then
+    return tell(source, 'Use /cleanup prisoners, people, unknown, map or buildings')
   end
   prisonmp.thread(function()
     if cleaning then return tell(source, 'A cleanup is running already') end
     cleaning = true
-    local ok, why = pcall(what == 'buildings' and cleanupBuildings or cleanupPrisoners, source)
+    local ok, why = pcall(cleanups[what], source)
     cleaning = false
     if not ok then error(why, 0) end
   end)
-end, true, 'prisoners: every prisoner leaves; buildings: everything built goes')
+end, true, 'prisoners or people leave; unknown: objects of missing mods go; map: both; buildings: everything built goes')
 
 prisonmp.registerCommand('time', function(source, args)
   local hour, minute = (args[1] or ''):match('^(%d%d?):?(%d?%d?)$')

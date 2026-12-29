@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.3
+
+Players:
+- Escape opens the Server Menu whenever you are in a session. It used to depend on how the prison on screen had been loaded, and after a land purchase the game's own main menu came up instead.
+- The Server Menu has "Other servers...": it opens the server list in your browser. Press Join there and the launcher offers to close the game and start it into the other server.
+- `/cleanup map` takes an imported prison down to its map: everyone in it leaves, and the objects of mods the server does not run go. `/cleanup people` and `/cleanup unknown` do the halves. The player whose game runs the prison needs 0.3.3.
+- With `admin_tools`, players who may use `/build` get a "Build now" button in the game.
+
+Server owners:
+- A very big prison gets still more time to load, 100 seconds for each megabyte it has compressed: a second player on one PC needed 71 seconds for a prison of 17 MB.
+- `restart` on the console and a Restart button in the admin panel: the server saves the prison, stops, and `start-server.bat`, `start-server.sh` or your service starts it again. Players rejoin on their own.
+
 ## 0.3.2
 
 Players:

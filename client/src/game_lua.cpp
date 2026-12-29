@@ -463,6 +463,18 @@ int __cdecl LuaObjectList(void* lua) {
     return 1;
 }
 
+// PrisonMP.ObjectsOf(what): "ID,ID,..." of the staff for 3, of the objects
+// without a type for 4, nothing for any other number. Its own function, so
+// that a game from before it says so instead of answering with another list.
+int __cdecl LuaObjectsOf(void* lua) {
+    const double what = NumberArg(lua, 1, 0);
+    const std::string ids = what == 3   ? game_orders::ObjectsOf(game_orders::ObjectKind::Staff)
+                            : what == 4 ? game_orders::ObjectsOf(game_orders::ObjectKind::Typeless)
+                                        : std::string();
+    g_pushString(lua, ids.data(), ids.size());
+    return 1;
+}
+
 // PrisonMP.WorldSize(): the world's width and height in cells, 0 and 0
 // without one.
 int __cdecl LuaWorldSize(void* lua) {
@@ -528,6 +540,7 @@ constexpr LuaReg kPrisonMpFunctions[] = {
     {"InstalledByBuild", &LuaInstalledByBuild},
     {"TakeInstalledByBuild", &LuaTakeInstalledByBuild},
     {"ObjectList", &LuaObjectList},
+    {"ObjectsOf", &LuaObjectsOf},
     {"WorldSize", &LuaWorldSize},
     {"RunClockTo", &LuaRunClockTo},
     {"ObjectsNear", &LuaObjectsNear},
@@ -712,7 +725,7 @@ if simulator then
       SetLockdown = g.PrisonMP.SetLockdown, CalmRiot = g.PrisonMP.CalmRiot, StartRiot = g.PrisonMP.StartRiot, FinishBuilding = g.PrisonMP.FinishBuilding,
       CancelBuildingOrders = g.PrisonMP.CancelBuildingOrders, InstalledByBuild = g.PrisonMP.InstalledByBuild,
       TakeInstalledByBuild = g.PrisonMP.TakeInstalledByBuild,
-      ObjectList = g.PrisonMP.ObjectList, WorldSize = g.PrisonMP.WorldSize,
+      ObjectList = g.PrisonMP.ObjectList, ObjectsOf = g.PrisonMP.ObjectsOf, WorldSize = g.PrisonMP.WorldSize,
       RunClockTo = g.PrisonMP.RunClockTo,
       ObjectsNear = g.PrisonMP.ObjectsNear}}
 else

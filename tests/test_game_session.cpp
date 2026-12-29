@@ -1782,7 +1782,7 @@ PRISONMP_TEST(game_proxy_staff_budget_limit_wiring) {
     const size_t at = source.find("bool __fastcall StaffBudgetAllowsHook(");
     Check(at != std::string::npos);
     const std::string body = source.substr(at, source.find("\n}\n", at) - at);
-    Check(body.find("g_serverWorldLoaded.load() && g_noStaffBudgetLimit.load()") < body.find("return true;"));
+    Check(body.find("ServerPrisonLoaded() && g_noStaffBudgetLimit.load()") < body.find("return true;"));
     Check(body.find("return true;") < body.find("return g_staffBudgetAllows(finance, dailyChange);"));
     // An older server sends no such bit, and a game never claims it.
     Check((prisonmp::kFeatures & prisonmp::kFeatureNoStaffBudgetLimit) == 0);
@@ -2927,7 +2927,7 @@ PRISONMP_TEST(game_proxy_holds_autosave_in_a_server_world) {
     const size_t hook = source.find("bool __fastcall CanAutosaveHook(void* app) {");
     Check(hook != std::string::npos);
     const std::string body = source.substr(hook, source.find("\n}\n", hook) - hook);
-    Check(body.find("if (g_serverWorldLoaded.load()) {") != std::string::npos);
+    Check(body.find("if (ServerPrisonLoaded()) {") != std::string::npos);
     Check(body.find("return false;") < body.find("return g_canAutosave(app);"));
     const size_t load = source.find("uint8_t __fastcall SaveWorldLoadHook(");
     const std::string loadBody = source.substr(load, source.find("\n}\n", load) - load);

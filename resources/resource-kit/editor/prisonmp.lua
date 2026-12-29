@@ -393,6 +393,16 @@ function prisonmp.removePrisoners(answer) end
 ---@return boolean, ...
 function prisonmp.removeObjects(answer) end
 
+---Server. Take everyone out of the prison: prisoners, staff, visitors and dogs, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.removePeople(answer) end
+
+---Server. Remove the objects the game has no type for, such as those of mods the server does not run, up to 300 a call. Gets how many, and true when there are more. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
+---@param answer? PrisonAnswer
+---@return boolean, ...
+function prisonmp.removeUnknownObjects(answer) end
+
 ---Server. Call off what was ordered for building and is no longer needed: the concrete, bricks and steel on the prison's order and the stacks of them still on a truck, and for each object finishBuilding put in place the one ordered for it, on the order, on a truck or in its box. Up to 300 a call. Gets how many stacks and boxes went, true when there are more, and how much came off the order. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
 ---@param answer? PrisonAnswer
 ---@return boolean, ...

@@ -876,6 +876,14 @@ prisonmp::SpeedKeeper g_speedKeeper;
 
 // A server's world is loaded: from the end of its load to the next map close.
 std::atomic<bool> g_serverWorldLoaded{false};
+
+// The prison on screen is a server's: it was loaded from one, or this game is
+// in a session. The first alone misses a prison the game loads again by
+// itself while it stays in the session, and then the game's own main menu
+// and its autosave came back.
+bool ServerPrisonLoaded() {
+    return g_serverWorldLoaded.load() || (g_adapter && g_adapter->Phase() == prisonmp::SessionPhase::Joined);
+}
 // From the server's acceptance to the end of the session or the player leaving
 // it. g_standaloneForwardingReady stays set after a leave, because the player's
 // own prison needs the full simulation.
@@ -1009,7 +1017,7 @@ prisonmp::SpeedStripView SpeedStripNow() {
     ReadStockGameSpeed(&speed);
     std::lock_guard<std::mutex> guard(g_speedStripLock);
     g_speedStrip.OnGameSpeed(speed);
-    return g_speedStrip.View(SpeedControlsLocked(), g_serverWorldLoaded.load());
+    return g_speedStrip.View(SpeedControlsLocked(), ServerPrisonLoaded());
 }
 
 void __fastcall ClockButtonRenderHook(void* window, ClockButtonDraw* draw) {
@@ -1089,7 +1097,7 @@ void HoldAutosave(bool hold) {
 }
 
 bool __fastcall CanAutosaveHook(void* app) {
-    if (g_serverWorldLoaded.load()) {
+    if (ServerPrisonLoaded()) {
         return false;
     }
     return g_canAutosave(app);
@@ -1235,7 +1243,7 @@ StaffBudgetAllowsFn g_staffBudgetAllows = nullptr;
 std::atomic<bool> g_noStaffBudgetLimit{false};
 
 bool __fastcall StaffBudgetAllowsHook(void* finance, int32_t dailyChange) {
-    if (g_runtime.StandaloneSessionEnabled() && g_serverWorldLoaded.load() && g_noStaffBudgetLimit.load()) {
+    if (g_runtime.StandaloneSessionEnabled() && ServerPrisonLoaded() && g_noStaffBudgetLimit.load()) {
         return true;
     }
     return g_staffBudgetAllows(finance, dailyChange);
@@ -2544,7 +2552,7 @@ void DriveStandaloneSession(ENetPeer* server) {
 // speed. The game has a few: it ends its own pauses and slows down for some
 // events.
 void EnforceServerSpeed() {
-    if (!SpeedControlsLocked() || !(LocalIsAuthority() || g_serverWorldLoaded.load()) || !g_snapshotDriver) {
+    if (!SpeedControlsLocked() || !(LocalIsAuthority() || ServerPrisonLoaded()) || !g_snapshotDriver) {
         return;
     }
     const auto state = g_snapshotDriver->State();
@@ -2713,7 +2721,7 @@ std::mutex g_menuLock;
 
 prisonmp::game_menu::Actions ServerMenuActions() {
     prisonmp::game_menu::Actions actions;
-    actions.inServerPrison = [] { return g_runtime.StandaloneSessionEnabled() && g_serverWorldLoaded.load(); };
+    actions.inServerPrison = [] { return g_runtime.StandaloneSessionEnabled() && ServerPrisonLoaded(); };
     actions.view = [] {
         std::vector<prisonmp::PresencePlayer> players;
         {
@@ -2725,6 +2733,12 @@ prisonmp::game_menu::Actions ServerMenuActions() {
                                g_adapter->Phase() == prisonmp::SessionPhase::Joined;
         std::lock_guard<std::mutex> guard(g_menuLock);
         return g_menu.View(players, g_runtime.Identity().actorId, connected, prisonmp::CurrentTimeMs());
+    };
+    actions.openServerList = [] {
+        // The launcher behind a Join there offers to close this game first.
+        const bool opened = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"https://hub.prison.mp/", nullptr,
+                                                                    nullptr, SW_SHOWNORMAL)) > 32;
+        Postf("event=server-list-opened ok=%d", opened ? 1 : 0);
     };
     actions.requestCheckpoint = [] {
         bool ask = false;

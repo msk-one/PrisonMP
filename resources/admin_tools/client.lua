@@ -18,6 +18,19 @@ prisonmp.on('admin_tools:ui', function()
   prisonmp.uiRemove('research')
 end)
 
+-- /build as a button, for the players the server says may use it.
+prisonmp.on('admin_tools:build_button', function()
+  prisonmp.uiPanel('build', {
+    anchor = 'bottom-right', x = 20, y = 150, width = 150,
+    buttons = { { id = 'build', label = 'Build now' } },
+    event = 'admin_tools:build_click',
+  })
+end)
+
+prisonmp.on('admin_tools:build_click', function()
+  prisonmp.triggerServer('admin_tools:build_now')
+end)
+
 -- The server asks where this player points or looks, for /spawn, /remove and
 -- /goto. Outside the prison there is no place to tell.
 prisonmp.on('admin_tools:where', function(what)

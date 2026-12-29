@@ -166,6 +166,10 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         out.speed = text[6] - '0';
         return true;
     }
+    if (text == "restart") {
+        out.kind = OperatorCommandKind::RestartServer;
+        return true;
+    }
     if (text == "status" || text == "quit" || text == "players") {
         out.kind = text == "status" ? OperatorCommandKind::Status
                    : text == "quit" ? OperatorCommandKind::Quit
@@ -193,7 +197,7 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         kind = OperatorCommandKind::Restart;
     } else {
         error = "unknown command (expected status, players, world, world save PATH, world reset, world list, world load NAME, checkpoint, say TEXT, start NAME, "
-                "stop NAME, restart NAME, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, op PLAYER, deop PLAYER, aces, "
+                "stop NAME, restart NAME, restart, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, op PLAYER, deop PLAYER, aces, "
                 "add_ace, add_principal, speed N or quit)";
         return false;
     }

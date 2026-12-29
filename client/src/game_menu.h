@@ -18,6 +18,8 @@ struct Actions {
     std::function<bool()> inServerPrison;
     std::function<MenuView()> view;
     std::function<void()> requestCheckpoint;
+    // Opens the list of public servers in the player's browser.
+    std::function<void()> openServerList;
 };
 
 struct Addresses {

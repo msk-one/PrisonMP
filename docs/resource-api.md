@@ -152,6 +152,8 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.calmRiot(answer)` | every rioting prisoner gives up; how many did |
 | `prisonmp.startRiot(count, answer)` | that many prisoners start a riot at once, everyone for `0`; how many did |
 | `prisonmp.removePrisoners(answer)` | up to 300 prisoners leave the prison; how many, and `true` when there are more |
+| `prisonmp.removePeople(answer)` | up to 300 people leave the prison: prisoners, staff, visitors and dogs; how many, and `true` when there are more. The simulating game needs 0.3.3 |
+| `prisonmp.removeUnknownObjects(answer)` | up to 300 objects the game has no type for are removed, such as those of mods the server does not run; how many, and `true` when there are more. The simulating game needs 0.3.3 |
 | `prisonmp.removeObjects(answer)` | up to 300 objects that are not a person, an animal, a vehicle or a tree are removed; how many, and `true` when there are more |
 | `prisonmp.clearGround(x0, y0, x1, y1, answer)` | the built cells of a box of up to 900 cells become dirt under the open sky, while ground, water and roads stay; how many changed |
 | `prisonmp.cancelDeliveries(answer)` | what was ordered for building and is no longer needed is called off: the concrete, bricks and steel on the prison's order and the stacks of them still on a truck, and for each object `finishBuilding` put in place the one ordered for it, on the order, on a truck or in its box. Up to 300 a call. How many stacks and boxes, `true` when there are more, and how much came off the order. The order and the objects need a simulating game of 0.3.1 or newer |
