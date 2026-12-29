@@ -67,7 +67,13 @@ PRISONMP_TEST(version_has_a_changelog_section_release_notes_and_the_readme_statu
     Check(ReadSource("README.md").find("Status: " + version + ",") != std::string::npos);
     const std::string notes = ReadSource("docs/releases/v" + version + ".md");
     Check(notes.find("PrisonMP-Setup-v" + version + ".exe") != std::string::npos);
-    Check(notes.find("PrisonMP-v" + version + "-windows-x64.zip") != std::string::npos);
-    Check(notes.find("PrisonMP-v" + version + "-windows-x64-nui.zip") != std::string::npos);
-    Check(notes.find("/blob/v" + version + "/docs/hosting.md") != std::string::npos);
+    // The notes are also the card Discord shows: at most 4096 characters and no tables
+    // (tools/release_notes.py checks the same). What every release repeats, the install,
+    // join and host steps and the known limits, is docs/install.md.
+    Check(notes.size() <= 4096);
+    Check(notes.find("\n|") == std::string::npos);
+    Check(notes.find("/docs/install.md") != std::string::npos);
+    const std::string install = ReadSource("docs/install.md");
+    Check(install.find("\n## Join a server\n") != std::string::npos);
+    Check(install.find("\n## Known limits\n") != std::string::npos);
 }
