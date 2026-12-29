@@ -22,7 +22,9 @@ Get-FileHash PrisonMP-* | ForEach-Object { Select-String $_.Hash SHA256SUMS }
 ## My antivirus blocks or deletes pops_api.dll
 
 PrisonMP runs as a DLL inside the game, and some antivirus programs distrust
-that.
+that. The launcher then says that PrisonMP is not complete on this PC. It can
+happen right after an update too, when the antivirus sees the new file for
+the first time.
 
 1. Check your download as above.
 2. Restore the file from the antivirus's quarantine and allow it, in the
