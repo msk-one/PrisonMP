@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3
 
 Players:
 - Escape opens the Server Menu whenever you are in a session. It used to depend on how the prison on screen had been loaded, and after a land purchase the game's own main menu came up instead.
