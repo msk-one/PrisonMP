@@ -528,6 +528,10 @@ PRISONMP_TEST(game_proxy_mod_sync_wiring) {
     const size_t stale = source.find("event=save-dropped reason=not-awaited");
     Check(stale != std::string::npos && source.find("g_saveReceiverReset(context);", stale) != std::string::npos &&
           source.find("g_saveReceiverReset(context);", stale) < source.find("g_saveDecompressContinuation(context, block);"));
+    // A close that keeps the network keeps the player's autosave held too.
+    const size_t held = source.find("if (leaveNetwork) {", close);
+    Check(held != std::string::npos && held < closed && source.find("HoldAutosave(false);", close) > held &&
+          source.find("HoldAutosave(false);", close) < source.find("}", held));
     // A close that keeps the network (a land purchase) keeps the set.
     Check(source.find("game_mods::BeforeMapClose(leaveNetwork &&", close) == swap);
     const size_t leave = source.find("void __fastcall LeaveHook(");

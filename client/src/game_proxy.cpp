@@ -1076,7 +1076,9 @@ void __fastcall ClockButtonEventHook(void* window, ClockButtonInput* input) {
 // saves\autosave.prison and points continue_game.json at it. A server's
 // world is not the player's: from the moment one finished loading until the
 // next map close (the player loading or creating a prison of their own) the
-// timer is told no, and it starts over as it does after a save.
+// timer is told no, and it starts over as it does after a save. A map close
+// that keeps the network, the game making the prison bigger after a land
+// purchase, is not such a close.
 using CanAutosaveFn = bool(__fastcall*)(void*);
 CanAutosaveFn g_canAutosave = nullptr;
 
@@ -1944,7 +1946,11 @@ void UploadFinalCheckpoint(void* app) {
 }
 
 void __fastcall CloseMapHook(void* app, bool leaveNetwork) {
-    HoldAutosave(false);
+    // The close of a land purchase keeps the server's prison: the bigger one
+    // the game loads next is still not the player's to autosave.
+    if (leaveNetwork) {
+        HoldAutosave(false);
+    }
     if (g_finalSaveResolved && g_runtime.StandaloneSessionEnabled() &&
         g_options.mode == prisonmp::StandaloneMode::Connect && g_localAuthority.load() &&
         g_standaloneForwardingReady.load() && g_enetAccepted.load() && g_serverPeer.load()) {
