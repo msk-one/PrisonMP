@@ -69,6 +69,6 @@ With the zip, `uninstall.bat` does the same, and downloaded mods stay in `%LOCAL
 
 ## Something broke
 
-Open **Collect logs for a report** in the Start menu under PrisonMP and [tell us](https://github.com/msk-one/PrisonMP/issues/new/choose). [Troubleshooting](troubleshooting.md) has the usual causes.
+Open **Collect logs for a report** in the Start menu under PrisonMP and [tell us](https://github.com/msk-one/PrisonMP/issues/new/choose). [Troubleshooting](troubleshooting.md) has the usual causes. For a quick question, ask on [Discord](https://discord.gg/e93jUHJXWt).
 
 PrisonMP is an unofficial community project, not affiliated with or endorsed by Introversion Software or Paradox Interactive. You need your own copy of the game.
