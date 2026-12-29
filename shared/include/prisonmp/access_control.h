@@ -95,6 +95,8 @@ public:
     bool HasLink(const std::string& child, const std::string& parent) const;
     // Whether any rule allows this group, or one it is in, something.
     bool GroupAllowsAnything(const std::string& group) const;
+    // Whether any rule, allow or deny, names this group or one it is in.
+    bool GroupHasRules(const std::string& group) const;
     // The most specific object (command.kick, then command) with a rule for
     // any principal the player reaches decides; deny beats allow there.
     // Nothing found is a deny.

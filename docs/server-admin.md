@@ -46,8 +46,10 @@ server.conf; add it yourself to one from before 0.3.2. The host is told so in
 the chat on joining, sees the Admin stamp in the Server Menu, and makes
 others admins with `/op`.
 
-- If `group.admin` has no rule yet, the server gives it `command`, as the
-  first line of the next section does. Rules you wrote stay as they are.
+- If nobody wrote a rule for `group.admin`, the server gives it `command`,
+  as the first line of the next section does. With rules of your own for
+  that group, a deny alone too, nothing is added: the host then has what
+  your rules give the group.
 - A server on another machine than you play on, such as a rented Linux
   server, has no such file. Copy your `identity.key` next to its
   server.conf and name it with `host_key_path=identity.key`, or use the

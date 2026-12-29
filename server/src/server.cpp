@@ -5417,9 +5417,10 @@ bool Server::LoadAccess() {
             // The server runs all the same; its owner has the console.
             Logf("event=host-admin state=off reason=%s", problem.c_str());
         } else {
-            // An admin group that may do nothing yet gets every command, as
-            // the line the docs name would give it.
-            const bool rule = !access_.GroupAllowsAnything(kAdminGroup);
+            // An admin group nobody wrote a rule for gets every command, as
+            // the line the docs name would give it. A group with rules of
+            // its own, a deny alone too, is left as its owner made it.
+            const bool rule = !access_.GroupHasRules(kAdminGroup);
             AceCommand link{AceCommand::Kind::AddPrincipal, "identifier." + license, kAdminGroup, true};
             AceCommand allow{AceCommand::Kind::AddAce, kAdminGroup, "command", true};
             if (!access_.Apply(link, error) || (rule && !access_.Apply(allow, error))) {
@@ -5427,7 +5428,8 @@ bool Server::LoadAccess() {
                 return false;
             }
             hostLicense_ = license;
-            Logf("event=host-admin state=on identifier=%s admin-rule=%s", license.c_str(), rule ? "added" : "kept");
+            Logf("event=host-admin state=on identifier=%s admin-rule=%s%s", license.c_str(), rule ? "added" : "kept",
+                 access_.GroupAllowsAnything(kAdminGroup) ? "" : " note=group.admin-allows-nothing");
         }
     }
     Logf("event=access identity=%s rules=%zu bans=%zu bans-path=%s ops=%zu ops-path=%s",

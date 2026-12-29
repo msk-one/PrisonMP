@@ -391,6 +391,14 @@ bool AccessControl::GroupAllowsAnything(const std::string& group) const {
     });
 }
 
+bool AccessControl::GroupHasRules(const std::string& group) const {
+    std::vector<std::string> reached = {group};
+    FollowLinks(reached);
+    return std::any_of(rules_.begin(), rules_.end(), [&](const auto& rule) {
+        return std::find(reached.begin(), reached.end(), rule.first.first) != reached.end();
+    });
+}
+
 bool AccessControl::IsAllowed(const std::vector<std::string>& identifiers, std::string_view object) const {
     if (!ValidAceObject(object)) {
         return false;

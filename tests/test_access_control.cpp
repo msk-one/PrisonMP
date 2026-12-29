@@ -305,9 +305,12 @@ PRISONMP_TEST(op_list_makes_admins_and_persists) {
 
 PRISONMP_TEST(op_grants_the_rights_of_the_admin_group) {
     AccessControl access;
-    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup));
+    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup) && !access.GroupHasRules(prisonmp::kAdminGroup));
+    Check(Apply(access, "add_ace group.other command allow"));
+    Check(!access.GroupHasRules(prisonmp::kAdminGroup));
+    // A deny alone allows nothing, and is a rule its owner wrote.
     Check(Apply(access, "add_ace group.admin command.quit deny"));
-    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup));
+    Check(!access.GroupAllowsAnything(prisonmp::kAdminGroup) && access.GroupHasRules(prisonmp::kAdminGroup));
     Check(Apply(access, "add_principal group.admin group.mod"));
     Check(Apply(access, "add_ace group.mod command allow"));
     Check(access.GroupAllowsAnything(prisonmp::kAdminGroup));
