@@ -1,8 +1,9 @@
 <p align="center"><img src="docs/assets/logo.png" alt="PrisonMP" width="520"></p>
+<p align="center"><b>Multiplayer Framework for Prison Architect</b></p>
 
 # PrisonMP
 
-Multiplayer servers for Prison Architect. Up to 8 players share one
+PrisonMP is a multiplayer framework for Prison Architect. Up to 8 players share one
 prison on a dedicated server that keeps the world, runs scripted game
 modes and rules, and gives its owner admin tools. The game's own simulation
 and sync run unchanged; PrisonMP replaces its online transport with a
