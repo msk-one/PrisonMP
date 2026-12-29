@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- Release notes are short enough to be read in one go, and Discord shows them in full. How to install, join, host and uninstall, and the known limits, moved to [docs/install.md](docs/install.md).
+
 ## 0.3.3
 
 Players:
