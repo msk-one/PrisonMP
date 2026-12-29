@@ -10,7 +10,8 @@
 --   /lockdown on|off    lock every door, or end it
 --   /calm               every rioting prisoner gives up
 --   /riot or /riot N    every prisoner starts a riot, or N of them
---   /build, /ib         finish everything that waits to be built
+--   /build, /ib         finish everything that waits to be built; players
+--                       who may use it also get a "Build now" button
 --   /cleanup prisoners  every prisoner leaves the prison
 --   /cleanup buildings  everything built goes: objects, walls and floors
 --   /time HH or HH:MM   run the clock ahead to that time
@@ -313,6 +314,21 @@ end
 
 prisonmp.registerCommand('build', build, true, 'finish everything that waits to be built, installed or dismantled')
 prisonmp.registerCommand('ib', build, true, 'instant build, the short name of /build')
+
+-- A "Build now" button for the players who may use /build. It does what the
+-- command does, and the server asks for the right again when it is pressed.
+prisonmp.on('player_ready', function(actor)
+  if prisonmp.isAllowed(actor, 'command.build') then
+    prisonmp.triggerClient('admin_tools:build_button', actor)
+  end
+end)
+
+prisonmp.on('admin_tools:build_now', function(actor)
+  if not prisonmp.isAllowed(actor, 'command.build') then
+    return tell(actor, 'You are not allowed to use /build.')
+  end
+  build(actor)
+end)
 
 -- The ground is cleared in boxes: one chunk on the simulating game may only
 -- do so much at once. Objects and prisoners go 300 at a time with a pause,

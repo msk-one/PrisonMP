@@ -277,6 +277,9 @@ The sample resource `admin_tools` adds more. Turn it on with
 /time HH, /time HH:MM run the clock ahead to that time
 ```
 
+Players who may use `/build` also get a **Build now** button at the bottom
+right of the game. It does what the command does.
+
 `/cleanup buildings` leaves the room zones and the pipes and cables under
 the ground: one drag with Rooms, Remove Room clears the zones. `/world reset`
 starts the whole prison over.
@@ -294,7 +297,8 @@ with Kick and Ban, the game speed, resources with Start, Stop and Restart,
 Save the prison now, Restart the server and Stop the server, bans with
 Unban, the live server log, and a command box that takes anything the
 console takes. Restart is the console's `restart`: it needs the server to
-have been started by `start-server.bat`, `start-server.sh` or a service. On Windows, `admin-panel.bat` opens it signed in.
+have been started by `start-server.bat`, `start-server.sh` or a service. On
+Windows, `admin-panel.bat` opens the panel signed in.
 
 - The login token is in `admin.token` (`admin_token_path=`), created on
   the first start. Anyone with the token is an operator; delete the file

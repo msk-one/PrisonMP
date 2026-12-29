@@ -5,6 +5,8 @@
 Players:
 - Escape opens the Server Menu whenever you are in a session. It used to depend on how the prison on screen had been loaded, and after a land purchase the game's own main menu came up instead.
 
+- With `admin_tools`, players who may use `/build` get a "Build now" button in the game.
+
 Server owners:
 - `restart` on the console and a Restart button in the admin panel: the server saves the prison, stops, and `start-server.bat`, `start-server.sh` or your service starts it again. Players rejoin on their own.
 
