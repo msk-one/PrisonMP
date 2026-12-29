@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
 Players:
 - The launcher tells you when a newer PrisonMP is out and can install it for you: it downloads the installer of that release, checks it against the release's checksums and runs it. Say no and it asks again the next day. With the zip it opens the download page instead.
