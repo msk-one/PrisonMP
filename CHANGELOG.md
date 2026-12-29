@@ -7,6 +7,7 @@ Players:
 - On a server that runs a newer release than yours, the server tells you once in the chat where to get it. This reaches the launchers that cannot look for themselves, 0.3.1 and older.
 - A very big prison could end the game a few seconds after it had loaded. The server gave every game 30 seconds to load a prison; one of 15 MB and more takes longer, so the server sent it again and the game loaded the second copy into the running session. A big prison now gets more time, 40 seconds for each megabyte it has compressed, and a game drops a prison it is not waiting for. The second half needs the new release on the player's side.
 - Buying land no longer reloads the mods of the player whose game runs the prison. That took 3 seconds on an empty prison and far longer on a big one with many mods.
+- After a land purchase the game of the player who runs the prison wrote the server's prison over that player's own `autosave.prison`, every few minutes until they left. It keeps its hands off it now.
 - After a land purchase the player whose game runs the prison could not join that server again without restarting the game: "Your mods do not match the server's", on a server without mods too. The game switched to its own mods while it made the prison bigger.
 
 Server owners:
