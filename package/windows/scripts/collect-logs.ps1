@@ -187,7 +187,7 @@ try {
     $logs = @()
     if (Test-Path -LiteralPath $LogDir) {
         # The name, how many of the newest, and how each of its lines starts.
-        foreach ($group in @(@('^launcher\.log$', 1, '\d{4}-\d\d-\d\d '), @('^prisonmp-\d+\.log$', $SessionCount, 'ts=\d{4}-'),
+        foreach ($group in @(@('^launcher\.log$', 1, '\d{4}-\d\d-\d\d '), @('^installer\.log$', 1, '\d{4}-\d\d-\d\d '), @('^prisonmp-\d+\.log$', $SessionCount, 'ts=\d{4}-'),
                 @('^nui-host-\d+\.log$', $SessionCount, '\[\d+:'))) {
             $logs += @(Get-ChildItem -LiteralPath $LogDir -File | Where-Object { $_.Name -match $group[0] } |
                 Sort-Object LastWriteTime -Descending | Select-Object -First $group[1] |

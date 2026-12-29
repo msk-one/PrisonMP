@@ -463,8 +463,13 @@ public:
 
     bool StartInstaller(const fs::path& installer) override {
         // Inno Setup: its own progress window, no questions, and the choices
-        // of the installation it replaces.
-        return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", installer.c_str(), L"/SILENT", nullptr,
+        // of the installation it replaces. It writes its log next to the
+        // launcher's, for the day an update goes wrong.
+        std::error_code ignored;
+        fs::create_directories(DataDir() / "logs", ignored);
+        const std::wstring options =
+            L"/SILENT /LOG=\"" + (DataDir() / "logs" / "installer.log").wstring() + L"\"";
+        return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", installer.c_str(), options.c_str(), nullptr,
                                                        SW_SHOWNORMAL)) > 32;
     }
 

@@ -35,6 +35,11 @@ constexpr const char* kChangeName = "./prisonmp-launcher --name";
 // a join link.
 constexpr const char* kServerListUrl = "https://hub.prison.mp/#names";
 
+// Said when the proxy that belongs next to the launcher is not there.
+const char kNoProxyText[] = "PrisonMP is not complete on this PC: the file proxy\\pops_api.dll next to the "
+                            "launcher is missing. Run the installer again and it is back. If this happened after an "
+                            "update, please send us a report with Collect logs in the Start menu.";
+
 std::string PackageKindOf(const fs::path& bundledProxy) {
     const fs::path dir = bundledProxy.parent_path();
     return bundledProxy.empty() ? std::string() : DetectPackage(dir.filename() == "proxy" ? dir.parent_path() : dir);
@@ -127,6 +132,16 @@ struct Session {
         log("event=launcher-error message=%s", message.c_str());
         if (!dryRun && !quiet) {
             platform.ShowError(message);
+        }
+        return 1;
+    }
+
+    // Without its proxy the launcher can do nothing: say what happened and
+    // offer the installer, which puts the file back.
+    int FailNoProxy() {
+        log("event=launcher-error message=%s", kNoProxyText);
+        if (!dryRun && !quiet) {
+            platform.OfferDownload(kNoProxyText, kDownloadUrl);
         }
         return 1;
     }
@@ -421,7 +436,7 @@ struct Session {
         }
         const fs::path bundled = platform.BundledProxy();
         if (bundled.empty()) {
-            return Fail("The launcher's proxy (proxy/pops_api.dll) is missing. Reinstall PrisonMP.");
+            return FailNoProxy();
         }
         if (const std::string problem = EnsureProxy(gameDir, bundled); !problem.empty()) {
             return Fail(problem);
@@ -463,7 +478,7 @@ std::string EnsureProxy(const fs::path& gameDir, const fs::path& bundled) {
     const fs::path backup = gameDir / "pops_api_original.dll";
     const std::string bundledHash = FileSha256(bundled);
     if (bundledHash.empty()) {
-        return "The launcher's proxy (proxy/pops_api.dll) is missing. Reinstall PrisonMP.";
+        return kNoProxyText;
     }
     std::error_code error;
     switch (PlanProxyInstall(FileSha256(installed), FileSha256(backup), bundledHash)) {
@@ -657,6 +672,10 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
             return session.Fail("Could not register prisonmp:// links for this user.");
         }
         const fs::path bundled = platform.BundledProxy();
+        if (bundled.empty() && !session.quiet) {
+            // "Ready" would be wrong, and so would a word about HTML pages.
+            return session.FailNoProxy();
+        }
         std::string nuiError;
         const std::string nui =
             bundled.empty() ? "absent" : EnsureNui(BundledNui(bundled), platform.DataDir() / "nui", nuiError);
