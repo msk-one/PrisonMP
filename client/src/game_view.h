@@ -32,8 +32,6 @@ bool ReadWorld(double& timeIndex, float& balance);
 bool SetBalance(float balance);
 // The world object (application +0x198), nullptr without one.
 uint8_t* WorldObject();
-// The application object itself, nullptr before the game made it.
-uint8_t* AppObject();
 // An object's position by its unique id (Id.u); index is its Id.i when
 // known (tried first), else -1 to search every slot. Game thread only.
 bool ObjectPosition(int64_t unique, int32_t index, float& x, float& y);

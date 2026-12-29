@@ -12,8 +12,6 @@
 --   /riot or /riot N    every prisoner starts a riot, or N of them
 --   /build, /ib         finish everything that waits to be built; players
 --                       who may use it also get a "Build now" button
---   /auto wire          cables to everything that uses power
---   /auto water         pipes to everything that uses water
 --   /cleanup prisoners  every prisoner leaves the prison
 --   /cleanup people     everyone leaves: prisoners, staff, visitors, dogs
 --   /cleanup unknown    objects of mods this server does not run go
@@ -447,53 +445,6 @@ prisonmp.registerCommand('cleanup', function(source, args)
     if not ok then error(why, 0) end
   end)
 end, true, 'prisoners or people leave; unknown: objects of missing mods go; map: both; buildings: everything built goes')
-
--- /auto wire and /auto water: cables and pipes to everything that wants
--- them, a few hundred cells at a time.
-local AUTO_PAUSE_MS = 500
-local AUTO_ROUNDS = 600
-local laying = false
-
-local utilities = {
-  wire = {lay = function() return prisonmp.autoWire() end, cells = 'cables', source = 'power station',
-          uses = 'uses power'},
-  water = {lay = function() return prisonmp.autoWater() end, cells = 'pipes', source = 'water pump station',
-           uses = 'uses water'},
-}
-
-local function autoUtility(source, kind)
-  local total, sources, wanted, unreached = 0, 0, 0, 0
-  for round = 1, AUTO_ROUNDS do
-    local ok, placed, left, s, w, u, off = kind.lay()
-    if not ok then return refused(source, 'Laying ' .. kind.cells, placed) end
-    if off and off > 0 then
-      return tell(source, off .. ' of ' .. s .. ' power stations are off or overloaded. Switch them on, or add capacitors, and try again')
-    end
-    total, sources, wanted, unreached = total + placed, s, w, u
-    if left == 0 then break end
-    if round == 1 then tell(source, 'Laying ' .. kind.cells .. '. A big prison takes a while') end
-    prisonmp.wait(AUTO_PAUSE_MS)
-  end
-  if sources == 0 then return tell(source, 'Build a ' .. kind.source .. ' first') end
-  local missed = unreached > 0 and ('. ' .. unreached .. ' could not be reached') or ''
-  if total == 0 then
-    return tell(source, 'Everything that ' .. kind.uses .. ' has it already' .. missed)
-  end
-  announce(source, 'laid ' .. kind.cells .. ' to everything that ' .. kind.uses)
-  tell(source, total .. ' cells of ' .. kind.cells .. ' laid' .. missed)
-end
-
-prisonmp.registerCommand('auto', function(source, args)
-  local kind = utilities[args[1] or '']
-  if not kind then return tell(source, 'Use /auto wire or /auto water') end
-  prisonmp.thread(function()
-    if laying then return tell(source, 'An /auto is running already') end
-    laying = true
-    local ok, why = pcall(autoUtility, source, kind)
-    laying = false
-    if not ok then error(why, 0) end
-  end)
-end, true, 'wire: cables to everything that uses power; water: pipes to everything that uses water')
 
 prisonmp.registerCommand('time', function(source, args)
   local hour, minute = (args[1] or ''):match('^(%d%d?):?(%d?%d?)$')

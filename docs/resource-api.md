@@ -152,8 +152,6 @@ answers `false, "unknown object <id>"`.
 | `prisonmp.calmRiot(answer)` | every rioting prisoner gives up; how many did |
 | `prisonmp.startRiot(count, answer)` | that many prisoners start a riot at once, everyone for `0`; how many did |
 | `prisonmp.removePrisoners(answer)` | up to 300 prisoners leave the prison; how many, and `true` when there are more |
-| `prisonmp.autoWire(answer)` | lays up to 300 cells of cable towards everything that uses power, from the nearest power station and with an area for each station; cells laid, cells still to lay, power stations, objects that use power, and how many of them could not be reached. Call it again after half a second while cells are left. The simulating game needs 0.3.3 |
-| `prisonmp.autoWater(answer)` | the same for water: large pipe from the pump stations as the trunk, small pipe for the last cells to each toilet, shower and sink. The simulating game needs 0.3.3 |
 | `prisonmp.removePeople(answer)` | up to 300 people leave the prison: prisoners, staff, visitors and dogs; how many, and `true` when there are more. The simulating game needs 0.3.3 |
 | `prisonmp.removeUnknownObjects(answer)` | up to 300 objects the game has no type for are removed, such as those of mods the server does not run; how many, and `true` when there are more. The simulating game needs 0.3.3 |
 | `prisonmp.removeObjects(answer)` | up to 300 objects that are not a person, an animal, a vehicle or a tree are removed; how many, and `true` when there are more |

@@ -403,16 +403,6 @@ function prisonmp.removePeople(answer) end
 ---@return boolean, ...
 function prisonmp.removeUnknownObjects(answer) end
 
----Server. Lay cables from the nearest power station to everything that uses power, each station with an area of its own, up to 300 cells a call. Gets the cells laid, the cells still to lay (wait half a second and call again), the power stations, the objects that use power and how many of those could not be reached. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
----@param answer? PrisonAnswer
----@return boolean, ...
-function prisonmp.autoWire(answer) end
-
----Server. Lay pipes from the water pump stations to everything that uses water, large pipe as the trunk and small pipe for the last cells, up to 300 cells a call. Gets the cells laid, the cells still to lay, the pumps, the objects that use water and how many of those could not be reached. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
----@param answer? PrisonAnswer
----@return boolean, ...
-function prisonmp.autoWater(answer) end
-
 ---Server. Call off what was ordered for building and is no longer needed: the concrete, bricks and steel on the prison's order and the stacks of them still on a truck, and for each object finishBuilding put in place the one ordered for it, on the order, on a truck or in its box. Up to 300 a call. Gets how many stacks and boxes went, true when there are more, and how much came off the order. Pass an event or callback, or omit inside a thread for ok and results. Needs world.edit.
 ---@param answer? PrisonAnswer
 ---@return boolean, ...

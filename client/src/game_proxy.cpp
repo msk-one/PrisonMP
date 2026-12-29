@@ -40,7 +40,6 @@
 #include "lab_control.h"
 #include "nui_bridge.h"
 #include "game_orders.h"
-#include "game_utilities.h"
 #include "game_research.h"
 #include "game_view.h"
 #include "game_watch.h"
@@ -2223,8 +2222,6 @@ bool InstallHooks() {
                                    reinterpret_cast<uint8_t*>(g_addresses["IsStaffType"]),
                                    reinterpret_cast<uint8_t*>(g_addresses["PrisonerStaysOut"]),
                                    reinterpret_cast<uint8_t*>(g_addresses["WorkQueueFinish"]), &ModLog);
-    prisonmp::game_utilities::Install(reinterpret_cast<uint8_t*>(g_addresses["PowerCellHandler"]),
-                                      reinterpret_cast<uint8_t*>(g_addresses["WaterCellHandler"]), &ModLog);
     prisonmp::game_lua::SetLocalActorSource([]() -> uint16_t { return g_runtime.Identity().actorId; });
     prisonmp::game_lua::Install(reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)),
                                 reinterpret_cast<uint8_t*>(g_addresses["ScriptSystemInit"]),

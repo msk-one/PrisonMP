@@ -272,8 +272,6 @@ The sample resource `admin_tools` adds more. Turn it on with
 /calm                 every rioting prisoner gives up
 /riot, /riot NUMBER   every prisoner starts a riot, or that many
 /build, /ib           finish everything that waits to be built
-/auto wire            cables from the power stations to everything that uses power
-/auto water           pipes from the pump stations to everything that uses water
 /cleanup prisoners    every prisoner leaves the prison
 /cleanup people       everyone leaves: prisoners, staff, visitors, dogs
 /cleanup unknown      objects of mods this server does not run go
@@ -281,13 +279,6 @@ The sample resource `admin_tools` adds more. Turn it on with
 /cleanup buildings    everything built goes: objects, walls and floors
 /time HH, /time HH:MM run the clock ahead to that time
 ```
-
-`/auto wire` lays cables to what has no power yet. It gives each power
-station an area of its own, because two stations on one cable network trip
-each other, and leaves the cables that are there. It does not make a power
-station stronger: one that is overloaded stays off. `/auto water` lays large pipe as the trunk and small pipe for the
-last cells to each toilet, shower and sink. Both are free and know the
-objects of the game itself, not those of mods.
 
 To bring in only the map of a prison someone built elsewhere, with mods
 or without: `/world load NAME`, then `/cleanup map`. Walls, rooms, objects,

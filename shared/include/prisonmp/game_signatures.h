@@ -188,11 +188,6 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // WorkQueueFinish (queue, job id): what a workman calls when a job's work
     // is done. The job takes effect and leaves the queue.
     {"WorkQueueFinish", 0x799AD0u, "48 83 EC 28 48 63 41 54 45 33 C0 4C 8B D1 85 C0 0F 8E ? ? ? ? 4C 8B 49 48 48 8B C8 41 8B C0 48 89 5C 24 20 49 8B 19 39 53 18 74 19"},
-    // The handlers of the PowerCellModified and WaterCellModified messages
-    // (x, y, value): each adds the place of its system in the world to rcx
-    // and jumps to the function that sets a cell (game_utilities.cpp).
-    {"PowerCellHandler", 0x3C6520u, "48 8B 05 ? ? ? ? 45 8B D1 44 0F B6 4C 24 28 41 8B D0 45 8B C2 48 8B 88 98 01 00 00 48 81 C1 38 0B 00 00 E9 ? ? ? ?"},
-    {"WaterCellHandler", 0x3C65C0u, "48 8B 05 ? ? ? ? 45 8B D1 44 8B 4C 24 28 41 8B D0 45 8B C2 48 8B 88 98 01 00 00 0F B6 44 24 30 48 81 C1 28 16 00 00 88 44 24 28 E9 ? ? ? ?"},
     // Final checkpoint on a clean simulator quit. SaveFullBuild (0x3E55F0,
     // sender, actor) is the stock FullSave builder: operator new at +0x32,
     // Directory constructor at +0x3E, string free at +0xAC, the world save
