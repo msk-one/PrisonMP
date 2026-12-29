@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo.png" alt="PrisonMP" width="520"></p>
+
 # PrisonMP
 
 Multiplayer servers for Prison Architect. Up to 8 players share one
