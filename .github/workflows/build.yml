@@ -33,6 +33,14 @@ jobs:
               throw "tag $env:GITHUB_REF_NAME does not match $version in CMakeLists.txt"
           }
           "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Release notes fit Discord
+        shell: pwsh
+        run: |
+          $notes = "docs/releases/${{ steps.version.outputs.version }}.md"
+          if (Test-Path $notes) {
+              python tools/release_notes.py check $notes
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
       - name: Build
@@ -101,9 +109,15 @@ jobs:
           ls "PrisonMP-Setup-$VERSION.exe" "PrisonMP-$VERSION-windows-x64.zip" "PrisonMP-$VERSION-windows-x64-nui.zip"
           sha256sum -c SHA256SUMS
           test -s "../docs/releases/$VERSION.md"
+          python3 ../tools/release_notes.py check "../docs/releases/$VERSION.md"
       - name: Publish
         if: github.ref_type == 'tag' && !inputs.release_dry_run
         run: gh release create "$VERSION" dist/* --verify-tag --title "PrisonMP $VERSION" --notes-file "docs/releases/$VERSION.md"
+      - name: Tell Discord
+        if: github.ref_type == 'tag' && !inputs.release_dry_run
+        env:
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+        run: python3 tools/release_notes.py discord "$VERSION" "docs/releases/$VERSION.md"
       - name: Dry run
         if: github.ref_type != 'tag' || inputs.release_dry_run
         run: |
@@ -116,3 +130,5 @@ jobs:
             echo
             cat "docs/releases/$VERSION.md"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "The card for Discord:"
+          python3 tools/release_notes.py discord --dry-run "$VERSION" "docs/releases/$VERSION.md"

@@ -4,6 +4,7 @@ For questions and to find people to play with, join the [PrisonMP Discord](https
 
 ## Players
 
+- [Install, join and host](install.md): what you need, which file to download, joining, hosting, uninstalling, known limits
 - [Troubleshooting](troubleshooting.md): Windows warnings, the antivirus, the game build, joining, port forwarding, what PrisonMP changes on your PC, uninstalling, reporting a problem
 
 ## Server owners
