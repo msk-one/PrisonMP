@@ -37,8 +37,8 @@ constexpr const char* kServerListUrl = "https://hub.prison.mp/#names";
 
 // Said when the proxy that belongs next to the launcher is not there.
 const char kNoProxyText[] = "PrisonMP is not complete on this PC: the file proxy\\pops_api.dll next to the "
-                            "launcher is missing. An update did not finish, or an antivirus took the file away. "
-                            "Run the installer again and it is back.";
+                            "launcher is missing. Run the installer again and it is back. If this happened after an "
+                            "update, please send us a report with Collect logs in the Start menu.";
 
 std::string PackageKindOf(const fs::path& bundledProxy) {
     const fs::path dir = bundledProxy.parent_path();
