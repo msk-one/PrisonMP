@@ -48,6 +48,10 @@ bool TakeInstalledByBuild(int32_t type);
 // The ids of the world's prisoners, or of every object that is neither a
 // prisoner nor staff, as "ID,ID,...". Empty without a world.
 std::string ObjectList(bool prisoners);
+// "ID,ID,..." of the staff for kStaff, of the objects without a type for
+// kTypeless: what a save's mods would have been, loaded as plain objects.
+enum class ObjectKind : int32_t { Staff = 3, Typeless = 4 };
+std::string ObjectsOf(ObjectKind kind);
 // How many cells the world is wide and high. False without a world.
 bool WorldSize(int32_t& width, int32_t& height);
 // Runs the clock ahead to the next time it shows this minute of the day

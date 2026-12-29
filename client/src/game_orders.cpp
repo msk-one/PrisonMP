@@ -401,6 +401,24 @@ std::string ObjectList(bool prisoners) {
     return ids;
 }
 
+std::string ObjectsOf(ObjectKind kind) {
+    const uint8_t* world = game_view::WorldObject();
+    std::string ids;
+    if (g_isStaffType == nullptr || world == nullptr) {
+        return ids;
+    }
+    EachObject(world, [&ids, kind](const uint8_t* object) {
+        const int32_t type = Field<int32_t>(object, kObjectType);
+        if (kind == ObjectKind::Staff ? type != kTypePrisoner && g_isStaffType(type) : type == 0) {
+            if (!ids.empty()) {
+                ids += ',';
+            }
+            ids += std::to_string(Field<int32_t>(object, world_events::kObjectUnique));
+        }
+    });
+    return ids;
+}
+
 bool WorldSize(int32_t& width, int32_t& height) {
     const uint8_t* world = game_view::WorldObject();
     if (world == nullptr) {

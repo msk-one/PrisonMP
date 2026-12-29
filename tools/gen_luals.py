@@ -126,6 +126,8 @@ ANSWERS = {
     "finishBuilding": "Finish everything that waits to be built, installed or dismantled. Gets how many jobs.",
     "removePrisoners": "Take prisoners out of the prison, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
     "removeObjects": "Remove objects that are not a person, an animal, a vehicle or a tree, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
+    "removePeople": "Take everyone out of the prison: prisoners, staff, visitors and dogs, up to 300 a call. Gets how many, and true when there are more: wait half a second and call again.",
+    "removeUnknownObjects": "Remove the objects the game has no type for, such as those of mods the server does not run, up to 300 a call. Gets how many, and true when there are more.",
     "cancelDeliveries": "Call off what was ordered for building and is no longer needed: the concrete, bricks and steel on the prison's order and the stacks of them still on a truck, and for each object finishBuilding put in place the one ordered for it, on the order, on a truck or in its box. Up to 300 a call. Gets how many stacks and boxes went, true when there are more, and how much came off the order.",
     "clearGround": "Turn the built cells of a box of up to 900 cells into dirt under the open sky; ground, water and roads stay. Gets how many changed.",
     "getWorldSize": "Gets the prison's width and height in cells.",

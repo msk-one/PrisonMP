@@ -1206,6 +1206,44 @@ int ApiRemovePrisoners(lua_State* lua) {
     return SendNative(lua, *state, 1, kDecodeNone, "removePrisoners");
 }
 
+// Everyone leaves the world through the game's own Object.Delete: prisoners,
+// staff, and the visitors and other people who are neither. Answers how many
+// went and whether there are more.
+int ApiRemovePeople(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatNative(*state,
+                      "local list, of = PrisonMP.ObjectList, PrisonMP.ObjectsOf "
+                      "if not list or not of then error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local people = {Visitor = true, Teacher = true, Dog = true, ParoleOfficer = true, "
+                      "ParoleLawyer = true, SpiritualLeader = true, AppealsLawyer = true, AppealsMagistrate = true, "
+                      "ExecutionWitness = true} "
+                      "local n = 0 for _, ids in ipairs({list(1), of(3), list(2)}) do "
+                      "local others = ids ~= nil and _ == 3 "
+                      "for id in ids:gmatch('%%d+') do local o = find(tonumber(id)) "
+                      "if o and (not others or people[Object.GetProperty(o, 'Type')]) then "
+                      "if n >= %d then return n, true end Object.Delete(o) n = n + 1 end end end return n, false",
+                      kMaxNativeDeletes)) {
+        return luaL_error(lua, "removePeople: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "removePeople");
+}
+
+// Objects without a type go: what a prison's mods would have been on a
+// server that does not run them. Answers how many went and whether there
+// are more.
+int ApiRemoveUnknownObjects(lua_State* lua) {
+    State* state = StateOf(lua);
+    if (!FormatNative(*state,
+                      "local of = PrisonMP.ObjectsOf "
+                      "if not of then error('the simulating game needs a newer PrisonMP', 0) end "
+                      "local n = 0 for id in of(4):gmatch('%%d+') do local o = find(tonumber(id)) "
+                      "if o then if n >= %d then return n, true end Object.Delete(o) n = n + 1 end end return n, false",
+                      kMaxNativeDeletes)) {
+        return luaL_error(lua, "removeUnknownObjects: out of memory");
+    }
+    return SendNative(lua, *state, 1, kDecodeNone, "removeUnknownObjects");
+}
+
 // What was ordered for building and has not arrived is called off: the
 // concrete, bricks and steel on the prison's order and the stacks of them
 // still on a truck, and for every object finishBuilding put in place the one
@@ -2576,6 +2614,8 @@ constexpr ApiImplementation kApiImplementations[] = {
     {"prisonmp.finishBuilding", ApiFinishBuilding},
     {"prisonmp.removePrisoners", ApiRemovePrisoners},
     {"prisonmp.removeObjects", ApiRemoveObjects},
+    {"prisonmp.removePeople", ApiRemovePeople},
+    {"prisonmp.removeUnknownObjects", ApiRemoveUnknownObjects},
     {"prisonmp.cancelDeliveries", ApiCancelDeliveries},
     {"prisonmp.clearGround", ApiClearGround},
     {"prisonmp.getWorldSize", ApiGetWorldSize},

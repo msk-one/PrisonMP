@@ -273,9 +273,17 @@ The sample resource `admin_tools` adds more. Turn it on with
 /riot, /riot NUMBER   every prisoner starts a riot, or that many
 /build, /ib           finish everything that waits to be built
 /cleanup prisoners    every prisoner leaves the prison
+/cleanup people       everyone leaves: prisoners, staff, visitors, dogs
+/cleanup unknown      objects of mods this server does not run go
+/cleanup map          both of these: an imported prison down to its map
 /cleanup buildings    everything built goes: objects, walls and floors
 /time HH, /time HH:MM run the clock ahead to that time
 ```
+
+To bring in only the map of a prison someone built elsewhere, with mods
+or without: `/world load NAME`, then `/cleanup map`. Walls, rooms, objects,
+cables and pipes stay; the people and whatever came from mods the server
+does not run go.
 
 Players who may use `/build` also get a **Build now** button at the bottom
 right of the game. It does what the command does.

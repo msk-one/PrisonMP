@@ -6,6 +6,7 @@ Players:
 - Escape opens the Server Menu whenever you are in a session. It used to depend on how the prison on screen had been loaded, and after a land purchase the game's own main menu came up instead.
 
 - The Server Menu has "Other servers...": it opens the server list in your browser. Press Join there and the launcher offers to close the game and start it into the other server.
+- `/cleanup map` takes an imported prison down to its map: everyone in it leaves, and the objects of mods the server does not run go. `/cleanup people` and `/cleanup unknown` do the halves. The player whose game runs the prison needs 0.3.3.
 - With `admin_tools`, players who may use `/build` get a "Build now" button in the game.
 
 Server owners:

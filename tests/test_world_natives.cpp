@@ -191,6 +191,14 @@ if not world.old then
     end
     return table.concat(ids, ',')
   end
+  PrisonMP.ObjectsOf = function(what)
+    local ids = {}
+    for i = 1, world.size do
+      local o = world.slots[i]
+      if o and ((what == 3 and o.kind == 'Guard') or (what == 4 and o.kind == '')) then ids[#ids + 1] = o.u end
+    end
+    return table.concat(ids, ',')
+  end
   PrisonMP.WorldSize = function() return world.width or 0, world.height or 0 end
   PrisonMP.StartRiot = function(count)
     local free = world.free or 40
@@ -893,7 +901,7 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
         "['0,0'] = {Mat = 'Road', Ind = false}}}";
     AdminTools tools(prison);
     const std::string to = "2 admin_tools:notice ";
-    tools.Expect(2, "cleanup", to + "Use /cleanup prisoners or /cleanup buildings");
+    tools.Expect(2, "cleanup", to + "Use /cleanup prisoners, people, unknown, map or buildings");
     tools.Expect(2, "cleanup all", to + "Use /world reset to start the prison over");
     tools.Expect(2, "cleanup prisoners", to + "3 prisoners removed");
     Check(tools.sent.size() == 2 && tools.sent[0] == "1 admin_tools:notice Bo removed every prisoner");
@@ -911,6 +919,25 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     Check(left.size() == 5 && left[1].stringValue == "Guard Dog SupplyTruck Tree" && left[2].stringValue == "Road" &&
           left[3].stringValue == "Dirt" && left[4].stringValue == "false");
 
+    // A prison from elsewhere, down to its map: the people go, staff and
+    // visitors and dogs too, and the two objects of a mod nobody has here.
+    // The bed, the truck and the tree stay.
+    AdminTools imported(
+        "{size = 9, unique = 100, width = 3, height = 2, slots = {"
+        "{u = 11, kind = 'Prisoner', x = 1, y = 1}, {u = 12, kind = '', x = 1, y = 1}, "
+        "{u = 13, kind = 'Guard', x = 1, y = 1}, {u = 14, kind = 'Bed', x = 1, y = 1}, "
+        "{u = 15, kind = 'Visitor', x = 2, y = 1}, {u = 16, kind = 'Dog', x = 2, y = 1}, "
+        "{u = 17, kind = 'SupplyTruck', x = 0, y = 0}, {u = 18, kind = 'Tree', x = 2, y = 0}, "
+        "{u = 19, kind = '', x = 1, y = 1}}, cells = {}}");
+    imported.Expect(2, "cleanup map", to + "4 people removed");
+    Check(imported.sent.size() == 4 && imported.sent[1] == "2 admin_tools:notice 2 unknown objects removed");
+    const std::vector<ScriptValue> kept = imported.game.Run(
+        "local w, kinds = FakeWorld(), {} for i = 1, w.size do if w.slots[i] then kinds[#kinds + 1] = w.slots[i].kind end end "
+        "return table.concat(kinds, ' ')");
+    Check(kept.size() == 2 && kept[1].stringValue == "Bed SupplyTruck Tree");
+    imported.Expect(2, "cleanup people", to + "There is nobody in the prison");
+    imported.Expect(2, "cleanup unknown", to + "Every object in the prison is one the game knows");
+
     AdminTools huge("{size = 0, unique = 1, slots = {}, width = 2000, height = 300}");
     huge.Expect(2, "cleanup buildings", to + "This prison is too big to clear");
     Check(huge.reloads == 0);
@@ -918,6 +945,8 @@ PRISONMP_TEST(admin_tools_cleanup_prisoners_and_buildings) {
     AdminTools old("{size = 0, unique = 1, slots = {}, old = true}");
     old.Expect(2, "cleanup prisoners", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
     old.Expect(2, "cleanup buildings", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
+    old.Expect(2, "cleanup people", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
+    old.Expect(2, "cleanup unknown", to + "The cleanup failed: the player whose game runs the prison has to update PrisonMP");
 }
 
 // The bridge offers research and orders to the simulator's chunks only.
@@ -928,7 +957,7 @@ PRISONMP_TEST(game_bridge_offers_research_to_the_simulator_only) {
     const size_t client = source.find("else", simulator);
     const size_t end = source.find("end\nfor _, name in ipairs", client);
     Check(simulator != std::string::npos && client != std::string::npos && end != std::string::npos);
-    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "InstalledByBuild", "TakeInstalledByBuild", "ObjectList", "WorldSize", "RunClockTo", "ObjectsNear"}) {
+    for (const char* name : {"ResearchItem", "CompleteResearch", "SetLockdown", "CalmRiot", "StartRiot", "FinishBuilding", "CancelBuildingOrders", "InstalledByBuild", "TakeInstalledByBuild", "ObjectList", "ObjectsOf", "WorldSize", "RunClockTo", "ObjectsNear"}) {
         const std::string text = name;
         Check(source.find("{\"" + text + "\", &Lua" + text + "}") != std::string::npos);
         Check(source.substr(simulator, client - simulator).find(text + " = g.PrisonMP." + text) != std::string::npos);

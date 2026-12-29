@@ -52,7 +52,8 @@ PRISONMP_TEST(resource_api_registry_has_narrow_surface) {
         "prisonmp.setTimeOfDay",      "prisonmp.setLockdown", "prisonmp.calmRiot",
         "prisonmp.startRiot",         "prisonmp.finishBuilding", "prisonmp.removePrisoners",
         "prisonmp.removeObjects",     "prisonmp.clearGround",    "prisonmp.getWorldSize",
-        "prisonmp.reloadPlayers",     "prisonmp.cancelDeliveries"};
+        "prisonmp.reloadPlayers",     "prisonmp.cancelDeliveries", "prisonmp.removePeople",
+        "prisonmp.removeUnknownObjects"};
     const std::set<std::string> server = {
         "prisonmp.log",           "prisonmp.on",             "prisonmp.getConfig",    "prisonmp.emit",
         "prisonmp.setGameSpeed",  "prisonmp.triggerClient",  "prisonmp.trigger",      "prisonmp.setGlobalState",
@@ -69,7 +70,7 @@ PRISONMP_TEST(resource_api_registry_has_narrow_surface) {
         "prisonmp.completeAllResearch", "prisonmp.findObjectsAt", "prisonmp.setTimeOfDay", "prisonmp.setLockdown",
         "prisonmp.calmRiot", "prisonmp.startRiot", "prisonmp.finishBuilding", "prisonmp.removePrisoners",
         "prisonmp.removeObjects", "prisonmp.clearGround", "prisonmp.getWorldSize", "prisonmp.reloadPlayers",
-        "prisonmp.cancelDeliveries",
+        "prisonmp.cancelDeliveries", "prisonmp.removePeople", "prisonmp.removeUnknownObjects",
         "prisonmp.export", "prisonmp.callExport",
         "prisonmp.setKvp", "prisonmp.getKvp", "prisonmp.deleteKvp", "prisonmp.getKvpKeys",
         "prisonmp.getPlayerIdentifiers", "prisonmp.isAllowed", "prisonmp.kickPlayer", "prisonmp.banPlayer",
