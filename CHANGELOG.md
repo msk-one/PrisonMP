@@ -2,6 +2,9 @@
 
 ## 0.3.5
 
+Players:
+- On some big prisons the game wrote the same warning into its `debug.txt` about a thousand times a second. The game opens and closes that file for every line, which took about a quarter of each frame on the player whose game runs the prison. PrisonMP now lets three of a line through in each second and writes how many it left out.
+
 Server owners:
 - `world map NAME` on the console, and `/world map NAME` for admins in the game, brings in only the map of a prison from the worlds folder and starts it as a new prison. What was built comes over: terrain, walls, floors, rooms, objects, cables, pipes, planning, security zones and patrol points. Prisoners, staff, vehicles and loose items stay behind, and money, research, regime and intake are a new prison's. The save's cheats, unlimited funds and other options do not come along. `world load NAME` still takes the whole save. The server does the work itself, so it makes no difference which release the players have.
 

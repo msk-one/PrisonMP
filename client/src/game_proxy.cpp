@@ -57,6 +57,7 @@
 #include "prisonmp/log_time.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/script_json.h"
+#include "prisonmp/repeat_filter.h"
 #include "prisonmp/simulator_eval.h"
 #include "prisonmp/stock_save.h"
 #include "prisonmp/version.h"
@@ -640,6 +641,10 @@ using DebugLogFn = void(__cdecl*)(const char*, ...);
 using RpcStringConstructorFn = void*(__fastcall*)(void*, int, void*, std::function<void(int, std::string)>*);
 
 DebugLogFn g_debugLog = nullptr;
+// The game's debug print behind the hook below.
+DebugLogFn g_debugLogOriginal = nullptr;
+prisonmp::RepeatFilter g_debugLogRepeats;
+std::mutex g_debugLogRepeatsMutex;
 // PrisonMP's own network interface, built in place of the game's in a
 // PrisonMP session. Every message into the game goes through it.
 std::atomic<prisonmp::PrisonMPInterface*> g_interface = nullptr;
@@ -2085,6 +2090,47 @@ void CreateSwapBuffersHook() {
     Postf("event=overlay-swap-hook ok=%d status=%d", status == MH_OK ? 1 : 0, static_cast<int>(status));
 }
 
+// The game's debug print (0xF26B0) opens debug.txt, writes the line and
+// closes the file for every call, on the calling thread. A warning it
+// repeats for every object in every frame then takes a good part of the
+// frame (prisonmp/repeat_filter.h). The text is made here as the game makes
+// it, 0x2800 bytes at most, and goes on to the game's own print unless the
+// same line has just been written three times this second. What was left
+// out is counted in the log before the next one.
+void __cdecl DebugLogHook(const char* format, ...) {
+    if (format == nullptr || g_debugLogOriginal == nullptr) {
+        return;
+    }
+    char text[0x2800];
+    va_list args;
+    va_start(args, format);
+    const int length = vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    if (length < 0) {
+        text[0] = 0;
+    }
+    text[sizeof(text) - 1] = 0;
+    prisonmp::RepeatFilter::Verdict verdict;
+    {
+        std::lock_guard lock(g_debugLogRepeatsMutex);
+        verdict = g_debugLogRepeats.Offer(text, GetTickCount64());
+    }
+    if (verdict.firstLeftOut) {
+        std::string line(text);
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+            line.pop_back();
+        }
+        Postf("event=game-log-repeats text=%.200s", line.c_str());
+    }
+    if (!verdict.write) {
+        return;
+    }
+    if (verdict.leftOut != 0) {
+        g_debugLogOriginal("%s", prisonmp::RepeatNote(verdict.leftOut).c_str());
+    }
+    g_debugLogOriginal("%s", text);
+}
+
 template <typename T>
 bool CreateNamedHook(const char* name, void* hook, T* original) {
     const auto it = g_addresses.find(name);
@@ -2126,6 +2172,7 @@ bool InstallHooks() {
     }
     bool ok = true;
     ok &= CreateNamedHook("Join", &JoinHook, &g_join);
+    ok &= CreateNamedHook("DebugLog", &DebugLogHook, &g_debugLogOriginal);
     ok &= CreateNamedHook("Host", &HostHook, &g_host);
     ok &= CreateNamedHook("Leave", &LeaveHook, &g_leave);
     ok &= CreateNamedHook("QueuedSend", &QueuedSendHook, &g_queuedSend);
