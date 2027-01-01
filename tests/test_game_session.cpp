@@ -1793,6 +1793,18 @@ PRISONMP_TEST(game_proxy_own_prison_runs_and_a_late_server_does_not_take_the_gam
     Check(keptAt != std::string::npos && ownAt != std::string::npos && keptAt < ownAt);
     const size_t droppedAt = leave.find("!g_startupJoinDropped.exchange(true)");
     Check(droppedAt != std::string::npos && ownAt < droppedAt);
+    // The menu changing the prison behind it is nobody going on alone: the
+    // game goes on waiting for its server.
+    const size_t attractAt = leave.find("if (g_attractMapClose.load()) {");
+    const size_t elseAt = leave.find("} else {", attractAt);
+    Check(attractAt != std::string::npos && elseAt != std::string::npos && attractAt < elseAt && elseAt < ownAt);
+    Check(leave.find("event=menu-prison-changed") > attractAt && leave.find("event=menu-prison-changed") < elseAt);
+    const size_t closeAt = source.find("void __fastcall CloseMapHook(");
+    const std::string close = source.substr(closeAt, source.find("\n}\n", closeAt) - closeAt);
+    const size_t markAt = close.find("const bool outer = g_attractMapClose.exchange(ClosedByAttractScreen());");
+    Check(markAt != std::string::npos && markAt < close.find("g_closeMap(app, leaveNetwork);") &&
+          close.find("g_closeMap(app, leaveNetwork);") < close.find("g_attractMapClose = outer;"));
+    Check(source.find("RelativeCallTarget(attractCall) == module + kLoadMap &&") != std::string::npos);
     // Dropped only when the server has not answered at all: a join that waits for the mod scan goes on.
     Check(leave.find("!g_beginJoinSubmitted.load() &&") != std::string::npos &&
           leave.find("!g_enetAccepted.load() && !g_startupJoinDropped.exchange(true)") != std::string::npos);
