@@ -71,20 +71,36 @@ std::string DescribeWorldOptions(const Directory& root);
 // checkpoint_path= still names the checkpoint file itself, and then the
 // other files lie beside it under the old names.
 
+// Which of the two a server uses. The settings decide, never a file's name:
+// a checkpoint_path that happens to end in live.checkpoint is still Beside.
+enum class SaveLayout {
+    // The saves folder.
+    Folder,
+    // The files beside the checkpoint that checkpoint_path= names, as every
+    // server kept them up to 0.3.5.
+    Beside,
+};
+// Beside with checkpoint_path=, Folder without.
+SaveLayout SaveLayoutFor(const ServerConfig& config);
+
 // checkpoint_path, or saves/NAME/live.checkpoint; empty without world=.
 std::filesystem::path CheckpointPathFor(const ServerConfig& config);
 // The save before the newest one, for this checkpoint.
-std::filesystem::path PreviousCheckpointPath(const std::filesystem::path& checkpoint);
+std::filesystem::path PreviousCheckpointPath(const std::filesystem::path& checkpoint, SaveLayout layout);
 // A free name for the prison that a reset ("reset"), a load ("load NAME") or
 // a map import ("map NAME") is about to replace. The kept folder is made.
-std::filesystem::path KeptCheckpointPath(const std::filesystem::path& checkpoint, std::string_view what,
-                                         uint64_t unixSeconds);
+std::filesystem::path KeptCheckpointPath(const std::filesystem::path& checkpoint, SaveLayout layout,
+                                         std::string_view what, uint64_t unixSeconds);
 // resource_data, or where resources keep saved data for this world.
 std::filesystem::path ResourceDataPathFor(const ServerConfig& config);
 // Moves what a release up to 0.3.5 left beside the prisons of the worlds
 // folder to where it is kept now, for every prison there. Nothing is
 // overwritten and nothing is deleted: what cannot move stays and is named.
-// Returns lines for the log. Does nothing with checkpoint_path=.
+// A prison whose checkpoint cannot move keeps all its files where they are,
+// so the server that stays with that checkpoint finds them beside it.
+// Returns lines for the log. Does nothing with checkpoint_path=, and leaves
+// resource data where it is with resource_data=: the server goes on reading
+// the place that line names.
 std::vector<std::string> MoveOldSaves(const ServerConfig& config);
 // README.txt in the saves folder says what each file is. Written when it is
 // not there; nothing happens with checkpoint_path= or without world=.
@@ -94,7 +110,9 @@ void WriteSavesReadme(const ServerConfig& config);
 // live checkpoint could not be moved into it, the server stays with the
 // files beside the world for this run (config.checkpointPath is set to the
 // old name) and says so: a prison is never started over because a folder
-// could not be written. Lines for the log go to notes.
+// could not be written. Resource data that could not be moved is read where
+// it is for this run (config.resourceDataPath is set to the old folder).
+// Lines for the log go to notes.
 void PrepareSaves(ServerConfig& config, std::vector<std::string>& notes);
 
 // A world from a stock save block (the compressed FullSave a simulator
@@ -106,7 +124,8 @@ bool WorldFromStockBlock(const std::vector<uint8_t>& block, uint32_t contentMask
 // Checkpoint file: "PMPCKPT1", the content mask (u32 little endian), then the
 // stock block. Written through a temporary file; the file it replaces is
 // kept as PreviousCheckpointPath says.
-bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, std::string& error);
+bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, SaveLayout layout,
+                    std::string& error);
 bool LoadCheckpoint(const std::filesystem::path& path, ServerWorld& out, std::string& error);
 
 // The room's speed and who set it when, kept beside the checkpoint (speed.txt
@@ -118,8 +137,8 @@ struct RoomSpeed {
     uint64_t sinceUnixSeconds = 0;
     std::string by;
 };
-bool SaveRoomSpeed(const std::filesystem::path& checkpoint, const RoomSpeed& room);
-RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint);
+bool SaveRoomSpeed(const std::filesystem::path& checkpoint, SaveLayout layout, const RoomSpeed& room);
+RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint, SaveLayout layout);
 
 // Writes the world as a .prison file through a temporary file and a rename.
 bool SaveServerWorld(const ServerWorld& world, const std::filesystem::path& path, size_t& skippedData,

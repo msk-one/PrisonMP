@@ -537,6 +537,7 @@ Server::Server(ServerCommandLine command, std::vector<ResourcePackage> packages,
     }
     modIndex_ = IndexModFiles(command_.config.modRoot, mods_);
     checkpointPath_ = CheckpointPathFor(command_.config);
+    saveLayout_ = SaveLayoutFor(command_.config);
     if (world_.Loaded() && world_.source == "checkpoint") {
         std::error_code ec;
         const auto written = std::filesystem::last_write_time(checkpointPath_, ec);
@@ -547,7 +548,7 @@ Server::Server(ServerCommandLine command, std::vector<ResourcePackage> packages,
         }
     }
     if (world_.Loaded()) {
-        roomSpeed_ = LoadRoomSpeed(checkpointPath_);
+        roomSpeed_ = LoadRoomSpeed(checkpointPath_, saveLayout_);
     }
     // The log grows across starts; each start begins with this line, so the
     // run before a crash or restart is still there to read.
@@ -1937,7 +1938,7 @@ void Server::FinishCheckpoint() {
     world.path = checkpointPath_;
     KeepOwnMods(world, "checkpoint");
     world_ = std::move(world);
-    if (!SaveCheckpoint(world_, checkpointPath_, error)) {
+    if (!SaveCheckpoint(world_, checkpointPath_, saveLayout_, error)) {
         Logf("event=checkpoint-write-failed transfer=%llu path=%s error=%s",
              static_cast<unsigned long long>(transferId), checkpointPath_.string().c_str(), error.c_str());
     } else {
@@ -2033,7 +2034,7 @@ void Server::FinishCheckpointUpload(ClientState& client) {
         if (command_.config.checkpointSeconds != 0) {
             nextCheckpointMs_ = CurrentTimeMs() + command_.config.checkpointSeconds * 1000ull;
         }
-        if (!SaveCheckpoint(world_, checkpointPath_, error)) {
+        if (!SaveCheckpoint(world_, checkpointPath_, saveLayout_, error)) {
             Logf("event=checkpoint-write-failed trigger=simulator-close upload=%u path=%s error=%s", ack.uploadId,
                  checkpointPath_.string().c_str(), error.c_str());
         } else {
@@ -4277,7 +4278,7 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
         const std::string what = worldResetFile_.empty()
                                      ? std::string("reset")
                                      : (worldResetMapOnly_ ? "map " : "load ") + worldResetFile_.stem().string();
-        kept = KeptCheckpointPath(checkpointPath_, what,
+        kept = KeptCheckpointPath(checkpointPath_, saveLayout_, what,
                                   static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
                                                             std::chrono::system_clock::now().time_since_epoch())
                                                             .count()));
@@ -4291,6 +4292,9 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
     // The live checkpoint is out of the way, so the loader reads the file: the
     // server's own world, or the prison asked for. Checkpoints go on to the
     // same place, so a restart carries on with what was loaded.
+    // The loader is told the file to read. The layout is not taken from
+    // this copy of the settings, which would call any named file Beside:
+    // everything below saves with saveLayout_, the server's own.
     ServerConfig config = command_.config;
     config.checkpointPath = checkpointPath_.string();
     if (!worldResetFile_.empty()) {
@@ -4315,7 +4319,7 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
     // the prison of server.conf.
     if (!worldResetFile_.empty() && !checkpointPath_.empty()) {
         std::string saveError;
-        if (!SaveCheckpoint(fresh, checkpointPath_, saveError)) {
+        if (!SaveCheckpoint(fresh, checkpointPath_, saveLayout_, saveError)) {
             std::filesystem::remove(checkpointPath_, ec);
             if (live) {
                 std::filesystem::rename(kept, checkpointPath_, ec);
@@ -4419,7 +4423,7 @@ bool Server::MayChangeSpeed(const ClientState& client) const {
 void Server::StoreRoomSpeed(int32_t speed, const std::string& by) {
     if (speed != roomSpeed_.speed) {
         roomSpeed_ = {speed, static_cast<uint64_t>(std::time(nullptr)), by};
-        if (world_.Loaded() && !SaveRoomSpeed(checkpointPath_, roomSpeed_)) {
+        if (world_.Loaded() && !SaveRoomSpeed(checkpointPath_, saveLayout_, roomSpeed_)) {
             Logf("error=speed-not-saved path=%s", checkpointPath_.u8string().c_str());
         }
     }

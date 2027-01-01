@@ -361,11 +361,6 @@ std::filesystem::path SavesRootFor(const std::filesystem::path& world) {
     return (LowerAscii(folder.filename().string()) == "worlds" ? folder.parent_path() : folder) / "saves";
 }
 
-// A checkpoint of the saves folder, not one that checkpoint_path= named.
-bool InSavesFolder(const std::filesystem::path& checkpoint) {
-    return checkpoint.filename() == kLiveCheckpoint;
-}
-
 // "2027-01-01 18.34", UTC, for a file name.
 std::string DateStamp(uint64_t unixSeconds) {
     const std::time_t time = static_cast<std::time_t>(unixSeconds);
@@ -375,7 +370,9 @@ std::string DateStamp(uint64_t unixSeconds) {
 #else
     gmtime_r(&time, &parts);
 #endif
-    char text[32];
+    // Room for the widest numbers a date can hold: the Linux build refuses
+    // a buffer that five full-width integers would not fit.
+    char text[80];
     std::snprintf(text, sizeof(text), "%04d-%02d-%02d %02d.%02d", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday,
                   parts.tm_hour, parts.tm_min);
     return text;
@@ -407,8 +404,12 @@ std::filesystem::path CheckpointPathFor(const ServerConfig& config) {
     return SavesRootFor(world) / world.stem() / kLiveCheckpoint;
 }
 
-std::filesystem::path PreviousCheckpointPath(const std::filesystem::path& checkpoint) {
-    if (InSavesFolder(checkpoint)) {
+SaveLayout SaveLayoutFor(const ServerConfig& config) {
+    return config.checkpointPath.empty() ? SaveLayout::Folder : SaveLayout::Beside;
+}
+
+std::filesystem::path PreviousCheckpointPath(const std::filesystem::path& checkpoint, SaveLayout layout) {
+    if (layout == SaveLayout::Folder) {
         return checkpoint.parent_path() / "previous.checkpoint";
     }
     std::filesystem::path previous = checkpoint;
@@ -416,10 +417,10 @@ std::filesystem::path PreviousCheckpointPath(const std::filesystem::path& checkp
     return previous;
 }
 
-std::filesystem::path KeptCheckpointPath(const std::filesystem::path& checkpoint, std::string_view what,
-                                         uint64_t unixSeconds) {
+std::filesystem::path KeptCheckpointPath(const std::filesystem::path& checkpoint, SaveLayout layout,
+                                         std::string_view what, uint64_t unixSeconds) {
     std::error_code ec;
-    if (InSavesFolder(checkpoint)) {
+    if (layout == SaveLayout::Folder) {
         const std::filesystem::path folder = checkpoint.parent_path() / "kept";
         std::filesystem::create_directories(folder, ec);
         return FreeKeptName(folder, DateStamp(unixSeconds) + " before " + std::string(what));
@@ -441,7 +442,7 @@ std::filesystem::path ResourceDataPathFor(const ServerConfig& config) {
     if (config.worldPath.empty()) {
         return std::filesystem::path("resource-data");
     }
-    if (!config.checkpointPath.empty()) {
+    if (SaveLayoutFor(config) == SaveLayout::Beside) {
         return std::filesystem::path(config.worldPath + ".data");
     }
     return CheckpointPathFor(config).parent_path() / "resources.data";
@@ -461,6 +462,10 @@ std::vector<std::string> MoveOldSaves(const ServerConfig& config) {
         // A kept save: its name is picked when it moves, after the ones
         // before it have taken theirs.
         std::string keptName;
+        // The folder of the prison it belongs to.
+        std::filesystem::path prison;
+        // The checkpoint itself.
+        bool live = false;
     };
     std::vector<Found> found;
     std::error_code ec;
@@ -473,11 +478,17 @@ std::vector<std::string> MoveOldSaves(const ServerConfig& config) {
         const std::string prison = name.substr(0, at + 7);
         const std::string rest = name.substr(at + 7);
         // The folder of the server's own world is named as server.conf
-        // writes it; on Windows the old files may differ from it in case.
-        const std::filesystem::path target =
-            root / (LowerAscii(prison) == LowerAscii(world.filename().string())
-                        ? world.stem()
-                        : std::filesystem::path(prison).stem());
+        // writes it. On Windows the old files may differ from that in case
+        // and are still this world's. Where case tells two files apart,
+        // Case.prison is another prison than case.prison, with saves of
+        // its own: only a name that is the same file counts.
+        const std::string worldName = world.filename().string();
+        bool own = prison == worldName;
+        if (!own && LowerAscii(prison) == LowerAscii(worldName)) {
+            std::error_code same;
+            own = std::filesystem::equivalent(folder / prison, world, same) && !same;
+        }
+        const std::filesystem::path target = root / (own ? world.stem() : std::filesystem::path(prison).stem());
         std::filesystem::path to;
         std::string keptName;
         if (rest == ".checkpoint") {
@@ -487,6 +498,11 @@ std::vector<std::string> MoveOldSaves(const ServerConfig& config) {
         } else if (rest == ".checkpoint.speed") {
             to = target / "speed.txt";
         } else if (rest == ".data") {
+            // With resource_data= the server reads the place that line
+            // names. Moving this folder would leave it reading nothing.
+            if (!config.resourceDataPath.empty()) {
+                continue;
+            }
             to = target / "resources.data";
         } else if (rest.rfind(".checkpoint.before-reset", 0) == 0) {
             const std::string number = rest.substr(sizeof(".checkpoint.before-reset") - 1);
@@ -510,11 +526,22 @@ std::vector<std::string> MoveOldSaves(const ServerConfig& config) {
         } else {
             continue;
         }
-        found.push_back({it->path(), to, keptName});
+        found.push_back({it->path(), to, keptName, target, rest == ".checkpoint"});
     }
-    // In the order of their names, so "before-reset" comes before "-2".
-    std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.from < b.from; });
+    // The checkpoints go first, and what belongs to a prison follows only
+    // if its checkpoint did not have to stay. A server that stays with the
+    // checkpoint beside the world file then finds the speed, the save
+    // before and the resource data beside it too. The rest in the order of
+    // their names, so "before-reset" comes before "-2".
+    std::sort(found.begin(), found.end(),
+              [](const Found& a, const Found& b) { return a.live != b.live ? a.live : a.from < b.from; });
+    std::vector<std::filesystem::path> stayed;
     for (Found& file : found) {
+        if (!file.live && std::find(stayed.begin(), stayed.end(), file.prison) != stayed.end()) {
+            lines.push_back("event=saves-kept-in-place file=" + file.from.string() +
+                            " reason=the checkpoint of this prison stayed where it was");
+            continue;
+        }
         std::error_code move;
         if (!file.keptName.empty()) {
             std::filesystem::create_directories(file.to, move);
@@ -528,6 +555,9 @@ std::vector<std::string> MoveOldSaves(const ServerConfig& config) {
         std::filesystem::create_directories(file.to.parent_path(), move);
         move.clear();
         std::filesystem::rename(file.from, file.to, move);
+        if (move && file.live) {
+            stayed.push_back(file.prison);
+        }
         lines.push_back(move ? "event=saves-kept-in-place file=" + file.from.string() + " reason=" + move.message()
                              : "event=saves-moved from=" + file.from.string() + " to=" + file.to.string());
     }
@@ -581,6 +611,14 @@ void PrepareSaves(ServerConfig& config, std::vector<std::string>& notes) {
         config.checkpointPath = beside.string();
         return;
     }
+    // Resource data that could not move is read where it still is.
+    const std::filesystem::path oldData(config.worldPath + ".data");
+    if (config.resourceDataPath.empty() && std::filesystem::is_directory(oldData, ec) &&
+        !std::filesystem::exists(ResourceDataPathFor(config), ec)) {
+        notes.push_back("event=resource-data-not-moved folder=" + oldData.string() +
+                        " detail=the resources keep their data there for this run");
+        config.resourceDataPath = oldData.string();
+    }
     WriteSavesReadme(config);
 }
 
@@ -618,8 +656,8 @@ constexpr size_t kCheckpointHeaderBytes = sizeof(kCheckpointMagic) + 4;
 } // namespace
 
 namespace {
-std::filesystem::path RoomSpeedPath(std::filesystem::path checkpoint) {
-    if (InSavesFolder(checkpoint)) {
+std::filesystem::path RoomSpeedPath(std::filesystem::path checkpoint, SaveLayout layout) {
+    if (layout == SaveLayout::Folder) {
         return checkpoint.parent_path() / "speed.txt";
     }
     checkpoint += ".speed";
@@ -627,8 +665,8 @@ std::filesystem::path RoomSpeedPath(std::filesystem::path checkpoint) {
 }
 } // namespace
 
-bool SaveRoomSpeed(const std::filesystem::path& checkpoint, const RoomSpeed& room) {
-    const std::filesystem::path path = RoomSpeedPath(checkpoint);
+bool SaveRoomSpeed(const std::filesystem::path& checkpoint, SaveLayout layout, const RoomSpeed& room) {
+    const std::filesystem::path path = RoomSpeedPath(checkpoint, layout);
     std::filesystem::path temp = path;
     temp += ".tmp";
     std::error_code folder;
@@ -646,8 +684,8 @@ bool SaveRoomSpeed(const std::filesystem::path& checkpoint, const RoomSpeed& roo
     return !ec;
 }
 
-RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint) {
-    std::ifstream in(RoomSpeedPath(checkpoint), std::ios::binary);
+RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint, SaveLayout layout) {
+    std::ifstream in(RoomSpeedPath(checkpoint, layout), std::ios::binary);
     RoomSpeed room;
     if (!(in >> room.speed >> room.sinceUnixSeconds) || !IsRoomSpeed(room.speed)) {
         return {};
@@ -656,7 +694,8 @@ RoomSpeed LoadRoomSpeed(const std::filesystem::path& checkpoint) {
     return room;
 }
 
-bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, std::string& error) {
+bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, SaveLayout layout,
+                    std::string& error) {
     if (!world.Loaded()) {
         error = "no world loaded";
         return false;
@@ -683,7 +722,7 @@ bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path,
     }
     std::error_code ec;
     if (std::filesystem::exists(path, ec)) {
-        const std::filesystem::path previous = PreviousCheckpointPath(path);
+        const std::filesystem::path previous = PreviousCheckpointPath(path, layout);
         std::filesystem::copy_file(path, previous, std::filesystem::copy_options::overwrite_existing, ec);
         if (ec) {
             std::filesystem::remove(temp, ec);

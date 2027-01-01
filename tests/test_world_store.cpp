@@ -112,7 +112,7 @@ PRISONMP_TEST(world_store_loads_only_the_map_of_a_prison) {
     std::string error;
     Check(prisonmp::LoadServerWorld(config, whole, error) && whole.Loaded());
     const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
-    Check(prisonmp::SaveCheckpoint(whole, checkpoint, error));
+    Check(prisonmp::SaveCheckpoint(whole, checkpoint, prisonmp::SaveLayoutFor(config), error));
 
     prisonmp::ServerWorld map;
     prisonmp::MapImportReport report;
@@ -167,7 +167,9 @@ PRISONMP_TEST(config_checkpoint_seconds_and_path) {
     // The server's own folder beside the worlds folder, one folder a prison.
     const std::filesystem::path live = prisonmp::CheckpointPathFor(paths);
     Check(live == std::filesystem::path("saves") / "default" / "live.checkpoint");
-    Check(prisonmp::PreviousCheckpointPath(live) == std::filesystem::path("saves") / "default" / "previous.checkpoint");
+    Check(prisonmp::SaveLayoutFor(paths) == prisonmp::SaveLayout::Folder);
+    Check(prisonmp::PreviousCheckpointPath(live, prisonmp::SaveLayout::Folder) ==
+          std::filesystem::path("saves") / "default" / "previous.checkpoint");
     Check(prisonmp::ResourceDataPathFor(paths) == std::filesystem::path("saves") / "default" / "resources.data");
     paths.worldPath = "C:/srv/my prisons/Big Fort.prison";
     Check(prisonmp::CheckpointPathFor(paths) ==
@@ -181,10 +183,11 @@ PRISONMP_TEST(config_checkpoint_seconds_and_path) {
     paths.worldPath = "worlds/default.prison";
     paths.checkpointPath = "state/world.checkpoint";
     Check(prisonmp::CheckpointPathFor(paths) == std::filesystem::path("state/world.checkpoint"));
-    Check(prisonmp::PreviousCheckpointPath("state/world.checkpoint") ==
+    Check(prisonmp::SaveLayoutFor(paths) == prisonmp::SaveLayout::Beside);
+    Check(prisonmp::PreviousCheckpointPath("state/world.checkpoint", prisonmp::SaveLayout::Beside) ==
           std::filesystem::path("state/world.checkpoint.prev"));
     Check(prisonmp::ResourceDataPathFor(paths) == std::filesystem::path("worlds/default.prison.data"));
-    Check(prisonmp::KeptCheckpointPath("prisonmp-no-such-folder/world.checkpoint", "reset", 0) ==
+    Check(prisonmp::KeptCheckpointPath("prisonmp-no-such-folder/world.checkpoint", prisonmp::SaveLayout::Beside, "reset", 0) ==
           std::filesystem::path("prisonmp-no-such-folder/world.checkpoint.before-reset"));
     Check(prisonmp::ResourceDataPathFor(prisonmp::ServerConfig()) == std::filesystem::path("resource-data"));
 }
@@ -196,7 +199,7 @@ PRISONMP_TEST(world_store_moves_old_saves_into_the_saves_folder) {
     const std::filesystem::path base = std::filesystem::temp_directory_path() / "prisonmp_test_saves_move";
     std::error_code ec;
     std::filesystem::remove_all(base, ec);
-    std::filesystem::create_directories(base / "worlds" / "roleplay.prison.data");
+    std::filesystem::create_directories(base / "worlds" / "Roleplay.prison.data");
     const auto put = [&base](const char* name, const char* text) {
         std::ofstream(base / "worlds" / name, std::ios::binary) << text;
     };
@@ -204,13 +207,13 @@ PRISONMP_TEST(world_store_moves_old_saves_into_the_saves_folder) {
     put("default.prison", kTinySave);
     put("default.prison.checkpoint", "old default");
     put("default.prison.checkpoint.speed", "0 5 someone\n");
-    put("roleplay.prison.checkpoint.prev", "previous");
-    put("roleplay.prison.checkpoint.speed", "2 7 the console\n");
-    put("roleplay.prison.checkpoint.before-reset", "kept one");
-    put("roleplay.prison.checkpoint.before-reset-2", "kept two");
-    put("roleplay.prison.checkpoint.before-reset-x", "not ours");
+    put("Roleplay.prison.checkpoint.prev", "previous");
+    put("Roleplay.prison.checkpoint.speed", "2 7 the console\n");
+    put("Roleplay.prison.checkpoint.before-reset", "kept one");
+    put("Roleplay.prison.checkpoint.before-reset-2", "kept two");
+    put("Roleplay.prison.checkpoint.before-reset-x", "not ours");
     put("notes.txt", "stays");
-    std::ofstream(base / "worlds" / "roleplay.prison.data" / "kvp.txt", std::ios::binary) << "stored";
+    std::ofstream(base / "worlds" / "Roleplay.prison.data" / "kvp.txt", std::ios::binary) << "stored";
 
     prisonmp::ServerConfig config;
     config.worldPath = (base / "worlds" / "Roleplay.prison").string();
@@ -218,9 +221,9 @@ PRISONMP_TEST(world_store_moves_old_saves_into_the_saves_folder) {
     prisonmp::ServerWorld played;
     std::string error;
     prisonmp::ServerConfig beside = config;
-    beside.checkpointPath = (base / "worlds" / "roleplay.prison.checkpoint").string();
+    beside.checkpointPath = (base / "worlds" / "Roleplay.prison.checkpoint").string();
     Check(prisonmp::LoadServerWorld(config, played, error) && played.source == "file");
-    Check(prisonmp::SaveCheckpoint(played, beside.checkpointPath, error));
+    Check(prisonmp::SaveCheckpoint(played, beside.checkpointPath, prisonmp::SaveLayout::Beside, error));
 
     const std::vector<std::string> lines = prisonmp::MoveOldSaves(config);
     size_t moved = 0;
@@ -248,29 +251,30 @@ PRISONMP_TEST(world_store_moves_old_saves_into_the_saves_folder) {
     for (const auto& entry : std::filesystem::directory_iterator(base / "worlds")) {
         const std::string name = entry.path().filename().string();
         Check(name == "Roleplay.prison" || name == "default.prison" || name == "notes.txt" ||
-              name == "roleplay.prison.checkpoint.before-reset-x");
+              name == "Roleplay.prison.checkpoint.before-reset-x");
         ++left;
     }
     Check(left == 4);
     // The server starts from the moved checkpoint, speed and all.
     prisonmp::ServerWorld started;
     Check(prisonmp::LoadServerWorld(config, started, error) && started.source == "checkpoint");
-    Check(prisonmp::LoadRoomSpeed(prisonmp::CheckpointPathFor(config)).speed == 2);
-    Check(prisonmp::LoadRoomSpeed(prisonmp::CheckpointPathFor(config)).by == "the console");
+    Check(prisonmp::LoadRoomSpeed(prisonmp::CheckpointPathFor(config), prisonmp::SaveLayout::Folder).speed == 2);
+    Check(prisonmp::LoadRoomSpeed(prisonmp::CheckpointPathFor(config), prisonmp::SaveLayout::Folder).by == "the console");
     // A second start finds nothing to move, and never writes over a save.
-    put("roleplay.prison.checkpoint", "a stray older copy");
+    put("Roleplay.prison.checkpoint", "a stray older copy");
     const std::vector<std::string> again = prisonmp::MoveOldSaves(config);
     Check(again.size() == 1 && again[0].rfind("event=saves-kept-in-place file=", 0) == 0);
-    Check(std::filesystem::exists(base / "worlds" / "roleplay.prison.checkpoint"));
+    Check(std::filesystem::exists(base / "worlds" / "Roleplay.prison.checkpoint"));
     Check(prisonmp::LoadServerWorld(config, started, error) && started.source == "checkpoint");
 
     // A kept save gets the date, the time and what it was kept for.
-    const std::filesystem::path first = prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), "reset", 1798828440);
+    const std::filesystem::path first =
+        prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), prisonmp::SaveLayout::Folder, "reset", 1798828440);
     Check(first == mine / "kept" / "2027-01-01 18.34 before reset.checkpoint");
     std::ofstream(first, std::ios::binary) << "x";
-    Check(prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), "reset", 1798828440) ==
+    Check(prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), prisonmp::SaveLayout::Folder, "reset", 1798828440) ==
           mine / "kept" / "2027-01-01 18.34 before reset (2).checkpoint");
-    Check(prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), "map Old Fort", 1798828440) ==
+    Check(prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), prisonmp::SaveLayout::Folder, "map Old Fort", 1798828440) ==
           mine / "kept" / "2027-01-01 18.34 before map Old Fort.checkpoint");
 
     // The note in the folder, written once and left alone after that.
@@ -301,7 +305,7 @@ PRISONMP_TEST(world_store_keeps_the_old_place_when_the_saves_folder_cannot_be_us
     Check(prisonmp::LoadServerWorld(config, file, error) && file.source == "file");
     std::filesystem::path beside = base / "worlds" / "home.prison";
     beside += ".checkpoint";
-    Check(prisonmp::SaveCheckpoint(file, beside, error));
+    Check(prisonmp::SaveCheckpoint(file, beside, prisonmp::SaveLayout::Beside, error));
 
     std::vector<std::string> notes;
     prisonmp::PrepareSaves(config, notes);
@@ -327,6 +331,223 @@ PRISONMP_TEST(world_store_keeps_the_old_place_when_the_saves_folder_cannot_be_us
     std::filesystem::remove_all(base, ec);
 }
 
+// The settings say which layout a server uses, never the name of a file. A
+// host who named his checkpoint live.checkpoint before the saves folder was
+// there keeps the files beside it: his paused prison stays paused and the
+// save before the newest one stays where it was.
+PRISONMP_TEST(world_store_checkpoint_path_named_live_checkpoint_keeps_the_old_names) {
+    const std::filesystem::path base = std::filesystem::temp_directory_path() / "prisonmp_test_saves_named_live";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    std::filesystem::create_directories(base / "worlds");
+    std::filesystem::create_directories(base / "state");
+    std::ofstream(base / "worlds" / "home.prison", std::ios::binary) << kTinySave;
+    const std::filesystem::path named = base / "state" / "live.checkpoint";
+    // What 0.3.5 left there: a paused room.
+    std::ofstream(base / "state" / "live.checkpoint.speed", std::ios::binary) << "0 5 the console\n";
+
+    prisonmp::ServerConfig config;
+    config.worldPath = (base / "worlds" / "home.prison").string();
+    config.checkpointPath = named.string();
+    std::vector<std::string> notes;
+    prisonmp::PrepareSaves(config, notes);
+    Check(notes.empty() && config.checkpointPath == named.string());
+    const prisonmp::SaveLayout layout = prisonmp::SaveLayoutFor(config);
+    Check(layout == prisonmp::SaveLayout::Beside && prisonmp::CheckpointPathFor(config) == named);
+    const prisonmp::RoomSpeed room = prisonmp::LoadRoomSpeed(named, layout);
+    Check(room.speed == 0 && room.by == "the console");
+    Check(prisonmp::SaveRoomSpeed(named, layout, {2, 7, "someone"}));
+    Check(prisonmp::LoadRoomSpeed(named, layout).speed == 2 && !std::filesystem::exists(base / "state" / "speed.txt"));
+
+    prisonmp::ServerWorld world;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, world, error) && world.source == "file");
+    Check(prisonmp::SaveCheckpoint(world, named, layout, error));
+    Check(prisonmp::SaveCheckpoint(world, named, layout, error));
+    Check(std::filesystem::is_regular_file(base / "state" / "live.checkpoint.prev") &&
+          !std::filesystem::exists(base / "state" / "previous.checkpoint"));
+    Check(prisonmp::PreviousCheckpointPath(named, layout) == base / "state" / "live.checkpoint.prev");
+    Check(prisonmp::KeptCheckpointPath(named, layout, "reset", 1798828440) ==
+          base / "state" / "live.checkpoint.before-reset");
+    Check(!std::filesystem::exists(base / "state" / "kept") && !std::filesystem::exists(base / "saves"));
+    Check(prisonmp::ResourceDataPathFor(config) == std::filesystem::path(config.worldPath + ".data"));
+    // The same file name inside the saves folder is the new layout.
+    prisonmp::ServerConfig folder;
+    folder.worldPath = config.worldPath;
+    Check(prisonmp::SaveLayoutFor(folder) == prisonmp::SaveLayout::Folder &&
+          prisonmp::CheckpointPathFor(folder).filename() == named.filename());
+    std::filesystem::remove_all(base, ec);
+}
+
+// resource_data= names where the resources keep their data, and the server
+// reads that place. The move into the saves folder leaves it alone, also
+// when the line names the very folder older releases used by themselves.
+PRISONMP_TEST(world_store_leaves_resource_data_where_resource_data_names_it) {
+    const std::filesystem::path base = std::filesystem::temp_directory_path() / "prisonmp_test_saves_named_data";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    const std::filesystem::path data = base / "worlds" / "home.prison.data";
+    std::filesystem::create_directories(data);
+    std::filesystem::create_directories(base / "worlds" / "other.prison.data");
+    std::ofstream(base / "worlds" / "home.prison", std::ios::binary) << kTinySave;
+    std::ofstream(base / "worlds" / "other.prison", std::ios::binary) << kTinySave;
+    std::ofstream(base / "worlds" / "home.prison.checkpoint.speed", std::ios::binary) << "0 5 the console\n";
+    std::ofstream(data / "kvp.txt", std::ios::binary) << "stored";
+    std::ofstream(base / "worlds" / "other.prison.data" / "kvp.txt", std::ios::binary) << "other";
+
+    prisonmp::ServerConfig config;
+    config.worldPath = (base / "worlds" / "home.prison").string();
+    config.resourceDataPath = data.string();
+    std::vector<std::string> notes;
+    prisonmp::PrepareSaves(config, notes);
+    // The saves moved, the data did not, and no line says it moved.
+    Check(config.checkpointPath.empty() && prisonmp::SaveLayoutFor(config) == prisonmp::SaveLayout::Folder);
+    Check(std::filesystem::is_regular_file(base / "saves" / "home" / "speed.txt"));
+    Check(prisonmp::ResourceDataPathFor(config) == data);
+    Check(std::filesystem::is_regular_file(data / "kvp.txt") &&
+          std::filesystem::is_regular_file(base / "worlds" / "other.prison.data" / "kvp.txt"));
+    Check(!std::filesystem::exists(base / "saves" / "home" / "resources.data") &&
+          !std::filesystem::exists(base / "saves" / "other" / "resources.data"));
+    for (const std::string& note : notes) {
+        Check(note.find(".data") == std::string::npos);
+    }
+    std::ifstream in(prisonmp::ResourceDataPathFor(config) / "kvp.txt", std::ios::binary);
+    std::string stored;
+    Check(static_cast<bool>(in >> stored) && stored == "stored");
+    in.close();
+    // Without the line the folder goes along, as the server then reads it there.
+    prisonmp::ServerConfig plain;
+    plain.worldPath = config.worldPath;
+    notes.clear();
+    prisonmp::PrepareSaves(plain, notes);
+    Check(prisonmp::ResourceDataPathFor(plain) == base / "saves" / "home" / "resources.data");
+    Check(std::filesystem::is_regular_file(base / "saves" / "home" / "resources.data" / "kvp.txt") &&
+          !std::filesystem::exists(data));
+    std::filesystem::remove_all(base, ec);
+}
+
+#ifdef _WIN32
+// A file that something else holds open cannot be moved on Windows. A prison
+// whose checkpoint is held keeps everything beside the world file, and the
+// server that stays with it finds the speed and the resource data there.
+// Resource data that is held by itself is read where it is.
+PRISONMP_TEST(world_store_keeps_a_prison_together_when_its_checkpoint_cannot_move) {
+    const std::filesystem::path base = std::filesystem::temp_directory_path() / "prisonmp_test_saves_held";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    const std::filesystem::path worlds = base / "worlds";
+    std::filesystem::create_directories(worlds / "home.prison.data");
+    std::ofstream(worlds / "home.prison", std::ios::binary) << kTinySave;
+    std::ofstream(worlds / "home.prison.checkpoint.speed", std::ios::binary) << "0 5 the console\n";
+    std::ofstream(worlds / "home.prison.checkpoint.prev", std::ios::binary) << "previous";
+    std::ofstream(worlds / "home.prison.data" / "kvp.txt", std::ios::binary) << "stored";
+    prisonmp::ServerConfig config;
+    config.worldPath = (worlds / "home.prison").string();
+    prisonmp::ServerWorld file;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, file, error) && file.source == "file");
+    std::filesystem::path beside = worlds / "home.prison";
+    beside += ".checkpoint";
+    Check(prisonmp::SaveCheckpoint(file, beside, prisonmp::SaveLayout::Beside, error));
+
+    std::vector<std::string> notes;
+    {
+        std::ifstream held(beside, std::ios::binary);
+        Check(held.is_open());
+        prisonmp::PrepareSaves(config, notes);
+    }
+    Check(config.checkpointPath == beside.string() && config.resourceDataPath.empty());
+    Check(prisonmp::SaveLayoutFor(config) == prisonmp::SaveLayout::Beside);
+    Check(prisonmp::LoadRoomSpeed(beside, prisonmp::SaveLayoutFor(config)).speed == 0);
+    Check(std::filesystem::exists(prisonmp::PreviousCheckpointPath(beside, prisonmp::SaveLayoutFor(config))));
+    Check(prisonmp::ResourceDataPathFor(config) == worlds / "home.prison.data" &&
+          std::filesystem::is_regular_file(worlds / "home.prison.data" / "kvp.txt"));
+    size_t keptInPlace = 0;
+    for (const std::string& note : notes) {
+        Check(note.rfind("event=saves-moved ", 0) != 0);
+        keptInPlace += note.rfind("event=saves-kept-in-place ", 0) == 0 ? 1 : 0;
+    }
+    Check(keptInPlace == 4);
+
+    // The checkpoint is free, the resource data is held: the saves move and
+    // the resources go on reading the old folder for this run.
+    prisonmp::ServerConfig next;
+    next.worldPath = config.worldPath;
+    notes.clear();
+    {
+        std::ifstream held(worlds / "home.prison.data" / "kvp.txt", std::ios::binary);
+        Check(held.is_open());
+        prisonmp::PrepareSaves(next, notes);
+    }
+    Check(next.checkpointPath.empty() && std::filesystem::is_regular_file(base / "saves" / "home" / "live.checkpoint"));
+    Check(prisonmp::LoadRoomSpeed(prisonmp::CheckpointPathFor(next), prisonmp::SaveLayoutFor(next)).speed == 0);
+    Check(next.resourceDataPath == (worlds / "home.prison").string() + ".data");
+    Check(prisonmp::ResourceDataPathFor(next) == worlds / "home.prison.data");
+    bool said = false;
+    for (const std::string& note : notes) {
+        said = said || note.rfind("event=resource-data-not-moved ", 0) == 0;
+    }
+    Check(said);
+
+    // Nothing holds anything: the last of it moves.
+    prisonmp::ServerConfig last;
+    last.worldPath = config.worldPath;
+    notes.clear();
+    prisonmp::PrepareSaves(last, notes);
+    Check(last.resourceDataPath.empty() &&
+          std::filesystem::is_regular_file(base / "saves" / "home" / "resources.data" / "kvp.txt") &&
+          !std::filesystem::exists(worlds / "home.prison.data"));
+    std::filesystem::remove_all(base, ec);
+}
+#endif
+
+// Old saves whose name differs from the world's in case. Where the file
+// system takes Case.prison and case.prison for one file (Windows), they are
+// the world's own and go into its folder. Where it tells them apart, they
+// belong to another prison and never become this one's checkpoint.
+PRISONMP_TEST(world_store_moves_saves_of_a_name_in_another_case_only_for_the_same_file) {
+    const std::filesystem::path base = std::filesystem::temp_directory_path() / "prisonmp_test_saves_case";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    const std::filesystem::path worlds = base / "worlds";
+    std::filesystem::create_directories(worlds);
+    std::ofstream(worlds / "case.prison", std::ios::binary) << kTinySave;
+    const bool oneFile = std::filesystem::exists(worlds / "Case.prison");
+    if (!oneFile) {
+        std::ofstream(worlds / "Case.prison", std::ios::binary) << kTinySave;
+    }
+    std::ofstream(worlds / "Case.prison.checkpoint", std::ios::binary) << "the other name";
+    std::ofstream(worlds / "Case.prison.checkpoint.speed", std::ios::binary) << "0 5 someone\n";
+    if (!oneFile) {
+        std::ofstream(worlds / "case.prison.checkpoint", std::ios::binary) << "the world's own";
+        std::ofstream(worlds / "case.prison.checkpoint.speed", std::ios::binary) << "2 7 the console\n";
+    }
+    prisonmp::ServerConfig config;
+    config.worldPath = (worlds / "case.prison").string();
+    std::vector<std::string> notes;
+    prisonmp::PrepareSaves(config, notes);
+    Check(config.checkpointPath.empty());
+    const auto text = [](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    const std::filesystem::path live = prisonmp::CheckpointPathFor(config);
+    Check(live == base / "saves" / "case" / "live.checkpoint");
+    if (oneFile) {
+        Check(text(live) == "the other name");
+        Check(prisonmp::LoadRoomSpeed(live, prisonmp::SaveLayout::Folder).speed == 0);
+    } else {
+        Check(text(live) == "the world's own");
+        Check(prisonmp::LoadRoomSpeed(live, prisonmp::SaveLayout::Folder).speed == 2);
+        Check(text(base / "saves" / "Case" / "live.checkpoint") == "the other name");
+        Check(text(base / "saves" / "Case" / "speed.txt") == "0 5 someone\n");
+    }
+    for (const std::string& note : notes) {
+        Check(note.rfind("event=saves-moved ", 0) == 0);
+    }
+    std::filesystem::remove_all(base, ec);
+}
+
 PRISONMP_TEST(console_parses_checkpoint) {
     prisonmp::OperatorCommand command;
     std::string error;
@@ -342,15 +563,15 @@ PRISONMP_TEST(world_store_keeps_the_room_speed_beside_the_checkpoint) {
     std::filesystem::path file = checkpoint;
     file += ".speed";
     std::filesystem::remove(file);
-    Check(prisonmp::LoadRoomSpeed(checkpoint).speed == 1);
-    Check(prisonmp::SaveRoomSpeed(checkpoint, {0, 1798217000, "the console"}));
-    const prisonmp::RoomSpeed paused = prisonmp::LoadRoomSpeed(checkpoint);
+    Check(prisonmp::LoadRoomSpeed(checkpoint, prisonmp::SaveLayout::Beside).speed == 1);
+    Check(prisonmp::SaveRoomSpeed(checkpoint, prisonmp::SaveLayout::Beside, {0, 1798217000, "the console"}));
+    const prisonmp::RoomSpeed paused = prisonmp::LoadRoomSpeed(checkpoint, prisonmp::SaveLayout::Beside);
     Check(paused.speed == 0 && paused.sinceUnixSeconds == 1798217000 && paused.by == "the console");
-    Check(prisonmp::SaveRoomSpeed(checkpoint, {2, 1798217001, ""}));
-    Check(prisonmp::LoadRoomSpeed(checkpoint).speed == 2 && prisonmp::LoadRoomSpeed(checkpoint).by.empty());
+    Check(prisonmp::SaveRoomSpeed(checkpoint, prisonmp::SaveLayout::Beside, {2, 1798217001, ""}));
+    Check(prisonmp::LoadRoomSpeed(checkpoint, prisonmp::SaveLayout::Beside).speed == 2 && prisonmp::LoadRoomSpeed(checkpoint, prisonmp::SaveLayout::Beside).by.empty());
     for (const char* bad : {"", "9 1 x", "-1 1 x", "fast", "0"}) {
         std::ofstream(file, std::ios::binary | std::ios::trunc) << bad;
-        Check(prisonmp::LoadRoomSpeed(checkpoint).speed == 1);
+        Check(prisonmp::LoadRoomSpeed(checkpoint, prisonmp::SaveLayout::Beside).speed == 1);
     }
     std::filesystem::remove(file);
 }
@@ -360,7 +581,7 @@ PRISONMP_TEST(world_store_checkpoint_round_trip_and_boot_preference) {
     prisonmp::ServerConfig config;
     config.worldPath = path.string();
     const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
-    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint);
+    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint, prisonmp::SaveLayoutFor(config));
     std::filesystem::remove(checkpoint);
     std::filesystem::remove(previous);
     prisonmp::ServerWorld file;
@@ -373,9 +594,9 @@ PRISONMP_TEST(world_store_checkpoint_round_trip_and_boot_preference) {
     Check(streamed.source == "checkpoint" && streamed.contentMask == 0x0102);
     Check(streamed.snapshot.sha256 == file.snapshot.sha256 && streamed.snapshot.chunks.size() == 1);
     Check(streamed.stats.directories == file.stats.directories);
-    Check(prisonmp::SaveCheckpoint(streamed, checkpoint, error));
+    Check(prisonmp::SaveCheckpoint(streamed, checkpoint, prisonmp::SaveLayoutFor(config), error));
     Check(!std::filesystem::exists(previous));
-    Check(prisonmp::SaveCheckpoint(streamed, checkpoint, error) && std::filesystem::exists(previous));
+    Check(prisonmp::SaveCheckpoint(streamed, checkpoint, prisonmp::SaveLayoutFor(config), error) && std::filesystem::exists(previous));
 
     prisonmp::ServerWorld booted;
     Check(prisonmp::LoadServerWorld(config, booted, error));
@@ -632,7 +853,7 @@ PRISONMP_TEST(world_store_brings_a_failed_checkpoint_back) {
     config.worldPath = path.string();
     config.failureConditions = true;
     const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
-    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint);
+    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint, prisonmp::SaveLayoutFor(config));
     std::filesystem::remove(checkpoint);
     std::filesystem::remove(previous);
     prisonmp::ServerWorld failed;
@@ -640,7 +861,7 @@ PRISONMP_TEST(world_store_brings_a_failed_checkpoint_back) {
     Check(prisonmp::LoadServerWorld(config, failed, error));
     prisonmp::ServerWorld streamed;
     Check(prisonmp::WorldFromStockBlock(failed.snapshot.block, 0x0102, streamed, error));
-    Check(prisonmp::SaveCheckpoint(streamed, checkpoint, error));
+    Check(prisonmp::SaveCheckpoint(streamed, checkpoint, prisonmp::SaveLayoutFor(config), error));
 
     prisonmp::ServerWorld kept;
     Check(prisonmp::LoadServerWorld(config, kept, error) && kept.source == "checkpoint");
@@ -659,7 +880,7 @@ PRISONMP_TEST(world_store_brings_a_failed_checkpoint_back) {
     // Once off, the checkpoint the simulator saves back is served as is.
     prisonmp::ServerWorld again;
     Check(prisonmp::WorldFromStockBlock(booted.snapshot.block, 0x0102, again, error));
-    Check(prisonmp::SaveCheckpoint(again, checkpoint, error));
+    Check(prisonmp::SaveCheckpoint(again, checkpoint, prisonmp::SaveLayoutFor(config), error));
     prisonmp::ServerWorld rebooted;
     Check(prisonmp::LoadServerWorld(config, rebooted, error));
     Check(rebooted.clearedFailure == -1 && rebooted.snapshot.sha256 == booted.snapshot.sha256);
@@ -688,7 +909,7 @@ PRISONMP_TEST(world_store_sets_only_the_world_options_server_conf_names) {
     prisonmp::ServerConfig config;
     config.worldPath = path.string();
     const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
-    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint);
+    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint, prisonmp::SaveLayoutFor(config));
     std::filesystem::remove(checkpoint);
     std::filesystem::remove(previous);
     prisonmp::ServerWorld world;
@@ -718,7 +939,7 @@ PRISONMP_TEST(world_store_sets_only_the_world_options_server_conf_names) {
     // They hold for a checkpoint too, which then loads unchanged.
     prisonmp::ServerWorld live;
     Check(prisonmp::WorldFromStockBlock(world.snapshot.block, 0, live, error));
-    Check(prisonmp::SaveCheckpoint(live, checkpoint, error));
+    Check(prisonmp::SaveCheckpoint(live, checkpoint, prisonmp::SaveLayoutFor(config), error));
     prisonmp::ServerWorld again;
     Check(prisonmp::LoadServerWorld(config, again, error));
     Check(again.source == "checkpoint" && again.snapshot.sha256 == world.snapshot.sha256);
