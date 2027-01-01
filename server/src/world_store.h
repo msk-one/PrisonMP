@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prisonmp/config.h"
+#include "prisonmp/map_import.h"
 #include "prisonmp/protocol.h"
 #include "prisonmp/world_directory.h"
 
@@ -37,7 +38,11 @@ struct ServerWorld {
 // it exists and reads back, is the world; otherwise the world file, which
 // fails when missing, not a Prison Architect save (no Cells or Objects), or
 // too large.
-bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& error);
+// With mapOnly the world is the map of the world file in a new prison
+// (prisonmp/map_import.h), whatever checkpoint there is, and mapOnly says
+// what stayed behind.
+bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& error,
+                     MapImportReport* mapOnly = nullptr);
 
 // A save names the mods it was made with (its Mods section), and a game that
 // has those mods switches to them when it loads the save, which takes it out

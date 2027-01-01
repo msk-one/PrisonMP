@@ -61,18 +61,24 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
         out.kind = OperatorCommandKind::WorldList;
         return true;
     }
-    if (text.rfind("world load", 0) == 0) {
-        const std::string_view name = text.size() > 11 && text[10] == ' ' ? text.substr(11) : std::string_view();
+    if (text.rfind("world load", 0) == 0 || text.rfind("world map", 0) == 0) {
+        // "world load NAME" changes to the prison NAME as it was saved, "world
+        // map NAME" to what was built in it, as a new prison.
+        const bool map = text.rfind("world map", 0) == 0;
+        const size_t verb = map ? 9 : 10;
+        const std::string_view name =
+            text.size() > verb + 1 && text[verb] == ' ' ? text.substr(verb + 1) : std::string_view();
         const bool plain = std::all_of(name.begin(), name.end(), [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' ||
                    c == '_' || c == '-';
         });
         if (name.empty() || name.size() > 64 || !plain || name.front() == '.' || name.front() == ' ' ||
             name.find("..") != std::string_view::npos) {
-            error = "world load needs the name of a prison in the worlds folder: 1-64 letters, digits, spaces, dots, _ or -";
+            error = std::string(map ? "world map" : "world load") +
+                    " needs the name of a prison in the worlds folder: 1-64 letters, digits, spaces, dots, _ or -";
             return false;
         }
-        out.kind = OperatorCommandKind::WorldLoad;
+        out.kind = map ? OperatorCommandKind::WorldMap : OperatorCommandKind::WorldLoad;
         out.text = std::string(name);
         return true;
     }
@@ -196,7 +202,7 @@ bool ParseOperatorCommand(std::string_view line, OperatorCommand& out, std::stri
     } else if (verb == "restart") {
         kind = OperatorCommandKind::Restart;
     } else {
-        error = "unknown command (expected status, players, world, world save PATH, world reset, world list, world load NAME, checkpoint, say TEXT, start NAME, "
+        error = "unknown command (expected status, players, world, world save PATH, world reset, world list, world load NAME, world map NAME, checkpoint, say TEXT, start NAME, "
                 "stop NAME, restart NAME, restart, kick ACTOR, ban ACTOR or IDENTIFIER, unban IDENTIFIER, bans, op PLAYER, deop PLAYER, aces, "
                 "add_ace, add_principal, speed N or quit)";
         return false;

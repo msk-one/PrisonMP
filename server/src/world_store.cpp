@@ -191,7 +191,7 @@ bool ApplyWorldSettings(const ServerConfig& config, ServerWorld& world, std::str
 }
 } // namespace
 
-bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& error) {
+bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& error, MapImportReport* mapOnly) {
     out = ServerWorld();
     out.contentMask = config.contentMask;
     if (config.worldPath.empty()) {
@@ -200,7 +200,7 @@ bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& 
     std::string checkpointNote;
     const std::filesystem::path checkpoint = CheckpointPathFor(config);
     std::error_code exists;
-    if (std::filesystem::exists(checkpoint, exists)) {
+    if (mapOnly == nullptr && std::filesystem::exists(checkpoint, exists)) {
         ServerWorld restored;
         std::string checkpointError;
         if (LoadCheckpoint(checkpoint, restored, checkpointError) &&
@@ -238,6 +238,15 @@ bool LoadServerWorld(const ServerConfig& config, ServerWorld& out, std::string& 
     if (world.root.FindSubdir("Cells") == nullptr || world.root.FindSubdir("Objects") == nullptr) {
         error = "world " + path.string() + " is not a Prison Architect save (no Cells or Objects)";
         return false;
+    }
+    if (mapOnly != nullptr) {
+        Directory made;
+        made.name = world.root.name;
+        if (!MakeMapOnlyWorld(world.root, made, *mapOnly, error)) {
+            error = "cannot take the map of " + path.string() + ": " + error;
+            return false;
+        }
+        world.root = std::move(made);
     }
     ApplyWorldSettings(config, world, error);
     world.stats = CountDirectory(world.root);

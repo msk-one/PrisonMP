@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # The one place the version lives: logs, the launcher and the admin panel show
 # it, and a release tag has to be "v" plus this version.
-project(PrisonMP VERSION 0.3.4 LANGUAGES C CXX)
+project(PrisonMP VERSION 0.3.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -85,6 +85,8 @@ add_library(prisonmp_shared STATIC
     shared/src/resource_manifest.cpp
     shared/src/fuzz_corpus.cpp
     shared/src/world_directory.cpp
+    shared/src/map_import.cpp
+    shared/src/repeat_filter.cpp
     shared/src/mod_sync.cpp
     shared/src/workshop.cpp
     shared/src/simulator_eval.cpp
@@ -225,6 +227,8 @@ if(BUILD_TESTING)
         tests/test_stock_save.cpp
         tests/test_world_directory.cpp
         tests/test_world_store.cpp
+        tests/test_map_import.cpp
+        tests/test_repeat_filter.cpp
         tests/test_snapshot_coordinator.cpp
         tests/test_resource_manifest.cpp
         tests/test_lua_runtime.cpp

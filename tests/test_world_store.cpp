@@ -63,6 +63,15 @@ PRISONMP_TEST(console_parses_world_commands) {
         Check(!prisonmp::ParseOperatorCommand(bad, command, error));
     }
     Check(!prisonmp::ParseOperatorCommand("world load " + std::string(65, 'a'), command, error));
+    // "world map" takes the same names and is another command.
+    Check(prisonmp::ParseOperatorCommand("world map Snowy Fort 2.prison", command, error) &&
+          command.kind == prisonmp::OperatorCommandKind::WorldMap && command.text == "Snowy Fort 2.prison");
+    for (const char* bad : {"world map", "world map ", "world map ../secret", "world map a/b", "world maps a",
+                            "world mapa", "world map .hidden"}) {
+        Check(!prisonmp::ParseOperatorCommand(bad, command, error));
+    }
+    Check(!prisonmp::ParseOperatorCommand("world map ", command, error) &&
+          error.find("world map needs the name of a prison") == 0);
     Check(!prisonmp::ParseOperatorCommand("world save", command, error));
     Check(!prisonmp::ParseOperatorCommand("world save ", command, error));
     Check(!prisonmp::ParseOperatorCommand("world saved x", command, error));
@@ -91,6 +100,37 @@ PRISONMP_TEST(world_store_loads_and_saves_a_prison) {
     Check(reloaded.snapshot.sha256 == world.snapshot.sha256);
     std::filesystem::remove(path);
     std::filesystem::remove(saved);
+}
+
+// "world map": the file's map in a new prison, also when a checkpoint of the
+// played prison lies next to it.
+PRISONMP_TEST(world_store_loads_only_the_map_of_a_prison) {
+    const std::filesystem::path path = TempWorld("prisonmp_test_map_world.prison", kTinySave);
+    prisonmp::ServerConfig config;
+    config.worldPath = path.string();
+    prisonmp::ServerWorld whole;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, whole, error) && whole.Loaded());
+    const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
+    Check(prisonmp::SaveCheckpoint(whole, checkpoint, error));
+
+    prisonmp::ServerWorld map;
+    prisonmp::MapImportReport report;
+    Check(prisonmp::LoadServerWorld(config, map, error, &report));
+    Check(map.Loaded() && map.source == "file" && map.snapshot.sha256 != whole.snapshot.sha256);
+    Check(report.people == 1 && report.objectsKept == 0);
+    Check(map.root.FindSubdir("Objects") != nullptr && map.root.FindSubdir("Objects")->subdirs.empty());
+    Check(map.root.FindSubdir("Cells") != nullptr && map.root.FindSubdir("Cells")->subdirs.size() == 1);
+    Check(map.root.FindSubdir("Finance") != nullptr && map.root.FindSubdir("Research") != nullptr);
+    Check(map.stats.directories > 500 && map.stats.directories == prisonmp::CountDirectory(map.root).directories);
+
+    const std::filesystem::path foreign = TempWorld("prisonmp_test_map_foreign.prison", "Name value\n");
+    config.worldPath = foreign.string();
+    Check(!prisonmp::LoadServerWorld(config, map, error, &report) &&
+          error.find("not a Prison Architect save") != std::string::npos);
+    std::filesystem::remove(path);
+    std::filesystem::remove(checkpoint);
+    std::filesystem::remove(foreign);
 }
 
 PRISONMP_TEST(world_store_rejects_missing_or_foreign_files) {

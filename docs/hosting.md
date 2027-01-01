@@ -106,6 +106,30 @@ If your own game joins through `install.bat`, run it again after a switch.
   with the loaded prison after a restart too. `world reset` goes back to the
   prison of `server.conf`. A prison that uses DLC content needs every player
   to have that DLC: name it in [`required_dlc`](#dlc).
+- `world map NAME` on the console, or `/world map NAME` from an admin in the
+  game, takes only the map of that prison and starts it as a new prison. Use
+  it for a prison somebody else played: you get what was built and none of
+  its history.
+  - Comes over: terrain, walls, floors, rooms, the objects that were built,
+    cables, pipes, planning, security zones such as Staff Only, and patrol
+    points.
+  - Stays behind: prisoners, staff, visitors, dogs, vehicles, loose items
+    such as food, laundry and mail, objects whose type the save does not
+    name, and the guards that were posted to zones and patrols.
+  - A new prison's: money, research, regime, intake, policies, grants, and
+    the options a prison is created with. Cheats and unlimited funds of the
+    save are off. `server.conf` still sets the [options](#prison-options)
+    you name there.
+
+  The prison starts without staff, so hire workmen first. The zones are
+  there from the start, but the game shows them in the Deployment view, and
+  that opens once Deployment is researched and a Chief is hired. With
+  `admin_tools`, `/research all` does the research. The game stocks the
+  rooms of a big prison at once and charges for it, library books most of
+  all, so expect less than the starting money after the first minutes;
+  `/money` from `admin_tools` helps. The rest works like `world load`: said
+  in the chat first, the running prison kept aside, nobody has to leave. The
+  log line `event=world-map` counts what came over and what stayed behind.
 - If the simulator leaves, the other players rejoin automatically and the
   first one back simulates from the last checkpoint.
 - Host near your players. What a player who does not simulate changes
@@ -250,7 +274,7 @@ Players on 0.2.1 or older keep the game's own menu.
 | `speed 0`, `speed 1`, `speed 2`, `speed 3` | paused, normal, fast or fastest game speed |
 | `checkpoint` | save the live prison now |
 | `world` / `world save PATH` / `world reset` | describe the world / write it to a `.prison` file / start the prison over from the world file |
-| `world list` / `world load NAME` | the prisons in the worlds folder / change the server to one of them |
+| `world list` / `world load NAME` / `world map NAME` | the prisons in the worlds folder / change the server to one of them / change to its map only, as a new prison |
 | `start NAME`, `stop NAME`, `restart NAME` | control a resource using the code loaded at server startup. Restart the server to pick up edits |
 | `kick ACTOR [REASON]`, `ban ACTOR [REASON]`, `ban IDENTIFIER [REASON]`, `unban IDENTIFIER`, `bans` | player administration |
 | `op PLAYER`, `deop PLAYER` | make a player an admin or take it back, kept across restarts ([server-admin.md](server-admin.md#admins-from-inside-the-game)) |

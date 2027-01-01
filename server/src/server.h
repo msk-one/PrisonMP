@@ -463,8 +463,9 @@ private:
     void SaveWorld(const std::string& path);
     // "world reset": said in the chat first, done a few seconds later.
     // prison: another prison of the worlds folder to change to, or empty to
-    // start the server's own over.
-    bool AnnounceWorldReset(const std::string& by, const std::string& name, const std::string& prison,
+    // start the server's own over. mapOnly ("world map"): what was built in
+    // that prison, as a new prison.
+    bool AnnounceWorldReset(const std::string& by, const std::string& name, const std::string& prison, bool mapOnly,
                             std::string& error);
     // The .prison files next to the server's world, by name without the ending.
     std::vector<std::string> PrisonNames() const;
@@ -604,6 +605,8 @@ private:
     int worldResetTries_ = 0;
     // The file the announced reset loads instead of the server's own world.
     std::filesystem::path worldResetFile_;
+    // Of that file only the map, in a new prison.
+    bool worldResetMapOnly_ = false;
     // The reset asked a simulator to save first: it runs only once more
     // checkpoints are written than this.
     bool worldResetNeedsSave_ = false;

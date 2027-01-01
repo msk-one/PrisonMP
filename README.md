@@ -23,7 +23,7 @@ server you host yourself.
 - **Server list.** Public servers appear at [hub.prison.mp](https://hub.prison.mp);
   `prisonmp://` links join straight from the browser.
 
-Status: 0.3.4, an early release. See [CHANGELOG.md](CHANGELOG.md).
+Status: 0.3.5, an early release. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 
