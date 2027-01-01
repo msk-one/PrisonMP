@@ -370,7 +370,9 @@ std::string DateStamp(uint64_t unixSeconds) {
 #else
     gmtime_r(&time, &parts);
 #endif
-    char text[32];
+    // Room for the widest numbers a date can hold: the Linux build refuses
+    // a buffer that five full-width integers would not fit.
+    char text[80];
     std::snprintf(text, sizeof(text), "%04d-%02d-%02d %02d.%02d", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday,
                   parts.tm_hour, parts.tm_min);
     return text;
