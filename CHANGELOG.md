@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.5
 
 Server owners:
 - `world map NAME` on the console, and `/world map NAME` for admins in the game, brings in only the map of a prison from the worlds folder and starts it as a new prison. What was built comes over: terrain, walls, floors, rooms, objects, cables, pipes, planning, security zones and patrol points. Prisoners, staff, vehicles and loose items stay behind, and money, research, regime and intake are a new prison's. The save's cheats, unlimited funds and other options do not come along. `world load NAME` still takes the whole save. The server does the work itself, so it makes no difference which release the players have.
