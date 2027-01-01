@@ -4077,8 +4077,9 @@ void Server::RunConsoleLine(const std::string& rawLine) {
         return;
     case OperatorCommandKind::WorldReset:
     case OperatorCommandKind::WorldLoad:
-        if (!AnnounceWorldReset("console", "", command.kind == OperatorCommandKind::WorldLoad ? command.text : std::string(),
-                                error)) {
+    case OperatorCommandKind::WorldMap:
+        if (!AnnounceWorldReset("console", "", command.kind == OperatorCommandKind::WorldReset ? std::string() : command.text,
+                                command.kind == OperatorCommandKind::WorldMap, error)) {
             Logf("event=console-error error=%s", error.c_str());
         }
         return;
@@ -4207,7 +4208,7 @@ bool Server::FindPrison(const std::string& name, std::filesystem::path& out) con
 }
 
 bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, const std::string& prison,
-                                std::string& error) {
+                                bool mapOnly, std::string& error) {
     error.clear();
     std::filesystem::path file;
     if (!world_.Loaded() || command_.config.worldPath.empty()) {
@@ -4225,8 +4226,9 @@ bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, 
     worldResetBy_ = by;
     worldResetTries_ = 0;
     worldResetFile_ = file;
-    Logf("event=world-reset result=announced by=%s file=%s", by.c_str(),
-         file.empty() ? "own" : file.filename().string().c_str());
+    worldResetMapOnly_ = mapOnly && !file.empty();
+    Logf("event=world-reset result=announced by=%s file=%s%s", by.c_str(),
+         file.empty() ? "own" : file.filename().string().c_str(), worldResetMapOnly_ ? " map-only=1" : "");
     // What is kept aside is the prison as it is now, not as it was at the
     // last timer checkpoint: the simulator saves it first, and the reset
     // waits for that save and does not happen without it. With nobody
@@ -4237,8 +4239,10 @@ bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, 
         RequestCheckpoint("reset");
     }
     const std::string seconds = std::to_string(kWorldResetDelayMs / 1000) + " seconds";
-    SendChat(0, (file.empty() ? "The prison starts over in " + seconds
-                              : "The server changes to the prison " + file.stem().string() + " in " + seconds) +
+    SendChat(0, (file.empty()         ? "The prison starts over in " + seconds
+                 : worldResetMapOnly_ ? "The server changes to the map of " + file.stem().string() +
+                                            ", as a new prison, in " + seconds
+                                      : "The server changes to the prison " + file.stem().string() + " in " + seconds) +
                     (name.empty() ? std::string() : ", asked by " + name) + ". The server keeps the old one.");
     return true;
 }
@@ -4286,7 +4290,8 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
     }
     ServerWorld fresh;
     bool modsRewritten = false;
-    if (!LoadServerWorld(config, fresh, error) || !fresh.Loaded() ||
+    MapImportReport mapReport;
+    if (!LoadServerWorld(config, fresh, error, worldResetMapOnly_ ? &mapReport : nullptr) || !fresh.Loaded() ||
         !SetWorldMods(fresh, mods_, modsRewritten, error)) {
         if (error.empty()) {
             error = "the world file did not load";
@@ -4318,6 +4323,12 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
     }
     world_ = std::move(fresh);
     checkpointWanted_ = false;
+    if (worldResetMapOnly_) {
+        // What was built is there, in a new prison; the counts say what the
+        // save had besides.
+        Logf("event=world-map file=%s %s", worldResetFile_.filename().string().c_str(),
+             DescribeMapImport(mapReport).c_str());
+    }
     Logf("event=world-reset result=ok by=%s kept=%s sha256=%s file=%s", by.c_str(),
          live ? kept.string().c_str() : "none", world_.snapshot.sha256.c_str(),
          worldResetFile_.empty() ? "own" : worldResetFile_.filename().string().c_str());
@@ -5214,8 +5225,9 @@ bool Server::RunPlayerCommand(uint16_t actor, const std::string& line) {
             break;
         case OperatorCommandKind::WorldReset:
         case OperatorCommandKind::WorldLoad:
-            ok = AnnounceWorldReset(by, name, command.kind == OperatorCommandKind::WorldLoad ? command.text : std::string(),
-                                    error);
+        case OperatorCommandKind::WorldMap:
+            ok = AnnounceWorldReset(by, name, command.kind == OperatorCommandKind::WorldReset ? std::string() : command.text,
+                                    command.kind == OperatorCommandKind::WorldMap, error);
             break;
         case OperatorCommandKind::WorldList: {
             for (const std::string& prison : PrisonNames()) {

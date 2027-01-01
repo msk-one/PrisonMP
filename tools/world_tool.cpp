@@ -3,6 +3,8 @@
 //   prisonmp_world info WORLD.prison
 //   prisonmp_world pack WORLD.prison OUT.block
 //   prisonmp_world unpack IN.block OUT.prison
+//   prisonmp_world map WORLD.prison OUT.prison    the map of WORLD in a new prison
+#include "prisonmp/map_import.h"
 #include "prisonmp/world_directory.h"
 
 #include <chrono>
@@ -135,6 +137,28 @@ int Unpack(const char* in, const char* out) {
     return 0;
 }
 
+int Map(const char* in, const char* out) {
+    prisonmp::Directory source;
+    if (!LoadText(in, source)) {
+        return 1;
+    }
+    prisonmp::Directory made;
+    prisonmp::MapImportReport report;
+    std::string error;
+    if (!prisonmp::MakeMapOnlyWorld(source, made, report, error)) {
+        std::fprintf(stderr, "map failed: %s\n", error.c_str());
+        return 1;
+    }
+    size_t skipped = 0;
+    const std::string text = prisonmp::WritePlainTextDirectory(made, &skipped);
+    if (!WriteFile(out, text.data(), text.size())) {
+        std::fprintf(stderr, "cannot write %s\n", out);
+        return 1;
+    }
+    std::printf("wrote %s: %zu bytes, %s\n", out, text.size(), prisonmp::DescribeMapImport(report).c_str());
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -148,9 +172,13 @@ int main(int argc, char** argv) {
     if (command == "unpack" && argc == 4) {
         return Unpack(argv[2], argv[3]);
     }
+    if (command == "map" && argc == 4) {
+        return Map(argv[2], argv[3]);
+    }
     std::fprintf(stderr,
                  "usage: prisonmp_world info WORLD.prison\n"
                  "       prisonmp_world pack WORLD.prison OUT.block\n"
-                 "       prisonmp_world unpack IN.block OUT.prison\n");
+                 "       prisonmp_world unpack IN.block OUT.prison\n"
+                 "       prisonmp_world map WORLD.prison OUT.prison\n");
     return 64;
 }

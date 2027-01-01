@@ -240,7 +240,7 @@ Admins can type these in the game's chat; each needs `command.<name>`
 /unban IDENTIFIER
 /checkpoint
 /world reset
-/world list, /world load NAME
+/world list, /world load NAME, /world map NAME
 /start NAME, /stop NAME, /restart NAME
 /op PLAYER, /deop PLAYER
 ```
@@ -280,10 +280,13 @@ The sample resource `admin_tools` adds more. Turn it on with
 /time HH, /time HH:MM run the clock ahead to that time
 ```
 
-To bring in only the map of a prison someone built elsewhere, with mods
-or without: `/world load NAME`, then `/cleanup map`. Walls, rooms, objects,
-cables and pipes stay; the people and whatever came from mods the server
-does not run go.
+To bring in only the map of a prison someone built elsewhere, use
+`/world map NAME` ([hosting.md](hosting.md#the-world)): what was built
+arrives in a new prison, with a new prison's money and research. `/cleanup
+map` is for a prison you loaded whole with `/world load NAME` and want to
+keep playing: walls, rooms, objects, cables and pipes stay, the people and
+whatever came from mods the server does not run go, and money, research and
+the rest stay as the save had them.
 
 Players who may use `/build` also get a **Build now** button at the bottom
 right of the game. It does what the command does.

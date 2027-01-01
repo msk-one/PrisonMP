@@ -2194,6 +2194,78 @@ void ScenarioWorldLoad() {
     Check(prisonmp::test::CountOccurrences(log, "event=world-reset result=announced") == 1);
 }
 
+// Scenario: world map. "world map" changes to what was built in another
+// prison of the worlds folder, as a new prison: the people of that save are
+// not in the world the simulator joins again on, and the log says what was
+// left behind.
+void ScenarioWorldMap() {
+    const std::filesystem::path worldDir = prisonmp::test::MakeTestDir("world-map-source");
+    const std::filesystem::path worldPath = worldDir / "home.prison";
+    const std::filesystem::path otherPath = worldDir / "Other Fort.prison";
+    {
+        std::ofstream out(worldPath, std::ios::binary | std::ios::trunc);
+        out << ServedWorldText(3000);
+        Check(out.good());
+        std::ofstream other(otherPath, std::ios::binary | std::ios::trunc);
+        other << ServedWorldText(3600);
+        Check(other.good());
+    }
+    const std::filesystem::path checkpointPath = worldDir / "saved.checkpoint";
+    const std::filesystem::path playedPath = worldDir / "played.block";
+    const prisonmp::WorldSnapshot played = WriteSimulatorBlock(playedPath, 4500);
+    ServerGuard server;
+    StartRunningServer(server, "world-map", 8, {},
+                       "sync_check_seconds=0\nworld=" + worldPath.string() +
+                           "\ncontent_mask=0x0004\ncheckpoint_seconds=0\ncheckpoint_path=" + checkpointPath.string() + "\n");
+    ExpectServerLog(server, "event=world source=file", 5000);
+
+    std::filesystem::path simOut;
+    std::vector<std::string> simArgs = SimulatorArgs(50, "simulator", "1", playedPath);
+    simArgs.insert(simArgs.end(), {"--snapshot-save-content-mask", "4", "--handover-rejoin"});
+    prisonmp::test::ChildProcess sim = StartLongConnector(server.dir, "simulator", simArgs, simOut);
+    ExpectServerLog(server, "event=simulator-elected session=1 actor=1", 30000);
+
+    SendConsoleLine(server, "world map Nowhere");
+    ExpectServerLog(server, "event=console-error error=the server's worlds folder has no prison called Nowhere", 5000);
+    SendConsoleLine(server, "world map Other Fort");
+    ExpectServerLog(server, "event=world-reset result=ok by=console", 30000);
+    // The checkpoint the server wrote at once is the new prison with that map.
+    // (Its file: eight bytes of name, the content mask, the stock block.)
+    const std::vector<uint8_t> file = ReadBytes(checkpointPath);
+    Check(file.size() > 12 && file != CheckpointFile(played.block));
+    const std::vector<uint8_t> block(file.begin() + 12, file.end());
+    std::vector<uint8_t> raw;
+    prisonmp::Directory kept;
+    std::string error;
+    Check(prisonmp::DecompressStockBlock(block, raw, error) &&
+          prisonmp::DeserializeDirectoryBinary(raw.data(), raw.size(), kept, error));
+    Check(kept.FindSubdir("Objects") != nullptr && kept.FindSubdir("Objects")->subdirs.empty());
+    Check(kept.FindSubdir("Research") != nullptr && kept.FindSubdir("Cells") != nullptr);
+    ExpectServerLog(server, "event=simulator-elected session=2 actor=1", 30000);
+    std::filesystem::path keptPath = checkpointPath;
+    keptPath += ".before-reset";
+    Check(ReadBytes(keptPath) == CheckpointFile(played.block));
+    SendConsoleLine(server, "quit");
+    ExpectServerLog(server, "event=server-stopped", 30000);
+    uint32_t simExit = 0;
+    Check(sim.WaitExit(15000, simExit)); // ends with the server, nonzero by design
+    StopServer(server);
+
+    const std::string& log = server.output;
+    RequireSequence(log,
+                    {"event=simulator-elected session=1 actor=1",
+                     "event=world-reset result=announced by=console file=Other Fort.prison map-only=1",
+                     "event=checkpoint-saved transfer=2",
+                     "event=world-map file=Other Fort.prison objects=0 rooms=0 zones=0 patrol-points=0 left-people=3600 ",
+                     "event=world-reset result=ok by=console kept=",
+                     "file=Other Fort.prison",
+                     "event=session-ended session=1 actor=1 reason=17",
+                     "event=handover-begin players=1 world=file",
+                     "event=simulator-elected session=2 actor=1"},
+                    "server");
+    RequireAbsent(log, "event=reject", "server");
+}
+
 // Scenario: first player lost. Actor 1 of a server world leaves before it
 // was elected while a second player waits for it: the world is handed over
 // at once instead of keeping actor 1 for the reclaim grace, and the waiting
@@ -3068,6 +3140,7 @@ const NamedScenario kSnapshotScenarios[] = {
     {"land-purchase-reloads-the-others", ScenarioLandPurchaseReloadsTheOthers},
     {"world-reset", ScenarioWorldReset},
     {"world-load", ScenarioWorldLoad},
+    {"world-map", ScenarioWorldMap},
 };
 
 // Runs every shards-th scenario from shard on, each shard on its own port so
