@@ -461,14 +461,17 @@ public:
         return error.empty() && !sha256.empty();
     }
 
-    bool StartInstaller(const fs::path& installer) override {
+    bool StartInstaller(const fs::path& installer, const std::string& carryOn) override {
         // Inno Setup: its own progress window, no questions, and the choices
         // of the installation it replaces. It writes its log next to the
-        // launcher's, for the day an update goes wrong.
+        // launcher's, for the day an update goes wrong. Started with /SILENT
+        // it opens the new launcher when it is done, with the link of /JOIN
+        // (CarryOnLink made sure it holds no quote and no space).
         std::error_code ignored;
         fs::create_directories(DataDir() / "logs", ignored);
         const std::wstring options =
-            L"/SILENT /LOG=\"" + (DataDir() / "logs" / "installer.log").wstring() + L"\"";
+            L"/SILENT /LOG=\"" + (DataDir() / "logs" / "installer.log").wstring() + L"\"" +
+            (carryOn.empty() ? std::wstring() : L" /JOIN=\"" + Widen(carryOn) + L"\"");
         return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", installer.c_str(), options.c_str(), nullptr,
                                                        SW_SHOWNORMAL)) > 32;
     }

@@ -87,6 +87,12 @@ bool UpdatePutOffToday(std::string_view remembered, std::string_view release, ui
 // Another place than kProjectUrl to ask, for tests: only this PC is taken.
 bool IsLoopbackUpdateBase(std::string_view base);
 
+// The join link as it may be handed to the installer of an update, which
+// gives it to the new launcher: unchanged when ParseJoinUri takes it and it
+// is made of nothing but letters, digits and : / ? = & % . _ ~ -, else empty.
+// An empty answer means the new launcher opens the server list instead.
+std::string CarryOnLink(std::string_view link);
+
 struct SteamAccount {
     std::string name;
     // SteamID64 digits, empty when the account's key is not one.

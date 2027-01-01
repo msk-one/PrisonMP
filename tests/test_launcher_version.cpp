@@ -538,8 +538,9 @@ public:
         sha256 = downloadedHash;
         return true;
     }
-    bool StartInstaller(const fs::path& path) override {
+    bool StartInstaller(const fs::path& path, const std::string& carryOn) override {
         started.push_back(path);
+        carriedOn.push_back(carryOn);
         return true;
     }
     uint64_t Today() override { return day; }
@@ -551,6 +552,7 @@ public:
     uint64_t day = 20000;
     std::vector<std::string> asked;
     std::vector<fs::path> started;
+    std::vector<std::string> carriedOn;
 };
 
 // An installed copy: the uninstaller next to the launcher says so.
@@ -624,6 +626,7 @@ PRISONMP_TEST(launcher_offers_a_newer_release_and_installs_it) {
     Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
     Check(platform.questions.size() == 1 && platform.opened.size() == 3 && platform.started.empty());
     Check(platform.questions[0].find("PrisonMP 99.0.0 is out. You have " + std::string(prisonmp::kVersion)) == 0);
+    Check(platform.questions[0].find("and then opens the server list.") != std::string::npos);
     Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
     Check(platform.questions.size() == 1 && platform.opened.size() == 4);
     platform.day += 1;
@@ -647,6 +650,8 @@ PRISONMP_TEST(launcher_offers_a_newer_release_and_installs_it) {
     platform.asked.clear();
     Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
     Check(platform.started.size() == 1 && platform.started[0] == base / "data" / "update" / file);
+    // Opened from the desktop: the new launcher has nothing to carry on with but the list.
+    Check(platform.carriedOn.size() == 1 && platform.carriedOn[0].empty());
     Check(platform.opened.size() == 6 && platform.offers.size() == 1);
     Check(platform.asked.size() == 3 &&
           platform.asked[1] == "https://github.com/msk-one/PrisonMP/releases/download/v99.0.0/SHA256SUMS" &&
@@ -658,6 +663,33 @@ PRISONMP_TEST(launcher_offers_a_newer_release_and_installs_it) {
     Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
     Check(platform.started.empty() && platform.offers.size() == 2);
     Check(platform.offers[1].find("the release's checksums could not be read") != std::string::npos);
+    std::error_code ec;
+    fs::remove_all(base, ec);
+}
+
+// The update found on the way into a server: the installer gets the link, and
+// the launcher it starts afterwards joins that server.
+PRISONMP_TEST(launcher_update_carries_the_join_link_on) {
+    using prisonmp::launcher::CarryOnLink;
+    Check(CarryOnLink("prisonmp://203.0.113.7:27150") == "prisonmp://203.0.113.7:27150");
+    Check(CarryOnLink("prisonmp://play.example.org:27150/?name=Mara%20K") == "prisonmp://play.example.org:27150/?name=Mara%20K");
+    for (const char* bad : {"", "prisonmp://203.0.113.7", "https://example.org", "prisonmp://203.0.113.7:27150/?name=a b",
+                            "prisonmp://203.0.113.7:27150/?name=\"x\"", "prisonmp://203.0.113.7:27150/?name=a'b"}) {
+        Check(CarryOnLink(bad).empty());
+    }
+    Check(CarryOnLink("prisonmp://203.0.113.7:27150/?name=" + std::string(300, 'a')).empty());
+
+    const fs::path base = InstalledCopy("prisonmp-launcher-update-join");
+    UpdatingPlatform platform(base / "data");
+    platform.bundled = base / "app" / "proxy" / "pops_api.dll";
+    platform.location = "https://github.com/msk-one/PrisonMP/releases/tag/v99.0.0";
+    platform.sums = std::string(64, 'a') + "  PrisonMP-Setup-v99.0.0.exe\n";
+    platform.answer = true;
+    const std::string link = "prisonmp://127.0.0.1:27150/?name=Mara";
+    Check(prisonmp::launcher::RunLauncher(platform, {link}) == 0);
+    Check(platform.questions.size() == 1 &&
+          platform.questions[0].find("and then joins the server you picked.") != std::string::npos);
+    Check(platform.started.size() == 1 && platform.carriedOn.size() == 1 && platform.carriedOn[0] == link);
     std::error_code ec;
     fs::remove_all(base, ec);
 }

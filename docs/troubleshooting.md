@@ -183,8 +183,13 @@ VPN that puts you all in one network.
 A server that friends can reach but that is missing from hub.prison.mp needs
 `public_listing=1` in `server.conf` and a restart. With that set, the
 server's window shows `event=master-check` once the list has reached it. If
-that line does not come within a minute, the port is not reachable from the
-internet. Everything else about
+the list has not reached it after a minute, the window says
+`event=master-unreachable`: the port is not reachable from the internet.
+Check the port forward first. It has to point to the local address your PC
+has now, and a PC can get a new one from the router after a few days. The
+server's window names the address when it starts. Then check that Windows
+Firewall allows `prisonmp_server.exe`: after an update Windows may ask
+again, and closing that question counts as no. Everything else about
 running a server is in [hosting.md](hosting.md).
 
 ## What does PrisonMP change on my PC?

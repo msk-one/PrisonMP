@@ -590,6 +590,8 @@ private:
     uint64_t listingToken_ = 0;
     // The master's first check of this run was answered.
     bool masterChecked_ = false;
+    // Heartbeats sent while no check of the master has arrived.
+    int heartbeatsUnchecked_ = 0;
     ENetAddress masterAddress_{};
     bool masterResolved_ = false;
     uint64_t masterResolvedAtMs_ = 0;

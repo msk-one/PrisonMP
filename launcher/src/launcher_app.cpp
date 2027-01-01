@@ -166,9 +166,10 @@ struct Session {
 
     // Looks for a newer release and offers it. True when its installer was
     // started: the launcher ends then, so its files can be replaced, and the
-    // player joins again with the new one. Whatever goes wrong on the way,
-    // the player carries on with the version they have.
-    bool OfferUpdate() {
+    // installer starts the new launcher, which goes on with joinLink or,
+    // without one, opens the server list. Whatever goes wrong on the way, the
+    // player carries on with the version they have.
+    bool OfferUpdate(const std::string& joinLink = {}) {
         if (dryRun || quiet) {
             return false;
         }
@@ -216,9 +217,11 @@ struct Session {
             putOff();
             return false;
         }
-        if (!platform.AskYesNo(head + "Update now? The launcher downloads the new version and installs it over this "
-                                      "one. Press Join again when it is done.\n\nNo carries on with the version you "
-                                      "have and asks again tomorrow.")) {
+        const std::string carryOn = CarryOnLink(joinLink);
+        if (!platform.AskYesNo(head + "Update now? It downloads and installs the new version, which takes about a "
+                                      "minute, and then " +
+                               (carryOn.empty() ? "opens the server list." : "joins the server you picked.") +
+                               "\n\nNo keeps the version you have and asks again tomorrow.")) {
             log("event=update-offered newest=%s answer=later", release.c_str());
             putOff();
             return false;
@@ -243,7 +246,7 @@ struct Session {
             }
         } else if (hash != wanted) {
             error = "the download does not match the release's checksum";
-        } else if (!platform.StartInstaller(target)) {
+        } else if (!platform.StartInstaller(target, carryOn)) {
             error = "the installer did not start";
         }
         if (!error.empty()) {
@@ -364,9 +367,9 @@ struct Session {
         return {};
     }
 
-    int Join(const JoinTarget& target, fs::path gameDir) {
+    int Join(const JoinTarget& target, fs::path gameDir, const std::string& link = {}) {
         log("event=join-start server=%s:%u dry-run=%d", target.host.c_str(), target.port, dryRun ? 1 : 0);
-        if (OfferUpdate()) {
+        if (OfferUpdate(link)) {
             return 0;
         }
         const std::string address = target.host + ":" + std::to_string(target.port);
@@ -649,7 +652,7 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         if (enet_initialize() != 0) {
             return session.Fail("Network startup failed.");
         }
-        const int status = session.Join(*target, gameDir);
+        const int status = session.Join(*target, gameDir, uri);
         enet_deinitialize();
         return status;
     }
