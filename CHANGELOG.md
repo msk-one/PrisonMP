@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- On some big prisons the game wrote the same warning into its `debug.txt` about a thousand times a second. The game opens and closes that file for every line, which took about a quarter of each frame on the player whose game runs the prison. PrisonMP now lets three of a line through in each second and writes how many it left out.
+
 ## 0.3.4
 
 Players:

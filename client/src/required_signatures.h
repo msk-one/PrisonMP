@@ -54,6 +54,7 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     // Leave from CloseMap's call site is map housekeeping, not the player
     // leaving, until the joiner's snapshot world is loaded.
     "CloseMap",
+    // Also a MinHook target: repeated lines are counted instead of written.
     "DebugLog",
     "RpcStringConstructorCall",
     // Frees each send payload the interface is handed.

@@ -85,6 +85,7 @@ add_library(prisonmp_shared STATIC
     shared/src/resource_manifest.cpp
     shared/src/fuzz_corpus.cpp
     shared/src/world_directory.cpp
+    shared/src/repeat_filter.cpp
     shared/src/mod_sync.cpp
     shared/src/workshop.cpp
     shared/src/simulator_eval.cpp
@@ -225,6 +226,7 @@ if(BUILD_TESTING)
         tests/test_stock_save.cpp
         tests/test_world_directory.cpp
         tests/test_world_store.cpp
+        tests/test_repeat_filter.cpp
         tests/test_snapshot_coordinator.cpp
         tests/test_resource_manifest.cpp
         tests/test_lua_runtime.cpp
