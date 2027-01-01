@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace prisonmp {
@@ -54,8 +55,47 @@ bool SetWorldMods(ServerWorld& world, const ModManifest& mods, bool& changed, st
 // staff-needs=1 ..." for the log. Gangs and weather are the game's modes.
 std::string DescribeWorldOptions(const Directory& root);
 
-// checkpoint_path, or the world path plus ".checkpoint"; empty without world=.
+// Where the server keeps what it saves for the prison of world=.
+//
+// Up to 0.3.5 all of it lay beside the world file: NAME.prison.checkpoint,
+// .checkpoint.prev, .checkpoint.speed, .checkpoint.before-reset and
+// NAME.prison.data. Now the worlds folder holds prisons, and the server has a
+// folder of its own, saves/NAME beside the worlds folder (or beside the
+// world file when that is in no folder called worlds):
+//   live.checkpoint      the prison as it runs
+//   previous.checkpoint  the save before that one
+//   speed.txt            the game speed, so a paused prison stays paused
+//   resources.data       what resources store
+//   kept/                the prison as it was before a reset, a load or a
+//                        map import, named by date and time
+// checkpoint_path= still names the checkpoint file itself, and then the
+// other files lie beside it under the old names.
+
+// checkpoint_path, or saves/NAME/live.checkpoint; empty without world=.
 std::filesystem::path CheckpointPathFor(const ServerConfig& config);
+// The save before the newest one, for this checkpoint.
+std::filesystem::path PreviousCheckpointPath(const std::filesystem::path& checkpoint);
+// A free name for the prison that a reset ("reset"), a load ("load NAME") or
+// a map import ("map NAME") is about to replace. The kept folder is made.
+std::filesystem::path KeptCheckpointPath(const std::filesystem::path& checkpoint, std::string_view what,
+                                         uint64_t unixSeconds);
+// resource_data, or where resources keep saved data for this world.
+std::filesystem::path ResourceDataPathFor(const ServerConfig& config);
+// Moves what a release up to 0.3.5 left beside the prisons of the worlds
+// folder to where it is kept now, for every prison there. Nothing is
+// overwritten and nothing is deleted: what cannot move stays and is named.
+// Returns lines for the log. Does nothing with checkpoint_path=.
+std::vector<std::string> MoveOldSaves(const ServerConfig& config);
+// README.txt in the saves folder says what each file is. Written when it is
+// not there; nothing happens with checkpoint_path= or without world=.
+void WriteSavesReadme(const ServerConfig& config);
+// What a server does about its saves before it reads the world: moves the
+// old files, writes the README. When the saves folder cannot be made or the
+// live checkpoint could not be moved into it, the server stays with the
+// files beside the world for this run (config.checkpointPath is set to the
+// old name) and says so: a prison is never started over because a folder
+// could not be written. Lines for the log go to notes.
+void PrepareSaves(ServerConfig& config, std::vector<std::string>& notes);
 
 // A world from a stock save block (the compressed FullSave a simulator
 // streams through RPC 3): decoded and checked, and served as these exact
@@ -65,13 +105,14 @@ bool WorldFromStockBlock(const std::vector<uint8_t>& block, uint32_t contentMask
 
 // Checkpoint file: "PMPCKPT1", the content mask (u32 little endian), then the
 // stock block. Written through a temporary file; the file it replaces is
-// kept as PATH.prev.
+// kept as PreviousCheckpointPath says.
 bool SaveCheckpoint(const ServerWorld& world, const std::filesystem::path& path, std::string& error);
 bool LoadCheckpoint(const std::filesystem::path& path, ServerWorld& out, std::string& error);
 
-// The room's speed and who set it when, kept beside the checkpoint as
-// PATH.speed, so a paused room is still paused after a restart. Load gives
-// normal speed without a readable file.
+// The room's speed and who set it when, kept beside the checkpoint (speed.txt
+// in the saves folder, PATH.speed with checkpoint_path=), so a paused room is
+// still paused after a restart. Load gives normal speed without a readable
+// file.
 struct RoomSpeed {
     int32_t speed = 1;
     uint64_t sinceUnixSeconds = 0;

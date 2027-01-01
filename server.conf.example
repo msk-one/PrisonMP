@@ -95,14 +95,16 @@ world=worlds/default.prison
 # unlimited_funds=0
 # cheats=0
 # Checkpoints: every checkpoint_seconds the server pulls the simulator's live
-# world (the prison plays on meanwhile) and writes it to
-# checkpoint_path, keeping the previous one as checkpoint_path.prev. It also
-# takes one at shutdown and on the console's checkpoint command; 0 means only
-# those two. With no simulator the server keeps the last world it has. At boot
-# a readable checkpoint wins over world=; delete it to start from world= again.
-# Default path: the world path plus .checkpoint.
+# world (the prison plays on meanwhile) and writes it to the saves folder:
+# saves/NAME/live.checkpoint for world=worlds/NAME.prison, with the one
+# before it as previous.checkpoint. It also takes one at shutdown and on the
+# console's checkpoint command; 0 means only those two. With no simulator the
+# server keeps the last world it has. At boot a readable checkpoint wins over
+# world=; "world reset" on the console starts from world= again.
+# checkpoint_path names another file for the checkpoint; the previous one is
+# then kept beside it as checkpoint_path.prev.
 # checkpoint_seconds=300
-# checkpoint_path=worlds/default.prison.checkpoint
+# checkpoint_path=state/live.checkpoint
 
 log_path=logs/server.log
 resource_root=resources
