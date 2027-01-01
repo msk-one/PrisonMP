@@ -3,7 +3,7 @@
 ## Unreleased
 
 Players:
-- A game that PrisonMP started for a server which then did not answer kept every prison standing still: the menu's prison, a prison you loaded, a new one. And when that server came back minutes later, the game joined it on its own, over the prison you had opened in the meantime. Now the prison you open is yours: it runs, and the game no longer joins by itself. Press Join on the server list to join.
+- A game that PrisonMP started for a server which then did not answer kept the prison you then loaded or made standing still. And when that server came back minutes later, the game joined it on its own, over the prison you had opened in the meantime. Now the prison you open is yours: it runs, and the game no longer joins by itself. Press Join on the server list to join. A game that waits in the main menu still joins when its server answers.
 
 ## 0.3.5
 
