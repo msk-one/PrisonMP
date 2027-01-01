@@ -164,9 +164,167 @@ PRISONMP_TEST(config_checkpoint_seconds_and_path) {
     prisonmp::ServerConfig paths;
     Check(prisonmp::CheckpointPathFor(paths).empty());
     paths.worldPath = "worlds/default.prison";
-    Check(prisonmp::CheckpointPathFor(paths) == std::filesystem::path("worlds/default.prison.checkpoint"));
-    paths.checkpointPath = "live.checkpoint";
-    Check(prisonmp::CheckpointPathFor(paths) == std::filesystem::path("live.checkpoint"));
+    // The server's own folder beside the worlds folder, one folder a prison.
+    const std::filesystem::path live = prisonmp::CheckpointPathFor(paths);
+    Check(live == std::filesystem::path("saves") / "default" / "live.checkpoint");
+    Check(prisonmp::PreviousCheckpointPath(live) == std::filesystem::path("saves") / "default" / "previous.checkpoint");
+    Check(prisonmp::ResourceDataPathFor(paths) == std::filesystem::path("saves") / "default" / "resources.data");
+    paths.worldPath = "C:/srv/my prisons/Big Fort.prison";
+    Check(prisonmp::CheckpointPathFor(paths) ==
+          std::filesystem::path("C:/srv/my prisons") / "saves" / "Big Fort" / "live.checkpoint");
+    paths.worldPath = "Worlds/default.prison";
+    Check(prisonmp::CheckpointPathFor(paths) == std::filesystem::path("saves") / "default" / "live.checkpoint");
+    paths.resourceDataPath = "elsewhere";
+    Check(prisonmp::ResourceDataPathFor(paths) == std::filesystem::path("elsewhere"));
+    // checkpoint_path= names the file itself, and the old names go with it.
+    paths.resourceDataPath.clear();
+    paths.worldPath = "worlds/default.prison";
+    paths.checkpointPath = "state/world.checkpoint";
+    Check(prisonmp::CheckpointPathFor(paths) == std::filesystem::path("state/world.checkpoint"));
+    Check(prisonmp::PreviousCheckpointPath("state/world.checkpoint") ==
+          std::filesystem::path("state/world.checkpoint.prev"));
+    Check(prisonmp::ResourceDataPathFor(paths) == std::filesystem::path("worlds/default.prison.data"));
+    Check(prisonmp::KeptCheckpointPath("prisonmp-no-such-folder/world.checkpoint", "reset", 0) ==
+          std::filesystem::path("prisonmp-no-such-folder/world.checkpoint.before-reset"));
+    Check(prisonmp::ResourceDataPathFor(prisonmp::ServerConfig()) == std::filesystem::path("resource-data"));
+}
+
+// What 0.3.5 and older left beside the prisons goes into the saves folder when
+// the server starts, for every prison of the worlds folder, and the server
+// carries on from the checkpoint it moved.
+PRISONMP_TEST(world_store_moves_old_saves_into_the_saves_folder) {
+    const std::filesystem::path base = std::filesystem::temp_directory_path() / "prisonmp_test_saves_move";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    std::filesystem::create_directories(base / "worlds" / "roleplay.prison.data");
+    const auto put = [&base](const char* name, const char* text) {
+        std::ofstream(base / "worlds" / name, std::ios::binary) << text;
+    };
+    put("Roleplay.prison", kTinySave);
+    put("default.prison", kTinySave);
+    put("default.prison.checkpoint", "old default");
+    put("default.prison.checkpoint.speed", "0 5 someone\n");
+    put("roleplay.prison.checkpoint.prev", "previous");
+    put("roleplay.prison.checkpoint.speed", "2 7 the console\n");
+    put("roleplay.prison.checkpoint.before-reset", "kept one");
+    put("roleplay.prison.checkpoint.before-reset-2", "kept two");
+    put("roleplay.prison.checkpoint.before-reset-x", "not ours");
+    put("notes.txt", "stays");
+    std::ofstream(base / "worlds" / "roleplay.prison.data" / "kvp.txt", std::ios::binary) << "stored";
+
+    prisonmp::ServerConfig config;
+    config.worldPath = (base / "worlds" / "Roleplay.prison").string();
+    // A real checkpoint of the played prison, so the server can start from it.
+    prisonmp::ServerWorld played;
+    std::string error;
+    prisonmp::ServerConfig beside = config;
+    beside.checkpointPath = (base / "worlds" / "roleplay.prison.checkpoint").string();
+    Check(prisonmp::LoadServerWorld(config, played, error) && played.source == "file");
+    Check(prisonmp::SaveCheckpoint(played, beside.checkpointPath, error));
+
+    const std::vector<std::string> lines = prisonmp::MoveOldSaves(config);
+    size_t moved = 0;
+    for (const std::string& line : lines) {
+        moved += line.rfind("event=saves-moved from=", 0) == 0 ? 1 : 0;
+    }
+    Check(moved == 8 && lines.size() == 8);
+    const std::filesystem::path mine = base / "saves" / "Roleplay";
+    for (const char* name : {"live.checkpoint", "previous.checkpoint", "speed.txt"}) {
+        Check(std::filesystem::is_regular_file(mine / name));
+    }
+    Check(std::filesystem::is_regular_file(mine / "resources.data" / "kvp.txt"));
+    size_t kept = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(mine / "kept")) {
+        const std::string name = entry.path().filename().string();
+        Check(name.size() > 30 && name[4] == '-' && name[10] == ' ' &&
+              name.find(" before reset") != std::string::npos && entry.path().extension() == ".checkpoint");
+        ++kept;
+    }
+    Check(kept == 2);
+    Check(std::filesystem::is_regular_file(base / "saves" / "default" / "live.checkpoint") &&
+          std::filesystem::is_regular_file(base / "saves" / "default" / "speed.txt"));
+    // The worlds folder holds prisons again, and what was not the server's.
+    size_t left = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(base / "worlds")) {
+        const std::string name = entry.path().filename().string();
+        Check(name == "Roleplay.prison" || name == "default.prison" || name == "notes.txt" ||
+              name == "roleplay.prison.checkpoint.before-reset-x");
+        ++left;
+    }
+    Check(left == 4);
+    // The server starts from the moved checkpoint, speed and all.
+    prisonmp::ServerWorld started;
+    Check(prisonmp::LoadServerWorld(config, started, error) && started.source == "checkpoint");
+    Check(prisonmp::LoadRoomSpeed(prisonmp::CheckpointPathFor(config)).speed == 2);
+    Check(prisonmp::LoadRoomSpeed(prisonmp::CheckpointPathFor(config)).by == "the console");
+    // A second start finds nothing to move, and never writes over a save.
+    put("roleplay.prison.checkpoint", "a stray older copy");
+    const std::vector<std::string> again = prisonmp::MoveOldSaves(config);
+    Check(again.size() == 1 && again[0].rfind("event=saves-kept-in-place file=", 0) == 0);
+    Check(std::filesystem::exists(base / "worlds" / "roleplay.prison.checkpoint"));
+    Check(prisonmp::LoadServerWorld(config, started, error) && started.source == "checkpoint");
+
+    // A kept save gets the date, the time and what it was kept for.
+    const std::filesystem::path first = prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), "reset", 1798828440);
+    Check(first == mine / "kept" / "2027-01-01 18.34 before reset.checkpoint");
+    std::ofstream(first, std::ios::binary) << "x";
+    Check(prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), "reset", 1798828440) ==
+          mine / "kept" / "2027-01-01 18.34 before reset (2).checkpoint");
+    Check(prisonmp::KeptCheckpointPath(prisonmp::CheckpointPathFor(config), "map Old Fort", 1798828440) ==
+          mine / "kept" / "2027-01-01 18.34 before map Old Fort.checkpoint");
+
+    // The note in the folder, written once and left alone after that.
+    prisonmp::WriteSavesReadme(config);
+    Check(std::filesystem::file_size(base / "saves" / "README.txt") > 400);
+    std::ofstream(base / "saves" / "README.txt", std::ios::binary | std::ios::trunc) << "mine";
+    prisonmp::WriteSavesReadme(config);
+    Check(std::filesystem::file_size(base / "saves" / "README.txt") == 4);
+    // checkpoint_path= means the old layout: nothing moves.
+    Check(prisonmp::MoveOldSaves(beside).empty());
+    std::filesystem::remove_all(base, ec);
+}
+
+// A server whose saves folder cannot be used keeps its prison: it stays with
+// the checkpoint beside the world file for this run and says so.
+PRISONMP_TEST(world_store_keeps_the_old_place_when_the_saves_folder_cannot_be_used) {
+    const std::filesystem::path base = std::filesystem::temp_directory_path() / "prisonmp_test_saves_blocked";
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+    std::filesystem::create_directories(base / "worlds");
+    std::ofstream(base / "worlds" / "home.prison", std::ios::binary) << kTinySave;
+    // A file where the saves folder would be: the folder cannot be made.
+    std::ofstream(base / "saves", std::ios::binary) << "in the way";
+    prisonmp::ServerConfig config;
+    config.worldPath = (base / "worlds" / "home.prison").string();
+    prisonmp::ServerWorld file;
+    std::string error;
+    Check(prisonmp::LoadServerWorld(config, file, error) && file.source == "file");
+    std::filesystem::path beside = base / "worlds" / "home.prison";
+    beside += ".checkpoint";
+    Check(prisonmp::SaveCheckpoint(file, beside, error));
+
+    std::vector<std::string> notes;
+    prisonmp::PrepareSaves(config, notes);
+    Check(config.checkpointPath == beside.string());
+    bool said = false;
+    for (const std::string& note : notes) {
+        said = said || note.rfind("event=saves-folder-not-used ", 0) == 0;
+    }
+    Check(said && std::filesystem::exists(beside));
+    prisonmp::ServerWorld started;
+    Check(prisonmp::LoadServerWorld(config, started, error) && started.source == "checkpoint");
+
+    // With the folder free, the next start moves it and the old name is gone.
+    std::filesystem::remove(base / "saves", ec);
+    prisonmp::ServerConfig next;
+    next.worldPath = config.worldPath;
+    notes.clear();
+    prisonmp::PrepareSaves(next, notes);
+    Check(next.checkpointPath.empty() && !std::filesystem::exists(beside));
+    Check(std::filesystem::is_regular_file(base / "saves" / "home" / "live.checkpoint") &&
+          std::filesystem::is_regular_file(base / "saves" / "README.txt"));
+    Check(prisonmp::LoadServerWorld(next, started, error) && started.source == "checkpoint");
+    std::filesystem::remove_all(base, ec);
 }
 
 PRISONMP_TEST(console_parses_checkpoint) {
@@ -202,8 +360,7 @@ PRISONMP_TEST(world_store_checkpoint_round_trip_and_boot_preference) {
     prisonmp::ServerConfig config;
     config.worldPath = path.string();
     const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
-    std::filesystem::path previous = checkpoint;
-    previous += ".prev";
+    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint);
     std::filesystem::remove(checkpoint);
     std::filesystem::remove(previous);
     prisonmp::ServerWorld file;
@@ -475,8 +632,7 @@ PRISONMP_TEST(world_store_brings_a_failed_checkpoint_back) {
     config.worldPath = path.string();
     config.failureConditions = true;
     const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
-    std::filesystem::path previous = checkpoint;
-    previous += ".prev";
+    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint);
     std::filesystem::remove(checkpoint);
     std::filesystem::remove(previous);
     prisonmp::ServerWorld failed;
@@ -532,8 +688,7 @@ PRISONMP_TEST(world_store_sets_only_the_world_options_server_conf_names) {
     prisonmp::ServerConfig config;
     config.worldPath = path.string();
     const std::filesystem::path checkpoint = prisonmp::CheckpointPathFor(config);
-    std::filesystem::path previous = checkpoint;
-    previous += ".prev";
+    const std::filesystem::path previous = prisonmp::PreviousCheckpointPath(checkpoint);
     std::filesystem::remove(checkpoint);
     std::filesystem::remove(previous);
     prisonmp::ServerWorld world;

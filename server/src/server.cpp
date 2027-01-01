@@ -657,10 +657,7 @@ int Server::Run() {
     }
     LogWorld();
     AttachResources();
-    const std::filesystem::path resourceData =
-        !command_.config.resourceDataPath.empty() ? std::filesystem::path(command_.config.resourceDataPath)
-        : !command_.config.worldPath.empty()      ? std::filesystem::path(command_.config.worldPath + ".data")
-                                                  : std::filesystem::path("resource-data");
+    const std::filesystem::path resourceData = ResourceDataPathFor(command_.config);
     resources_.SetDataDirectory(resourceData);
     Logf("event=resource-data path=%s", resourceData.string().c_str());
     Logf("event=console-input mode=%s", console_.ModeName());
@@ -4248,8 +4245,8 @@ bool Server::AnnounceWorldReset(const std::string& by, const std::string& name, 
 }
 
 // The prison starts over from the world file. The live prison stays next to
-// the checkpoint as <checkpoint>.before-reset (-2, -3 and so on when that
-// name is taken), and every player loads the file's world as after a
+// the checkpoint in its kept folder, named by date and time (KeptCheckpointPath),
+// and every player loads the file's world as after a
 // handover: the first one back simulates it.
 bool Server::ResetWorld(const std::string& by, std::string& error) {
     error.clear();
@@ -4266,13 +4263,13 @@ bool Server::ResetWorld(const std::string& by, std::string& error) {
     std::error_code ec;
     const bool live = !checkpointPath_.empty() && std::filesystem::exists(checkpointPath_, ec);
     if (live) {
-        for (int n = 1; n < 10000; ++n) {
-            kept = checkpointPath_;
-            kept += n == 1 ? std::string(".before-reset") : ".before-reset-" + std::to_string(n);
-            if (!std::filesystem::exists(kept, ec)) {
-                break;
-            }
-        }
+        const std::string what = worldResetFile_.empty()
+                                     ? std::string("reset")
+                                     : (worldResetMapOnly_ ? "map " : "load ") + worldResetFile_.stem().string();
+        kept = KeptCheckpointPath(checkpointPath_, what,
+                                  static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+                                                            std::chrono::system_clock::now().time_since_epoch())
+                                                            .count()));
         std::filesystem::rename(checkpointPath_, kept, ec);
         if (ec) {
             error = "cannot keep the live prison as " + kept.string() + ": " + ec.message();

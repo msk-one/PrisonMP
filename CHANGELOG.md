@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Server owners:
+- What the server saves has a folder of its own. The `worlds` folder filled up with `.checkpoint`, `.prev`, `.speed` and `.before-reset` files beside the prisons, and nobody could tell what they were. Now `worlds` holds your prisons, and `saves` holds one folder for each prison: `live.checkpoint`, `previous.checkpoint`, `speed.txt`, `resources.data` and `kept`, where the prison from before a reset, a load or a map import lies under its date and time. `saves/README.txt` explains each. The server moves the old files there by itself at its first start and lists them in the log. Nothing is deleted.
+
 ## 0.3.5
 
 Players:

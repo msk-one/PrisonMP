@@ -72,12 +72,24 @@ If your own game joins through `install.bat`, run it again after a switch.
 - The first player to join loads the world from the server and becomes the
   simulator. Later players load the simulator's live prison.
 - The server checkpoints the live prison every `checkpoint_seconds`
-  (default 300), when you type `checkpoint`, and when it stops. The file is
-  the world path plus `.checkpoint` unless `checkpoint_path=` says
-  otherwise; the previous one is kept as `.prev`. The game speed is kept
-  beside it as `.speed`.
+  (default 300), when you type `checkpoint`, and when it stops. What it
+  saves lies in a folder of its own, `saves`, beside the `worlds` folder,
+  with one folder for each prison: `saves/default` for
+  `world=worlds/default.prison`. In it:
+  - `live.checkpoint` is the prison as it runs.
+  - `previous.checkpoint` is the save before that one.
+  - `speed.txt` is the game speed, so a paused prison stays paused.
+  - `resources.data` is what the server's resources store.
+  - `kept` holds the prison as it was before a `world reset`, `world load`
+    or `world map`, named by date and time.
+
+  `saves/README.txt` says the same. The `worlds` folder holds only the
+  prisons you put there. A server that comes from 0.3.5 or older moves its
+  files there by itself at the first start and lists them in the log
+  (`event=saves-moved`). With `checkpoint_path=` the checkpoint is the file
+  you name, and the other files lie beside it as before.
 - At start a readable checkpoint wins over `world=`. To start over from
-  the world file, delete the checkpoint. The game speed stays what it was.
+  the world file, use `world reset`. The game speed stays what it was.
 - The game's failure conditions are off in the prison the server serves,
   whatever the save says, so a riot, deaths or bankruptcy cannot end it.
   A world or checkpoint that has already failed starts playable again: the
@@ -90,10 +102,10 @@ If your own game joins through `install.bat`, run it again after a switch.
 - `world reset` on the console, or `/world reset` from an admin in the game,
   starts the prison over from the world file. The chat says so five seconds
   before. Nobody has to leave: every game loads the fresh prison in place.
-  The server saves the prison first and keeps that save next to the
-  checkpoint as `<checkpoint>.before-reset`; if the save fails, nothing is
-  reset. To go back to the old prison, stop the server and give that file
-  the checkpoint's name.
+  The server saves the prison first and keeps that save in the prison's
+  `kept` folder, named by date and time; if the save fails, nothing is
+  reset. To go back to the old prison, stop the server and copy that file
+  over `live.checkpoint`.
 - `world load NAME` on the console, or `/world load NAME` from an admin in
   the game, changes the server to another prison of the worlds folder: the
   folder your `world=` file is in. `world list` names what is there. This is
@@ -313,12 +325,12 @@ so a typo stops the server instead of being ignored.
 | `staff_budget_limit` | `1` | `0` lets players hire staff the daily cashflow does not cover yet; the game itself asks for an accountant first. Players need 0.2.2 or later for it |
 | `gangs`, `staff_needs`, `escape_plans`, `events`, `continuous_intake`, `fog_of_war`, `weather`, `unlimited_funds`, `cheats` | the prison's own | `0` or `1`: what the game asks before it creates a prison ([prison options](#prison-options)) |
 | `checkpoint_seconds` | `300` | 0-86400, 0 keeps only console and shutdown checkpoints |
-| `checkpoint_path` | world path plus `.checkpoint` | where checkpoints go |
+| `checkpoint_path` | `saves/NAME/live.checkpoint` | the checkpoint file, if you want it elsewhere ([the world](#the-world)) |
 | `log_path` | none | server log file |
 | `resource_root` | none | folder of resources |
 | `resources` | none | resources to run, comma separated, in start order |
 | `<resource>.<key>` | | a resource's own settings ([resource-api.md](resource-api.md)) |
-| `resource_data` | world path plus `.data` | where resources keep saved data |
+| `resource_data` | `saves/NAME/resources.data` | where resources keep saved data |
 | `mod_root` | `mods` | folder of mods |
 | `mods` | none | mods every player runs ([mods.md](mods.md)) |
 | `workshop_fetch` | `1` | `0` stops Steam Workshop lookups |
@@ -388,9 +400,10 @@ someone else behind the same router.
 
 ## Files to back up
 
-Keep these with the server: the world and its checkpoint, the resource
-data folder, `server.identity` (players' `license:` ids depend on it),
-`bans.txt`, `ops.txt`, `ip.key` and `server.conf`.
+Keep these with the server: the `saves` folder (the live prison, its
+earlier saves and the resource data), the `worlds` folder, `server.identity`
+(players' `license:` ids depend on it), `bans.txt`, `ops.txt`, `ip.key` and
+`server.conf`.
 
 ## Logs
 
