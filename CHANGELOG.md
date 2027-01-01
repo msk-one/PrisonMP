@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.6
 
-## Unreleased
+Players:
+- A game that PrisonMP started for a server which then did not answer kept every prison standing still: the menu's prison, a prison you loaded, a new one. And when that server came back minutes later, the game joined it on its own, over the prison you had opened in the meantime. Now the prison you open is yours: it runs, and the game no longer joins by itself. Press Join on the server list to join.
+- After an update the launcher opens again by itself and carries on: it joins the server you had pressed Join on, or opens the server list. You used to have to open PrisonMP or press Join a second time.
+- The installer speaks plainly and shows pictures of the game instead of a drawing.
 
 Server owners:
 - A server that the server list cannot reach says so after a minute (`event=master-unreachable`), with the port to forward. It used to stay silent and simply not appear on hub.prison.mp.
