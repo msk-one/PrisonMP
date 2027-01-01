@@ -56,6 +56,8 @@ constexpr double kQueryReplyBurst = 100;
 constexpr uint16_t kLastSilentProtocol = 13;
 constexpr uint64_t kSilentGameDisconnectMs = 4000;
 constexpr uint64_t kMasterHeartbeatMs = 30000;
+// The third heartbeat goes out a minute after the first.
+constexpr int kMasterUnreachableHeartbeats = 3;
 constexpr uint64_t kMasterResolveMs = 10 * 60 * 1000;
 // ENet's intercept callback has no user pointer; one server per process.
 Server* g_interceptServer = nullptr;
@@ -3276,6 +3278,15 @@ void Server::SendMasterHeartbeat(uint64_t now, bool bye) {
     buffer.dataLength = datagram.size();
     const int sent = enet_socket_send(host_->socket, &masterAddress_, &buffer, 1);
     Logf("event=%s sent=%d", bye ? "master-bye" : "master-heartbeat", sent > 0 ? 1 : 0);
+    // The list answers each heartbeat with a question to this server's port,
+    // from outside. After a minute without one the owner is told once: the
+    // heartbeats leave, and what comes back is stopped by the router or the
+    // firewall, so the server is not on the list.
+    if (!bye && sent > 0 && !masterChecked_ && ++heartbeatsUnchecked_ == kMasterUnreachableHeartbeats) {
+        Logf("event=master-unreachable detail=the server list did not reach this server in a minute, so it is not "
+             "listed: forward UDP port %u on your router to this PC and allow prisonmp_server in the firewall",
+             command_.config.listenPort);
+    }
 }
 
 void Server::RunSyncRound() {

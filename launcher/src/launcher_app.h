@@ -64,8 +64,13 @@ public:
         return false;
     }
     // Starts the installer and returns; the launcher then ends so that its
-    // own files can be replaced.
-    virtual bool StartInstaller(const std::filesystem::path&) { return false; }
+    // own files can be replaced. The installer starts the new launcher when
+    // it is done. carryOn is the join link the player came with, or empty
+    // for the server list: the new launcher goes on with it.
+    virtual bool StartInstaller(const std::filesystem::path&, const std::string& carryOn) {
+        (void)carryOn;
+        return false;
+    }
     // Days since 1970 by the player's clock.
     virtual uint64_t Today();
     // Another place than the project's to look for releases (tests).
