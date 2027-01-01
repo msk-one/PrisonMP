@@ -87,7 +87,8 @@ If your own game joins through `install.bat`, run it again after a switch.
   prisons you put there. A server that comes from 0.3.5 or older moves its
   files there by itself at the first start and lists them in the log
   (`event=saves-moved`). With `checkpoint_path=` the checkpoint is the file
-  you name, and the other files lie beside it as before.
+  you name, and the other files lie beside it as before. With
+  `resource_data=` the data of the resources stays in the folder you name.
 - At start a readable checkpoint wins over `world=`. To start over from
   the world file, use `world reset`. The game speed stays what it was.
 - The game's failure conditions are off in the prison the server serves,

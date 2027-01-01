@@ -104,7 +104,7 @@ world=worlds/default.prison
 # checkpoint_path names another file for the checkpoint; the previous one is
 # then kept beside it as checkpoint_path.prev.
 # checkpoint_seconds=300
-# checkpoint_path=state/live.checkpoint
+# checkpoint_path=state/my-prison.checkpoint
 
 log_path=logs/server.log
 resource_root=resources
