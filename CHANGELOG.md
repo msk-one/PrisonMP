@@ -3,8 +3,7 @@
 ## Unreleased
 
 Players:
-- After an update the launcher opens again by itself and carries on: it joins the server you had pressed Join on, or opens the server list. You used to have to open PrisonMP or press Join a second time.
-- The installer speaks plainly and shows pictures of the game instead of a drawing.
+## Unreleased
 
 Server owners:
 - A server that the server list cannot reach says so after a minute (`event=master-unreachable`), with the port to forward. It used to stay silent and simply not appear on hub.prison.mp.

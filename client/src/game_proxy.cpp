@@ -898,6 +898,18 @@ bool SpeedControlsLocked() {
     return g_runtime.StandaloneSessionEnabled() && g_inRoom.load();
 }
 
+// The prison on screen is the player's own in a game that was started for a
+// server: they left the session, or went on alone because the server never
+// answered. From that leave to the next session binding. Such a prison runs
+// as in a game without PrisonMP, whatever became of the session.
+std::atomic<bool> g_ownPrison{false};
+// The join this game was started for had not begun when the player went on
+// alone, because the server had not answered yet. It never begins: a server
+// that comes back minutes later would otherwise take the game into its
+// prison, over the one the player has opened by then. Joining again is a
+// press on Join in the server list.
+std::atomic<bool> g_startupJoinDropped{false};
+
 // On the authority the stock speed buttons and keys write the world's speed
 // themselves after asking the authority check. Answering false at exactly
 // those four call sites sends them down the client path instead: manager
@@ -1194,7 +1206,8 @@ void __fastcall WorldSimulateHook(void* world, float dt) {
         // the speed back.
         return;
     }
-    if (!g_runtime.StandaloneSessionEnabled() || g_standaloneForwardingReady.load() || !g_worldClientUpdate) {
+    if (!g_runtime.StandaloneSessionEnabled() || g_standaloneForwardingReady.load() || g_ownPrison.load() ||
+        !g_worldClientUpdate) {
         g_worldSimulateHeldLogged = false;
         g_worldSimulate(world, dt);
         return;
@@ -1795,6 +1808,13 @@ void __fastcall LeaveHook(void* self, bool a, bool b) {
         }
     }
     prisonmp::game_mods::OnWorldLeft();
+    // What loads next is the player's own, and it runs. A session that binds
+    // later takes that back.
+    g_ownPrison = true;
+    if (g_options.mode == prisonmp::StandaloneMode::Connect && !g_beginJoinSubmitted.load() &&
+        !g_enetAccepted.load() && !g_startupJoinDropped.exchange(true)) {
+        Postf("event=startup-join-dropped reason=server-did-not-answer tid=%lu", GetCurrentThreadId());
+    }
     // The room's speed, or its pause, is not the next prison's.
     g_inRoom = false;
     g_stockActorId = 0;
@@ -2492,9 +2512,9 @@ void DriveStandaloneSession(ENetPeer* server) {
         return;
     }
     static std::atomic<bool> waitingLogged = false;
-    const bool maySubmit = prisonmp::MaySubmitBeginManagedJoin(
-        g_enetAccepted.load(), g_runtime.Manager() != nullptr, g_workerReady.load(),
-        g_beginJoinSubmitted.load());
+    const bool maySubmit = !g_startupJoinDropped.load() &&
+                           prisonmp::MaySubmitBeginManagedJoin(g_enetAccepted.load(), g_runtime.Manager() != nullptr,
+                                                               g_workerReady.load(), g_beginJoinSubmitted.load());
     if (!maySubmit && !g_beginJoinSubmitted.load() && g_options.mode == prisonmp::StandaloneMode::Connect &&
         !waitingLogged.exchange(true)) {
         Postf("event=begin-managed-join-waiting accepted=%d manager=%d worker=%d tid=%lu",
@@ -3461,6 +3481,9 @@ void RunEnetClient() {
     Postf("event=enet-connect-request host=%s port=%u mode=%u", g_options.host.c_str(), g_options.port,
           static_cast<unsigned>(g_options.mode));
     while (!g_stop.load()) {
+        // The lab's commands are read with or without a server: a game that
+        // went on alone can still be looked at.
+        prisonmp::lab::Poll();
         if (server) {
             SendQueuedGameplay(server);
             prisonmp::game_mods::Poll(g_enetAccepted.load(),
@@ -3468,7 +3491,6 @@ void RunEnetClient() {
             for (const prisonmp::game_lua::LocalEvent& event : prisonmp::game_lua::DrainEvents()) {
                 g_resourceHost.OnLocalEvent(event.name, event.args);
             }
-            prisonmp::lab::Poll();
             g_resourceHost.Tick();
             PollNui();
             PollKeyBindings();
@@ -3574,7 +3596,7 @@ void RunEnetClient() {
         const uint64_t now = prisonmp::CurrentTimeMs();
         DriveRefusal();
         DriveConnectionPanel();
-        const bool mayConnect = !server && g_adapter && !g_refused.load();
+        const bool mayConnect = !server && g_adapter && !g_refused.load() && !g_startupJoinDropped.load();
         if (mayConnect && g_adapter->PollReconnectTransport(now)) {
             ENetPeer* peer = enet_host_connect(host, &address, 3, 0);
             if (peer) {
@@ -3860,6 +3882,7 @@ void WireAdapterDependencies() {
         g_stockActorId = identity.actorId;
         g_stockRole = static_cast<uint8_t>(role);
         g_standaloneForwardingReady = true;
+        g_ownPrison = false;
         g_inRoom = true;
         Postf("event=standalone-forwarding-bound actor=%u session=%llu tid=%lu", identity.actorId,
               static_cast<unsigned long long>(identity.sessionId), GetCurrentThreadId());
