@@ -152,6 +152,22 @@ The panel over the prison says what happened.
 - If a join failed, for example on a wrong password, press Join again. The
   launcher offers to close the open game first.
 
+## The game shows "Mods Updated", or I am back in the game's main menu
+
+Both come from the game's own mod handling, not from the server.
+
+**"Mods Updated"** appears when Steam has updated one of your Workshop mods
+while the game runs. Press Accept. On a server, and in the main menu of a
+game that PrisonMP started, Accept only closes the box: the server's mods
+stay, and your autosave is not touched. The game takes the update the next
+time it starts.
+
+**Back in the main menu** with a line in the chat about mods or a language
+pack: you changed the game's mods, or picked a language pack from the
+Workshop in Options, while you were on a server. The game reloads for
+that, and the reload leaves the server. Press Join on the server list to
+come back. Change mods and language packs before you join.
+
 ## I host, and friends cannot join
 
 Work from the inside out:
@@ -186,8 +202,9 @@ server's window shows `event=master-check` once the list has reached it. If
 the list has not reached it after a minute, the window says
 `event=master-unreachable`: the port is not reachable from the internet.
 Check the port forward first. It has to point to the local address your PC
-has now, and a PC can get a new one from the router after a few days. The
-server's window names the address when it starts. Then check that Windows
+has now. A PC gets a new one when it moves from cable to Wi-Fi or back, and
+the router may hand out another after a few days. The line names the
+address the PC has right now, so compare it with the one in the router. Then check that Windows
 Firewall allows `prisonmp_server.exe`: after an update Windows may ask
 again, and closing that question counts as no. Everything else about
 running a server is in [hosting.md](hosting.md).
