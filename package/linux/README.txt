@@ -27,8 +27,8 @@ The server runs headless, so it also fits a VPS. It runs the prison itself:
 every game joins it, the host's too, and nobody hosts in the game. It starts
 with a clean Medium prison (worlds/default.prison), saves it every 5 minutes
 and when it stops, and continues from that save on the next start. To play
-another prison, set world= in server.conf to its .prison file and delete
-worlds/default.prison.checkpoint.
+another prison, set world= in server.conf to its .prison file. What the
+server saves lies in the saves folder, one folder for each prison.
 
 In game: press Enter to chat, Enter again to send, Esc to cancel. Your name
 is the one you pick on hub.prison.mp or with ./prisonmp-launcher --name, and

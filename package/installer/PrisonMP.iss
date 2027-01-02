@@ -1,6 +1,6 @@
 ; The Windows installer. tools/package.ps1 builds it from the same folders as the
 ; zips, with ISCC (Inno Setup 6.7 or later) and these defines:
-;   Version   0.3.5
+;   Version   0.3.6
 ;   Package   the folder that goes into the main zip
 ;   Nui       the prisonmp_nui folder that goes into the -nui.zip
 ;   Art       the folder art.ps1 drew the pictures into
@@ -56,20 +56,20 @@ SetupAppTitle=PrisonMP
 SetupWindowTitle=PrisonMP {#Version}
 ExitSetupTitle=PrisonMP
 ExitSetupMessage=The installer is not done yet.%n%nLeave anyway?
-WizardPreparing=One thing first
+WizardPreparing=Before the install
 PreparingDesc=Nothing has been installed yet.
 CannotContinue=Press Back when you are ready to go on, or Cancel to leave.
 AbortRetryIgnoreCancel=Cancel
 WizardInstalling=Setting up PrisonMP
-InstallingLabel=This takes a few seconds.
-FinishedHeadingLabel=Ready. Pick a prison.
+InstallingLabel=This takes less than a minute.
+FinishedHeadingLabel=PrisonMP is installed
 UninstallAppTitle=PrisonMP
 UninstallAppFullTitle=Remove %1
 ConfirmUninstall=Remove %1 from this PC?%n%nThis puts the game's own file and your own mods back. Your player identity stays, so servers still know you if you come back.
 WizardUninstalling=Removing PrisonMP
 UninstallStatusLabel=This takes a few seconds.
 StatusUninstalling=Putting your game back and removing %1...
-UninstalledAll=PrisonMP is removed. Thanks for playing!%n%nIf something put you off, we would like to hear it: github.com/msk-one/PrisonMP/issues
+UninstalledAll=PrisonMP is removed.%n%nIf something did not work for you, please tell us: github.com/msk-one/PrisonMP/issues
 UninstalledMost=PrisonMP is removed, but Windows held on to a few files. You can delete %localappdata%\Programs\PrisonMP yourself.
 
 [Types]
@@ -137,6 +137,9 @@ Name: "{group}\Uninstall PrisonMP"; Filename: "{uninstallexe}"
 ; The finish page shows these two as buttons, in this order in its RunList.
 Filename: "{#ServerList}"; Description: "Open the server list"; Flags: postinstall shellexec nowait skipifsilent
 Filename: "{app}\start-server.bat"; Description: "Set up my server"; WorkingDir: "{app}"; Flags: postinstall shellexec nowait skipifsilent unchecked; Components: server
+; An update the launcher started: the launcher opens again and carries on, with
+; the server list or with the server the player had pressed Join on.
+Filename: "{app}\PrisonMP Launcher.exe"; Parameters: "{code:CarryOn}"; WorkingDir: "{app}"; Flags: nowait; Check: FromLauncher
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\PrisonMP\mod-cache"
@@ -373,22 +376,22 @@ begin
   Paint(Head, Light);
   Paint(Body, Light);
   if Installed = '' then begin
-    Head.Caption := 'One prison. Up to 8 of you.';
-    Body.Caption := 'PrisonMP is multiplayer for Prison Architect: you and your friends build and run the same prison, live. All you need is the game on Steam.';
-    Titles := ['Join with one click', 'Open while you sleep', 'Every server plays differently', 'Mods come with the server'];
-    Texts := ['Pick a server on the list and the game starts right in its prison.',
-      'The prison lives on a server. Log off, and your friends carry on.',
-      'Scripts bring new rules, events and whole game modes.',
-      'You get them as you join, and your own back when you leave.'];
+    Head.Caption := 'Play Prison Architect together';
+    Body.Caption := 'PrisonMP adds multiplayer to Prison Architect. Up to 8 players build and run one prison at the same time. You need the game on Steam.';
+    Titles := ['Joining', 'The prison stays on the server', 'Servers differ', 'Mods'];
+    Texts := ['Pick a server on the list in your browser and press Join. The game starts in that prison.',
+      'It keeps running there, so your friends can play while you are away.',
+      'Each server can run its own scripts and rules.',
+      'You get a server''s mods when you join and your own back when you leave.'];
   end else begin
     if Installed = '{#Version}' then begin
       Head.Caption := 'Install PrisonMP again?';
-      Body.Caption := 'You already have PrisonMP {#Version}. Installing it again repairs it if something went missing.';
+      Body.Caption := 'You already have PrisonMP {#Version}. Installing it again repairs it when a file is missing.';
     end else begin
-      Head.Caption := 'A new PrisonMP for you';
-      Body.Caption := 'You have PrisonMP ' + Installed + '. This puts {#Version} in its place, and you are back in a prison in a minute.';
+      Head.Caption := 'Update PrisonMP';
+      Body.Caption := 'You have PrisonMP ' + Installed + '. This installs {#Version} over it. It takes less than a minute.';
     end;
-    Titles := ['What is yours stays'];
+    Titles := ['What is kept'];
     Texts := ['Your player identity and settings are kept.'];
     if WizardIsComponentSelected('server') then
       Texts[0] := 'Your player identity and settings are kept, and so are your server''s settings, saves, bans and the samples you changed.';
@@ -458,7 +461,7 @@ begin
   WizardForm.StatusLabel.Visible := False;
   WizardForm.FilenameLabel.Visible := False;
   Gauge.SetBounds(0, 0, Gauge.Parent.ClientWidth, ScaleY(10));
-  AddText('Next: pick a server and press Join. If your browser asks whether to open PrisonMP, say yes.', Muted, False,
+  AddText('After this, pick a server on the list and press Join. If your browser asks whether it may open PrisonMP, say yes.', Muted, False,
     Gauge.Top + Gauge.Height + ScaleY(16), Gauge.Parent, Gauge);
   if not IsDarkInstallMode then
     Exit;
@@ -597,20 +600,20 @@ var
 begin
   Right := WizardForm.CancelButton.Left + WizardForm.CancelButton.Width;
   Right := AddFinishButton('Close', -1, Right).Left - ScaleX(8);
-  Heading := 'Ready. Pick a prison.';
-  Text := 'Press Join on a server and the game starts right in its prison. If your browser asks whether to open PrisonMP, say yes.';
+  Heading := 'PrisonMP is installed';
+  Text := 'Open the server list, pick a server and press Join. The game starts in that prison. If your browser asks whether it may open PrisonMP, say yes.';
   Main := 'Open the server list';
   if WizardIsComponentSelected('server') then begin
-    Heading := 'Ready. Open your prison.';
-    Text := 'Just playing today? ' + Text;
+    Heading := 'PrisonMP and your server are installed';
+    Text := 'To play on another server: ' + Text;
     Right := AddFinishButton(Main, 0, Right).Left - ScaleX(8);
     FinishWith(1);
     if FileExists(ExpandConstant('{app}\server.conf')) then begin
       Main := 'Start my server';
-      Text := 'Your server is up to date, with its settings and its prison as you left them.' + #13#10#13#10 + ChangedNote() + Text;
+      Text := 'Your server is up to date. Its settings and its prison are as you left them.' + #13#10#13#10 + ChangedNote() + Text;
     end else begin
       Main := 'Set up my server';
-      Text := 'Your server is one question away. Friends outside your home also need UDP port 27150 opened in your router. Troubleshooting in the Start menu shows how.' + #13#10#13#10 + ChangedNote() + Text;
+      Text := 'Your server asks you for a join password when it starts for the first time. Friends outside your home also need UDP port 27150 forwarded in your router. Troubleshooting in the Start menu shows how.' + #13#10#13#10 + ChangedNote() + Text;
     end;
   end;
   WizardForm.FinishedHeadingLabel.Caption := Heading;
@@ -725,6 +728,32 @@ begin
   repeat
     Result := StillRunning();
   until (Result = '') or (SuppressibleMsgBox(Result, mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY);
+end;
+
+{ The launcher runs an update with /SILENT and nobody else does: a person gets
+  the pages, and a script uses /VERYSILENT. So this is an update the player
+  asked the launcher for, and the launcher has ended to let its files be
+  replaced. }
+function FromLauncher(): Boolean;
+var
+  Tail: String;
+begin
+  Tail := ' ' + Uppercase(GetCmdTail()) + ' ';
+  Result := WizardSilent and (Pos(' /SILENT ', Tail) > 0) and (Pos('/VERYSILENT', Tail) = 0);
+end;
+
+{ What the launcher was doing when it found the update: /JOIN= carries the
+  link of the server the player pressed Join on. Without it the launcher opens
+  the server list. Anything but a prisonmp:// link is dropped. }
+function CarryOn(Param: String): String;
+var
+  Link: String;
+begin
+  Link := ExpandConstant('{param:JOIN|}');
+  if (Pos('prisonmp://', Lowercase(Link)) = 1) and (Pos('"', Link) = 0) then
+    Result := '"' + Link + '"'
+  else
+    Result := '';
 end;
 
 { The launcher's exit code, or -1 when it cannot start. }

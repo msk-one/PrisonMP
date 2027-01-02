@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.6
+
+Players:
+- A game that PrisonMP started for a server which then did not answer kept the prison you then loaded or made standing still. And when that server came back minutes later, the game joined it on its own, over the prison you had opened in the meantime. Now the prison you open is yours: it runs, and the game no longer joins by itself. Press Join on the server list to join. A game that waits in the main menu still joins when its server answers.
+- After an update the launcher opens again by itself and carries on: it joins the server you had pressed Join on, or opens the server list. You used to have to open PrisonMP or press Join a second time.
+- The installer speaks plainly and shows pictures of the game instead of a drawing.
+
+Server owners:
+- A server that the server list cannot reach says so after a minute (`event=master-unreachable`), with the port to forward. It used to stay silent and simply not appear on hub.prison.mp.
+- What the server saves has a folder of its own. The `worlds` folder filled up with `.checkpoint`, `.prev`, `.speed` and `.before-reset` files beside the prisons, and nobody could tell what they were. Now `worlds` holds your prisons, and `saves` holds one folder for each prison: `live.checkpoint`, `previous.checkpoint`, `speed.txt`, `resources.data` and `kept`, where the prison from before a reset, a load or a map import lies under its date and time. `saves/README.txt` explains each. The server moves the old files there by itself at its first start and lists them in the log. Nothing is deleted.
+
 ## 0.3.5
 
 Players:

@@ -47,6 +47,11 @@ int main(int argc, char** argv) {
     prisonmp::ServerWorld world;
     prisonmp::ModManifest mods;
     std::vector<std::string> notes;
+    // Before the world is read: what 0.3.5 and older kept beside the world
+    // file goes to the saves folder. Writing the contract touches nothing.
+    if (command.writeContractPath.empty()) {
+        prisonmp::PrepareSaves(command.config, notes);
+    }
     if (!prisonmp::ValidateServerBootstrap(command, packages, world, mods, notes, error)) {
         for (const std::string& note : notes) {
             std::cerr << note << '\n';

@@ -330,6 +330,19 @@ bool UpdatePutOffToday(std::string_view remembered, std::string_view release, ui
     return remembered == std::string(release) + " " + std::to_string(day) + "\n";
 }
 
+std::string CarryOnLink(std::string_view link) {
+    if (link.empty() || link.size() > 300 || !ParseJoinUri(link)) {
+        return {};
+    }
+    for (const char c : link) {
+        const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        if (!plain && std::string_view(":/?=&%._~-").find(c) == std::string_view::npos) {
+            return {};
+        }
+    }
+    return std::string(link);
+}
+
 bool IsLoopbackUpdateBase(std::string_view base) {
     constexpr std::string_view kLoopback = "http://127.0.0.1:";
     if (base.substr(0, kLoopback.size()) != kLoopback) {

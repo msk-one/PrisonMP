@@ -32,8 +32,9 @@ Host (runs the server and the world)
    everyone else's; nobody hosts in the game. The server starts with
    a clean Medium prison (worlds\default.prison), saves it every 5 minutes
    and when it stops, and continues from that save on the next start.
-   To play another prison, set world= in server.conf to its .prison file
-   and delete worlds\default.prison.checkpoint. The prison cannot fail:
+   To play another prison, set world= in server.conf to its .prison file.
+   What the server saves lies in the saves folder, one folder for each
+   prison. The prison cannot fail:
    the server switches the game's failure conditions off
    (failure_conditions=1 in server.conf keeps the prison's own setting).
 6. Game modes and tools are resources. To make your own, open PowerShell

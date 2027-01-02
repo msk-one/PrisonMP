@@ -590,11 +590,15 @@ private:
     uint64_t listingToken_ = 0;
     // The master's first check of this run was answered.
     bool masterChecked_ = false;
+    // Heartbeats sent while no check of the master has arrived.
+    int heartbeatsUnchecked_ = 0;
     ENetAddress masterAddress_{};
     bool masterResolved_ = false;
     uint64_t masterResolvedAtMs_ = 0;
     uint64_t nextHeartbeatMs_ = 0;
     std::filesystem::path checkpointPath_;
+    // Where the files that go with the checkpoint lie, from the settings.
+    SaveLayout saveLayout_ = SaveLayout::Folder;
     uint64_t nextCheckpointMs_ = 0;
     // A checkpoint asked for while another transfer ran; retried when idle.
     bool checkpointWanted_ = false;
