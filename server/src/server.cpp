@@ -3251,6 +3251,29 @@ void Server::AnswerServerQuery(const ENetAddress& from, const uint8_t* data, siz
     }
 }
 
+namespace {
+// The address this PC has on the network its packets to remote leave
+// through, which is the one a router's port forward has to name. A PC on
+// cable and on Wi-Fi has two, and it changes when the PC moves from one to
+// the other. Empty when the system does not say.
+std::string LocalAddressTowards(const ENetAddress& remote) {
+    const ENetSocket socket = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    if (socket == ENET_SOCKET_NULL) {
+        return {};
+    }
+    std::string text;
+    ENetAddress local{};
+    char ip[64] = {};
+    // Connecting a datagram socket sends nothing: it only picks the route.
+    if (enet_socket_connect(socket, &remote) == 0 && enet_socket_get_address(socket, &local) == 0 &&
+        enet_address_get_host_ip(&local, ip, sizeof(ip)) == 0 && std::string(ip) != "0.0.0.0") {
+        text = ip;
+    }
+    enet_socket_destroy(socket);
+    return text;
+}
+} // namespace
+
 void Server::SendMasterHeartbeat(uint64_t now, bool bye) {
     if (!bye && (!masterResolved_ || now - masterResolvedAtMs_ >= kMasterResolveMs)) {
         const std::string& master = command_.config.masterServer;
@@ -3281,9 +3304,11 @@ void Server::SendMasterHeartbeat(uint64_t now, bool bye) {
     // heartbeats leave, and what comes back is stopped by the router or the
     // firewall, so the server is not on the list.
     if (!bye && sent > 0 && !masterChecked_ && ++heartbeatsUnchecked_ == kMasterUnreachableHeartbeats) {
+        const std::string local = LocalAddressTowards(masterAddress_);
         Logf("event=master-unreachable detail=the server list did not reach this server in a minute, so it is not "
-             "listed: forward UDP port %u on your router to this PC and allow prisonmp_server in the firewall",
-             command_.config.listenPort);
+             "listed: forward UDP port %u on your router to this PC%s and allow prisonmp_server in the firewall",
+             command_.config.listenPort,
+             local.empty() ? "" : (" (its address on your network is " + local + " right now)").c_str());
     }
 }
 

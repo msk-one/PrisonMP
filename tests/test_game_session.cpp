@@ -1784,9 +1784,24 @@ PRISONMP_TEST(game_proxy_own_prison_runs_and_a_late_server_does_not_take_the_gam
     const std::string simulate = source.substr(simulateAt, source.find("\n}\n", simulateAt) - simulateAt);
     Check(simulate.find("g_ownPrison.load()") != std::string::npos &&
           simulate.find("g_ownPrison.load()") < simulate.find("g_worldSimulate(world, dt);"));
+    // The prison behind the main menu runs, whatever the session does. Any
+    // other map that is built ends that.
+    Check(simulate.find("g_menuPrison.load() ||") != std::string::npos &&
+          simulate.find("g_menuPrison.load() ||") < simulate.find("g_worldSimulate(world, dt);"));
+    Check(source.find("std::atomic<bool> g_menuPrison{true};") != std::string::npos);
+    // The chat is out of sight from the start of a join to the server's
+    // prison on screen.
+    const size_t hostAt = source.find("void __fastcall HostHook(");
+    const std::string host = source.substr(hostAt, source.find("\n}\n", hostAt) - hostAt);
+    Check(host.find("g_joinBegun = true;") != std::string::npos &&
+          host.find("g_joinBegun = true;") < host.find("g_host(self, a, b, c);"));
+    Check(source.find("prisonmp::ChatOverlay::SetHidden(g_joinBegun.load() && !g_serverWorldLoaded.load());") !=
+          std::string::npos);
     const size_t leaveAt = source.find("void __fastcall LeaveHook(");
     Check(leaveAt != std::string::npos);
     const std::string leave = source.substr(leaveAt, source.find("\n}\n", leaveAt) - leaveAt);
+    Check(leave.find("g_joinBegun = false;") > leave.find("event=leave-kept-session") &&
+          leave.find("g_joinBegun = false;") != std::string::npos);
     // Only a leave that ends the session for this game, not one the session is kept through.
     const size_t keptAt = leave.find("event=leave-kept-session");
     const size_t ownAt = leave.find("g_ownPrison = true;");
@@ -1801,9 +1816,11 @@ PRISONMP_TEST(game_proxy_own_prison_runs_and_a_late_server_does_not_take_the_gam
     Check(leave.find("event=menu-prison-changed") > attractAt && leave.find("event=menu-prison-changed") < elseAt);
     const size_t closeAt = source.find("void __fastcall CloseMapHook(");
     const std::string close = source.substr(closeAt, source.find("\n}\n", closeAt) - closeAt);
-    const size_t markAt = close.find("const bool outer = g_attractMapClose.exchange(ClosedByAttractScreen());");
+    const size_t markAt = close.find("const bool outer = g_attractMapClose.exchange(attract);");
     Check(markAt != std::string::npos && markAt < close.find("g_closeMap(app, leaveNetwork);") &&
           close.find("g_closeMap(app, leaveNetwork);") < close.find("g_attractMapClose = outer;"));
+    Check(close.find("const bool attract = ClosedByAttractScreen();") < markAt &&
+          close.find("g_menuPrison = attract;") > close.find("g_attractMapClose = outer;"));
     Check(source.find("RelativeCallTarget(attractCall) == module + kLoadMap &&") != std::string::npos);
     // Dropped only when the server has not answered at all: a join that waits for the mod scan goes on.
     Check(leave.find("!g_beginJoinSubmitted.load() &&") != std::string::npos &&
@@ -1813,6 +1830,30 @@ PRISONMP_TEST(game_proxy_own_prison_runs_and_a_late_server_does_not_take_the_gam
     // A session that binds takes the prison back.
     const size_t boundAt = source.find("g_standaloneForwardingReady = true;\n        g_ownPrison = false;");
     Check(boundAt != std::string::npos);
+}
+
+// Accept on the game's "Mods Updated" box never saves the menu's or the
+// server's prison over the player's autosave, and never reloads mods under
+// the server's set. A session that the game's own mods reload ends says so.
+PRISONMP_TEST(game_proxy_mods_updated_box_is_harmless_in_a_session) {
+    const std::string source = ReadSourceFile("client/src/game_proxy.cpp");
+    Check(source.find("CreateNamedHook(\"ModsUpdatedAccept\", &ModsUpdatedAcceptHook, &g_modsUpdatedAccept)") !=
+          std::string::npos);
+    const size_t acceptAt = source.find("void __fastcall ModsUpdatedAcceptHook(");
+    Check(acceptAt != std::string::npos);
+    const std::string accept = source.substr(acceptAt, source.find("\n}\n", acceptAt) - acceptAt);
+    Check(accept.find("!g_ownPrison.load() || prisonmp::game_mods::ServerSetInPlace()") != std::string::npos);
+    // The box still closes, through the slot the game's own code ends on.
+    Check(accept.find("table[3])(box);") < accept.find("return;") &&
+          accept.find("return;") < accept.find("g_modsUpdatedAccept(modSystem, box);"));
+    const std::string mods = ReadSourceFile("client/src/game_mods.cpp");
+    Check(mods.find("return g_shared.scannedWithSet || g_shared.switchArmed;") != std::string::npos);
+    Check(mods.find("return g_mapReloadDepth > 0;") != std::string::npos);
+    const size_t leaveAt = source.find("void __fastcall LeaveHook(");
+    const std::string leave = source.substr(leaveAt, source.find("\n}\n", leaveAt) - leaveAt);
+    const size_t saidAt = leave.find("event=session-left reason=game-mods-reload");
+    Check(saidAt != std::string::npos && saidAt < leave.find("g_inRoom = false;") &&
+          leave.find("g_inRoom.load() && prisonmp::game_mods::InGameReload()") < saidAt);
 }
 
 PRISONMP_TEST(game_proxy_staff_budget_limit_wiring) {

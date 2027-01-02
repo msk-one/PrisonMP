@@ -92,6 +92,7 @@ struct OverlayState {
 
 OverlayState g_state;
 std::atomic<bool> g_paused{false};
+std::atomic<bool> g_hidden{false};
 std::atomic<bool> g_running{false};
 std::atomic<HWND> g_gameWindow{nullptr};
 // Set by every SwapBuffers of the game window. While swaps keep coming the
@@ -226,7 +227,7 @@ void TrackHistory(bool open) {
 }
 
 void Redraw(bool force) {
-    if (!GameFocused()) {
+    if (!GameFocused() || g_hidden.load()) {
         TrackHistory(false);
         std::lock_guard<std::mutex> guard(*g_state.lock);
         g_state.model->CancelInput();
@@ -497,7 +498,7 @@ std::string KeyText(const KBDLLHOOKSTRUCT& key) {
 
 LRESULT CALLBACK ChatMouse(int code, WPARAM message, LPARAM param) {
     auto& history = g_state.history;
-    if (code != HC_ACTION || g_paused.load() || !GameFocused() || history.rows.empty()) {
+    if (code != HC_ACTION || g_paused.load() || g_hidden.load() || !GameFocused() || history.rows.empty()) {
         return CallNextHookEx(nullptr, code, message, param);
     }
     const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(param);
@@ -580,7 +581,7 @@ void CopyHistory() {
 }
 
 LRESULT CALLBACK KeyboardHook(int code, WPARAM message, LPARAM param) {
-    if (code != HC_ACTION || g_paused.load() || !GameFocused()) {
+    if (code != HC_ACTION || g_paused.load() || g_hidden.load() || !GameFocused()) {
         return CallNextHookEx(nullptr, code, message, param);
     }
     const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(param);
@@ -757,6 +758,12 @@ void ChatOverlay::Stop() {
 
 void ChatOverlay::SetPaused(bool paused) {
     g_paused = paused;
+}
+
+void ChatOverlay::SetHidden(bool hidden) {
+    if (g_hidden.exchange(hidden) != hidden && g_running.load() && g_state.window) {
+        PostMessageW(g_state.window, kRedrawMessage, 0, 0);
+    }
 }
 
 bool ChatOverlay::Running() const {

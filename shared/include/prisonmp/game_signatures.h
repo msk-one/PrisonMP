@@ -63,6 +63,12 @@ inline constexpr SignatureSpec kSignatureSpecs[] = {
     // network Leave call, so the Leave return address is CloseMap + 0x7E.
     {"CloseMap", 0x1844D0u, "40 53 48 83 EC 40 48 8B D9 84 D2 74 71 48 8B 89 78 0F 00 00 48 8B 01 FF 50 40 84 C0 74 4B 41 B8 12 00 00 00 48 C7 44 24 38 0F 00 00 00 48 8D 15 ? ? ? ? 48 C7 44 24 30 00 00 00 00 48 8D 4C 24 20 C6 44 24 20 00 E8 ? ? ? ? 4C 8B 44 24 38 49 83 F8 10 72 12 48 8B 54 24 20 48 8D 4C 24 20 49 FF C0 E8 ? ? ? ? 48 8B 8B 78 0F 00 00 45 33 C0 33 D2 48 8B 01 FF 90 90 00 00 00"},
     {"DebugLog", 0xF26B0u, "48 89 4C 24 08 48 89 54 24 10 4C 89 44 24 18 4C 89 4C 24 20 53 56 57 B8 40 28 00 00 E8 ? ? ? ? 48 2B E0 48 C7 44 24 38 FE FF FF FF 48 8D 1D ? ? ? ? 48 89 5C 24 30 48 8B CB"},
+    // Steam finished a Workshop download for a mod that is enabled: the game
+    // (ModSystem::SetUGCDownloaded, 0x3B7720) opens its "Mods Updated" box.
+    // Accept on that box (rcx = ModSystem, rdx = the box): SaveMap to
+    // saves/autosave.prison, the mods rescan and reload, then the box closes
+    // itself through its vtable slot 3.
+    {"ModsUpdatedAccept", 0x3B7CB0u, "40 57 48 81 EC 80 00 00 00 48 C7 44 24 30 FE FF FF FF 48 89 9C 24 90 00 00 00 48 8B DA 48 8B F9 48 8D 4C 24 58 E8 ? ? ? ?"},
     {"RpcStringConstructorCall", 0x3C1BF5u, "E8 ? ? ? ? 90 4C 8B C6 48 8D 15 ? ? ? ? 48 8D 4C 24 70 E8 ? ? ? ? 48 8D 8E C8 0B 00 00 4C 8B C8 4C 8B 46 10 BA 06 00 00 00 E8 ? ? ? ? 90 4C 8B C6 48 8D 15 ? ? ? ?"},
     // Standalone session adapter. RVAs pinned to executable
     // SHA-256 CC460FC435F2AF4B1165F32CADDE62B7943890EC8C9B2994E9F120830B2DE1D9 and

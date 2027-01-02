@@ -10,8 +10,9 @@
 --   /lockdown on|off    lock every door, or end it
 --   /calm               every rioting prisoner gives up
 --   /riot or /riot N    every prisoner starts a riot, or N of them
---   /build, /ib         finish everything that waits to be built; players
---                       who may use it also get a "Build now" button
+--   /build              finish everything that waits to be built
+--   /ib                 instant building on or off: while it is on, what is
+--                       placed is built at once
 --   /cleanup prisoners  every prisoner leaves the prison
 --   /cleanup people     everyone leaves: prisoners, staff, visitors, dogs
 --   /cleanup unknown    objects of mods this server does not run go
@@ -316,22 +317,60 @@ local function build(source)
 end
 
 prisonmp.registerCommand('build', build, true, 'finish everything that waits to be built, installed or dismantled')
-prisonmp.registerCommand('ib', build, true, 'instant build, the short name of /build')
 
--- A "Build now" button for the players who may use /build. It does what the
--- command does, and the server asks for the right again when it is pressed.
-prisonmp.on('player_ready', function(actor)
-  if prisonmp.isAllowed(actor, 'command.build') then
-    prisonmp.triggerClient('admin_tools:build_button', actor)
-  end
-end)
+-- /ib: instant building as a mode, like the game's own cheat. While a player
+-- has it on, whatever waits to be built is finished within half a second, so
+-- a thing stands as soon as it is placed. A building job carries no name:
+-- this goes for what anybody places while it is on. It ends when everyone
+-- who switched it on has switched it off or left.
+local INSTANT_PAUSE_MS = 500
+local instant = {}
+local instantRuns = false
 
-prisonmp.on('admin_tools:build_now', function(actor)
-  if not prisonmp.isAllowed(actor, 'command.build') then
-    return tell(actor, 'You are not allowed to use /build.')
+local function instantWanted()
+  return next(instant) ~= nil
+end
+
+local function instantLoop()
+  if instantRuns then return end
+  instantRuns = true
+  prisonmp.thread(function()
+    while instantWanted() do
+      -- A /build that runs does the same work: it is left to finish.
+      if not building then
+        building = true
+        pcall(function()
+          local ok, finished = prisonmp.finishBuilding()
+          if ok and finished > 0 then
+            for _ = 1, BUILD_ROUNDS do
+              local went, _, more = prisonmp.cancelDeliveries()
+              if not went or not more then break end
+              prisonmp.wait(BUILD_PAUSE_MS)
+            end
+          end
+        end)
+        building = false
+      end
+      prisonmp.wait(INSTANT_PAUSE_MS)
+    end
+    instantRuns = false
+  end)
+end
+
+prisonmp.registerCommand('ib', function(source)
+  if instant[source] then
+    instant[source] = nil
+    announce(source, 'switched instant building off')
+    return tell(source, instantWanted() and 'Instant building is off for you. Another player still has it on'
+      or 'Instant building is off')
   end
-  build(actor)
-end)
+  instant[source] = true
+  instantLoop()
+  announce(source, 'switched instant building on')
+  tell(source, 'Instant building is on: what is placed is built at once. /ib switches it off')
+end, true, 'instant building on or off: while it is on, what is placed is built at once')
+
+prisonmp.on('player_left', function(actor) instant[actor] = nil end)
 
 -- The ground is cleared in boxes: one chunk on the simulating game may only
 -- do so much at once. Objects and prisoners go 300 at a time with a pause,

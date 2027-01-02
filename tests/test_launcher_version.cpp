@@ -66,9 +66,17 @@ public:
     fs::path BundledProxy() override { return bundled; }
     bool SupportedGame(const fs::path&) override { return true; }
     prisonmp::launcher::OtherLauncher LinkOwner() override { return other; }
+    bool StartLauncher(const fs::path& launcher) override {
+        if (startsOther) {
+            started.push_back(launcher);
+        }
+        return startsOther;
+    }
     void OpenUrl(const std::string& url) override { opened.push_back(url); }
 
     prisonmp::launcher::OtherLauncher other;
+    bool startsOther = false;
+    std::vector<fs::path> started;
     std::vector<std::string> opened;
     fs::path bundled;
     int changes = 0;
@@ -291,6 +299,16 @@ PRISONMP_TEST(launcher_leaves_the_links_of_a_newer_copy_alone) {
     Check(prisonmp::launcher::RunLauncher(platform, {"--register", "--quiet"}) == 0);
     Check(platform.changes == 0 && platform.infos.size() == 1);
     Check(platform.infos[0].find("PrisonMP 999.0.0") != std::string::npos);
+    // Where it can, the old copy starts the newer one instead of only naming
+    // it: that one asks about updates and opens the server list. Not when
+    // an installer or a script runs the old copy quietly.
+    platform.startsOther = true;
+    Check(prisonmp::launcher::RunLauncher(platform, {}) == 0);
+    Check(platform.started.size() == 1 && platform.started[0] == fs::path("C:/other/PrisonMP Launcher.exe"));
+    Check(platform.infos.size() == 1 && platform.opened.empty() && platform.changes == 0);
+    Check(prisonmp::launcher::RunLauncher(platform, {"--register", "--quiet"}) == 0);
+    Check(platform.started.size() == 1);
+    platform.startsOther = false;
 
     // An older one, or one that did not say what it is, gives way.
     for (const char* release : {"0.0.1", "", prisonmp::kVersion}) {

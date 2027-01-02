@@ -922,6 +922,21 @@ std::atomic<bool> g_ownPrison{false};
 // prison, over the one the player has opened by then. Joining again is a
 // press on Join in the server list.
 std::atomic<bool> g_startupJoinDropped{false};
+// The prison on screen is the one the attract screen put behind the main
+// menu: the game starts with it, changes it by itself and loads one after a
+// leave to the menu. It is nobody's session and runs as in a game without
+// PrisonMP. Any other map close ends that (CloseMapHook).
+std::atomic<bool> g_menuPrison{true};
+// The game has started to join a server (the stock join ran) and neither a
+// leave nor a refusal has ended that. With the server's prison not on
+// screen yet, that is the loading screen.
+std::atomic<bool> g_joinBegun{false};
+
+void ShowChatNotice(const char* text);
+
+void UpdateChatHidden() {
+    prisonmp::ChatOverlay::SetHidden(g_joinBegun.load() && !g_serverWorldLoaded.load());
+}
 
 // On the authority the stock speed buttons and keys write the world's speed
 // themselves after asking the authority check. Answering false at exactly
@@ -1120,10 +1135,15 @@ void __fastcall ClockButtonEventHook(void* window, ClockButtonInput* input) {
 using CanAutosaveFn = bool(__fastcall*)(void*);
 CanAutosaveFn g_canAutosave = nullptr;
 
+// The chat is out of sight from the moment the game starts to join until
+// the server's prison is on screen: a loading screen shows no chat.
+void UpdateChatHidden();
+
 void HoldAutosave(bool hold) {
     if (g_serverWorldLoaded.exchange(hold) != hold) {
         Postf("event=autosave-%s", hold ? "held reason=server-world" : "resumed");
     }
+    UpdateChatHidden();
 }
 
 bool __fastcall CanAutosaveHook(void* app) {
@@ -1220,7 +1240,7 @@ void __fastcall WorldSimulateHook(void* world, float dt) {
         return;
     }
     if (!g_runtime.StandaloneSessionEnabled() || g_standaloneForwardingReady.load() || g_ownPrison.load() ||
-        !g_worldClientUpdate) {
+        g_menuPrison.load() || !g_worldClientUpdate) {
         g_worldSimulateHeldLogged = false;
         g_worldSimulate(world, dt);
         return;
@@ -1748,6 +1768,11 @@ void RunManagerReset(const char* when) {
     void* manager = g_runtime.Manager();
     if (manager && g_managerReset) {
         Postf("event=session-reset when=%s tid=%lu", when, GetCurrentThreadId());
+        // A join that was refused ends here, and what the server said
+        // about it shows in the chat. With the server's prison on screen
+        // (a reconnect) the chat was not hidden.
+        g_joinBegun = false;
+        UpdateChatHidden();
         g_managerReset(manager);
         if (g_runtime.StandaloneSessionEnabled()) {
             AttachInterface("reset");
@@ -1778,6 +1803,8 @@ void __fastcall JoinHook(void* self, const void* a, const void* b, const void* c
 void __fastcall HostHook(void* self, const void* a, const void* b, const void* c) {
     Postf("event=join-online tid=%lu args=%p,%p,%p", GetCurrentThreadId(), a, b, c);
     prisonmp::game_mods::BeforeJoin();
+    g_joinBegun = true;
+    UpdateChatHidden();
     g_host(self, a, b, c);
     EnsureManagerCaptured(self);
     if (g_runtime.StandaloneSessionEnabled() && g_adapter) {
@@ -1811,6 +1838,15 @@ void __fastcall LeaveHook(void* self, bool a, bool b) {
         Postf("event=leave-kept-session reason=map-close-before-world tid=%lu", GetCurrentThreadId());
         return;
     }
+    // The game's own mods reload (a language pack from the Workshop picked
+    // in Options, the mods window) saves the prison to a temporary file and
+    // loads it back. In a session that load is this leave: say so, as the
+    // player did not ask to leave.
+    if (g_inRoom.load() && prisonmp::game_mods::InGameReload()) {
+        Postf("event=session-left reason=game-mods-reload tid=%lu", GetCurrentThreadId());
+        ShowChatNotice("The game reloaded its mods or language pack, and that left the server. "
+                       "Press Join on the server list to come back.");
+    }
     // Room traffic still queued for the game thread, or admitted by the
     // network thread just before this, belongs to the world just left; it
     // must never reach the prison that loads next.
@@ -1821,6 +1857,9 @@ void __fastcall LeaveHook(void* self, bool a, bool b) {
         }
     }
     prisonmp::game_mods::OnWorldLeft();
+    // Whatever was being joined is over.
+    g_joinBegun = false;
+    UpdateChatHidden();
     if (g_attractMapClose.load()) {
         // The menu changed the prison behind it. The player has opened
         // nothing: the game goes on waiting for its server.
@@ -2014,6 +2053,31 @@ bool ClosedByAttractScreen() {
     return false;
 }
 
+// Steam finished downloading an update for a Workshop mod that is enabled,
+// and the game opens "Mods Updated" (also in the middle of a join).
+// Accept on "Mods Updated". The game saves the prison on screen over
+// saves/autosave.prison and reloads the player's mods. In a game started
+// for a server the prison on screen is the menu's or the server's until the
+// player opens one of their own, and the mods may be the server's: then the
+// box only closes, as the game closes it after its own work.
+using ModsUpdatedAcceptFn = void(__fastcall*)(void* modSystem, void* box);
+ModsUpdatedAcceptFn g_modsUpdatedAccept = nullptr;
+
+void __fastcall ModsUpdatedAcceptHook(void* modSystem, void* box) {
+    if (g_runtime.StandaloneSessionEnabled() &&
+        (!g_ownPrison.load() || prisonmp::game_mods::ServerSetInPlace())) {
+        Postf("event=mods-updated-box-closed reason=%s tid=%lu",
+              prisonmp::game_mods::ServerSetInPlace() ? "server-mods" : "not-the-players-prison",
+              GetCurrentThreadId());
+        if (box != nullptr) {
+            auto** table = *static_cast<void***>(box);
+            reinterpret_cast<void(__fastcall*)(void*)>(table[3])(box);
+        }
+        return;
+    }
+    g_modsUpdatedAccept(modSystem, box);
+}
+
 void __fastcall CloseMapHook(void* app, bool leaveNetwork) {
     // The close of a land purchase keeps the server's prison: the bigger one
     // the game loads next is still not the player's to autosave.
@@ -2036,9 +2100,12 @@ void __fastcall CloseMapHook(void* app, bool leaveNetwork) {
     }
     // A leave to the menu loads the attract screen's prison from inside the
     // stock Leave: the mark is for this close only.
-    const bool outer = g_attractMapClose.exchange(ClosedByAttractScreen());
+    const bool attract = ClosedByAttractScreen();
+    const bool outer = g_attractMapClose.exchange(attract);
     g_closeMap(app, leaveNetwork);
     g_attractMapClose = outer;
+    // The map that is built next is the menu's, or it is not.
+    g_menuPrison = attract;
 }
 
 void SendQueuedUploads(ENetPeer* server) {
@@ -2233,6 +2300,7 @@ bool InstallHooks() {
     bool ok = true;
     ok &= CreateNamedHook("Join", &JoinHook, &g_join);
     ok &= CreateNamedHook("DebugLog", &DebugLogHook, &g_debugLogOriginal);
+    ok &= CreateNamedHook("ModsUpdatedAccept", &ModsUpdatedAcceptHook, &g_modsUpdatedAccept);
     ok &= CreateNamedHook("Host", &HostHook, &g_host);
     ok &= CreateNamedHook("Leave", &LeaveHook, &g_leave);
     ok &= CreateNamedHook("QueuedSend", &QueuedSendHook, &g_queuedSend);
