@@ -461,6 +461,11 @@ public:
         return error.empty() && !sha256.empty();
     }
 
+    bool StartLauncher(const fs::path& launcher) override {
+        return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", launcher.c_str(), nullptr,
+                                                       launcher.parent_path().c_str(), SW_SHOWNORMAL)) > 32;
+    }
+
     bool StartInstaller(const fs::path& installer, const std::string& carryOn) override {
         // Inno Setup: its own progress window, no questions, and the choices
         // of the installation it replaces. It writes its log next to the

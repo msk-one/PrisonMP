@@ -48,6 +48,8 @@ public:
     // The other copy of the launcher that prisonmp:// links start, if there is
     // one and its file still exists.
     virtual OtherLauncher LinkOwner() { return {}; }
+    // Starts that copy the way its Start menu entry does, and returns.
+    virtual bool StartLauncher(const std::filesystem::path&) { return false; }
     virtual void OpenUrl(const std::string&) {}
     // Looking for a newer release and installing it. Where an address
     // leads: its Location answer, read without following it; empty when it

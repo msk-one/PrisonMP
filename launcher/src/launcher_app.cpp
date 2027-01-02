@@ -661,6 +661,14 @@ int RunLauncher(Platform& platform, const std::vector<std::string>& args) {
         const bool openList = args.empty() && PackageKindOf(platform.BundledProxy()) == "installer";
         if (const OtherLauncher other = platform.LinkOwner(); NewerRelease(other.release, kVersion)) {
             session.log("event=links-kept release=%s path=%s", other.release.c_str(), other.path.u8string().c_str());
+            // Somebody started an old copy by hand. The newer one goes on
+            // from here: it looks for an update and opens the server list.
+            // An old copy that only said "a newer one is here" and stopped
+            // left its player without either.
+            if (!session.quiet && platform.StartLauncher(other.path)) {
+                session.log("event=newer-launcher-started release=%s", other.release.c_str());
+                return 0;
+            }
             if (openList) {
                 platform.OpenUrl(kServerListUrl);
             } else if (!session.quiet) {
