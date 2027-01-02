@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.7
 
 Players:
 - The game's "Mods Updated" box could write the wrong prison over your autosave. It appears when Steam has updated one of your Workshop mods, and its Accept button saves whatever prison is on screen to `autosave.prison`. In a game that PrisonMP started, that was the prison behind the main menu or the server's. Accept now only closes the box there. With your own prison on screen it works as before.
