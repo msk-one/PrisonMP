@@ -490,6 +490,15 @@ void OnWorldLeft() {
     }
 }
 
+bool ServerSetInPlace() {
+    std::lock_guard<std::mutex> guard(g_shared.lock);
+    return g_shared.scannedWithSet || g_shared.switchArmed;
+}
+
+bool InGameReload() {
+    return g_mapReloadDepth > 0;
+}
+
 bool MapLoaded() {
     return g_app != nullptr && *g_app != nullptr &&
            *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(*g_app) + g_appMapOffset) != nullptr;

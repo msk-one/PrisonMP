@@ -30,6 +30,9 @@ public:
     bool Running() const;
     // While an NUI page has keyboard focus, Enter does not open the input.
     static void SetPaused(bool paused);
+    // While the game is loading into a server's prison the chat is out of
+    // sight and takes no keys: lines that arrive wait in the history.
+    static void SetHidden(bool hidden);
     // Called from the game's SwapBuffers hook on its render thread, with the
     // game's GL context current, just before the frame is presented.
     static void DrawInFrame(void* deviceContext);

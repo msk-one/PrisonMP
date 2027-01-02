@@ -56,6 +56,9 @@ inline constexpr std::string_view kRequiredSignatureNames[] = {
     "CloseMap",
     // Also a MinHook target: repeated lines are counted instead of written.
     "DebugLog",
+    // MinHook target: the game's "Mods Updated" box never saves over the
+    // player's autosave and never reloads mods under a server's set.
+    "ModsUpdatedAccept",
     "RpcStringConstructorCall",
     // Frees each send payload the interface is handed.
     "GameStringDestroy",

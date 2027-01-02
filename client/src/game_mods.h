@@ -66,6 +66,11 @@ void BeforeMapClose(bool sessionWorld);
 
 // Game thread: whether the game has a map loaded (the app's map pointer).
 bool MapLoaded();
+// The game runs the server's mod set, or is about to switch to it. The mods
+// folder is not the player's then.
+bool ServerSetInPlace();
+// Game thread: the game's own mods reload is rebuilding the map right now.
+bool InGameReload();
 
 // Process exit: puts the player's own mod folders back.
 void RestoreOnExit();
