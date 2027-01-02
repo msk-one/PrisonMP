@@ -271,7 +271,8 @@ The sample resource `admin_tools` adds more. Turn it on with
 /lockdown on|off
 /calm                 every rioting prisoner gives up
 /riot, /riot NUMBER   every prisoner starts a riot, or that many
-/build, /ib           finish everything that waits to be built
+/build                finish everything that waits to be built
+/ib                   instant building on or off
 /cleanup prisoners    every prisoner leaves the prison
 /cleanup people       everyone leaves: prisoners, staff, visitors, dogs
 /cleanup unknown      objects of mods this server does not run go
@@ -288,8 +289,10 @@ keep playing: walls, rooms, objects, cables and pipes stay, the people and
 whatever came from mods the server does not run go, and money, research and
 the rest stay as the save had them.
 
-Players who may use `/build` also get a **Build now** button at the bottom
-right of the game. It does what the command does.
+`/ib` is instant building as a mode, like the game's own cheat: while you
+have it on, what is placed is built at once, also what other players
+place. `/ib` again switches it off, and it ends when you leave. `/build`
+does it once, for a plan that is already there.
 
 `/cleanup buildings` leaves the room zones and the pipes and cables under
 the ground: one drag with Rooms, Remove Room clears the zones. `/world reset`

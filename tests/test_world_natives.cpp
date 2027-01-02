@@ -838,11 +838,48 @@ PRISONMP_TEST(admin_tools_goto_lockdown_calm_and_time) {
     site.Expect(2, "build", to + "Nothing waits to be built");
     Check(site.sent.size() == 1);
     // A big plan goes a hundred jobs a round, and what the first jobs
-    // uncover is finished too: one /build does it all. /ib is its short name.
+    // uncover is finished too: one /build does it all.
     AdminTools plan("{size = 0, unique = 1, slots = {}, waiting = 237, later = 5}");
-    plan.ExpectSoon(2, "ib", to + "242 building jobs finished");
+    plan.ExpectSoon(2, "build", to + "242 building jobs finished");
     const std::vector<ScriptValue> calls = plan.game.Run("return FakeWorld().buildCalls, FakeWorld().waiting");
     Check(calls.size() == 3 && calls[1].integerValue == 10 && calls[2].integerValue == 0);
+    // /ib is instant building as a mode: while a player has it on, what is
+    // placed is finished without another command.
+    AdminTools mode("{size = 0, unique = 1, slots = {}, waiting = 0}");
+    const auto waitingIn = [](AdminTools& tools) {
+        const std::vector<ScriptValue> left = tools.game.Run("return FakeWorld().waiting");
+        return left.size() == 2 ? left[1].integerValue : int64_t{-1};
+    };
+    const auto pumpUntil = [&waitingIn](AdminTools& tools, int64_t want, int milliseconds) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+        while (waitingIn(tools) != want && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            tools.Pump();
+        }
+        return waitingIn(tools) == want;
+    };
+    mode.Expect(2, "ib", to + "Instant building is on: what is placed is built at once. /ib switches it off");
+    Check(mode.sent.size() == 2 && mode.sent[0] == "1 admin_tools:notice Bo switched instant building on");
+    mode.game.Run("FakeWorld().waiting = 37");
+    Check(pumpUntil(mode, 0, 10000));
+    mode.game.Run("FakeWorld().waiting = 3");
+    Check(pumpUntil(mode, 0, 10000));
+    mode.Expect(2, "ib", to + "Instant building is off");
+    Check(mode.sent.size() == 2 && mode.sent[0] == "1 admin_tools:notice Bo switched instant building off");
+    mode.game.Run("FakeWorld().waiting = 5");
+    Check(!pumpUntil(mode, 0, 1500) && waitingIn(mode) == 5);
+    // A player who leaves takes the mode along.
+    mode.Expect(2, "ib", to + "Instant building is on: what is placed is built at once. /ib switches it off");
+    Check(pumpUntil(mode, 0, 10000));
+    mode.manager->OnPlayerLeft(2);
+    mode.Pump();
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    mode.Pump();
+    mode.game.Run("FakeWorld().waiting = 4");
+    Check(!pumpUntil(mode, 0, 1500) && waitingIn(mode) == 4);
+    // The Build now button is gone with it.
+    Check(AdminTools::Read("client.lua").find("Build now") == std::string::npos);
+    Check(AdminTools::Read("server.lua").find("build_button") == std::string::npos);
     // What was ordered for it is called off: the order, the bricks and steel
     // still on a truck, and one delivery for each of the three beds it put in
     // place: the bed still on the order, the boxed bed on the truck and one
