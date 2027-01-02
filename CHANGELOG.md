@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Players:
+- The game's "Mods Updated" box could write the wrong prison over your autosave. It appears when Steam has updated one of your Workshop mods, and its Accept button saves whatever prison is on screen to `autosave.prison`. In a game that PrisonMP started, that was the prison behind the main menu or the server's. Accept now only closes the box there. With your own prison on screen it works as before.
+- The prison behind the main menu moves again while the game waits for a server.
+- The chat stays out of sight while the game loads into a server.
+- If you change the game's mods or pick a language pack from the Workshop while on a server, the game reloads and that leaves the server. It used to happen without a word and left you in the game's own main menu. Now the chat says what happened and how to come back.
+- An old copy of the launcher that finds a newer PrisonMP on the PC starts that one. It used to show a note and stop, so you never got the question about an update.
+
+Server owners:
+- `/ib` is now instant building as a mode, like the game's own cheat: while you have it on, what is placed is built at once. `/ib` again switches it off. The Build now button is gone, and `/build` still finishes a plan that is already there.
+- The line that says the server list cannot reach your server (`event=master-unreachable`) now names the address your PC has on your network at that moment. A port forward that points to another address is the usual cause: the address changes when the PC moves from cable to Wi-Fi.
+
 ## 0.3.6
 
 Players:
